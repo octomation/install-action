@@ -1,0 +1,16 @@
+{
+  "name": "octomation-install-action",
+  "private": true,
+  "description": "Publish the installer of a GoReleaser release to install.octolab.org, octolab/install",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "install-action": "bin/install-action.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}
