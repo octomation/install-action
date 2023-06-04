@@ -1,0 +1,46 @@
+# The fixture release of the installer tests: every archive feature the
+# installer reads from artifacts.json, built from one tiny binary.
+version: 2
+
+project_name: hello
+
+builds:
+  - &build
+    id: hello
+    binary: hello
+    env: [ CGO_ENABLED=0 ]
+    flags: [ -trimpath ]
+    ldflags: [ '-s -w -X main.version={{.Version}}' ]
+    goos: [ darwin, linux, windows ]
+    goarch: [ amd64, arm64, arm ]
+    goarm: [ '6', '7' ]
+    goamd64: [ v1, v3 ]
+    ignore:
+      - { goos: darwin, goarch: arm }
+      - { goos: windows, goarch: arm }
+      - { goos: windows, goarch: arm64 }
+  # a second binary in the same archives
+  - <<: *build
+    id: helper
+    binary: hello-helper
+
+archives:
+  - id: hello
+    ids: [ hello, helper ]
+    formats: [ tar.gz ]
+    format_overrides:
+      - { goos: windows, formats: [ zip ] }
+    name_template: "{{ .ProjectName }}-{{ .Tag }}-{{ .Os }}-{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}{{ with .Amd64 }}{{ if ne . \"v1\" }}{{ . }}{{ end }}{{ end }}"
+    wrap_in_directory: true
+    files: [ README.md ]
+  # a second archive of the same platforms: the installer needs the ids input
+  - id: raw
+    ids: [ hello ]
+    formats: [ binary ]
+    name_template: "{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}{{ with .Amd64 }}{{ if ne . \"v1\" }}_{{ . }}{{ end }}{{ end }}"
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
+
+release:
+  github: { owner: octomation, name: hello }
