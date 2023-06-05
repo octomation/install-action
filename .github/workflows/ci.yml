@@ -1,0 +1,153 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  # cd runs it on the tag before it releases: every check, the real installs
+  # on every runner included, gates an immutable release
+  workflow_call:
+    inputs:
+      ref:
+        description: The ref to check, e.g. refs/tags/v0.1.0.
+        type: string
+        required: true
+  schedule:
+    - cron: 0 7 1 * * # at 07:00 on day-of-month 1, UTC
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: The reason for dispatching it manually.
+        type: string
+        default: manual healthcheck
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Linting
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v7.0.1
+        with: { ref: '${{ inputs.ref }}', persist-credentials: false }
+      - name: Run actionlint
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+      - name: Run shellcheck on the proof
+        run: shellcheck tests/proof.sh
+
+  # the unit tests, and the installer of a real GoReleaser run in sh, dash,
+  # bash and busybox against a fake github.com
+  test:
+    name: Testing
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v7.0.1
+        with: { ref: '${{ inputs.ref }}', persist-credentials: false }
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with: { node-version: 24.22.3 }
+      - name: Set up Go environment
+        uses: actions/setup-go@v7.0.0
+        with: { go-version: 1.27.4, cache: false }
+      - name: Set up GoReleaser
+        uses: goreleaser/goreleaser-action@v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      # with CI=true the tests fail, not skip, without any of them
+      - name: Install the shells and tools the installer supports
+        run: sudo apt-get install -qq -y --no-install-recommends busybox dash wget unzip xz-utils zstd >/dev/null
+
+      - name: Run tests
+        run: npm test
+
+  # the action as a project's workflow runs it: render from GoReleaser's
+  # dist, then the installer installs a real release on every runner
+  action:
+    name: Installing a real release
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel ]
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout the action
+        uses: actions/checkout@v7.0.1
+        with: { path: action, ref: '${{ inputs.ref }}', persist-credentials: false }
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with: { node-version: 24.22.3 }
+      # GoReleaser's metadata.json and artifacts.json of octomation/maintainer
+      # v0.6.1, kept by tests/proof.sh
+      - name: Make the fixture the dist directory
+        run: cp -R action/tests/fixtures/maintainer dist
+
+      - name: Render the installer
+        id: render
+        uses: ./action
+        with:
+          command: render
+          dist: dist
+          repository: octomation/maintainer
+      - name: Install the release
+        env:
+          SCRIPT: ${{ steps.render.outputs.script-file }}
+          URL: ${{ steps.render.outputs.script-url }}
+        run: |
+          [ "${URL}" = https://install.octolab.org/maintainer ] || { echo "::error::script-url ${URL}"; exit 1; }
+          sh "${SCRIPT}" -b "${RUNNER_TEMP}/bin" v0.6.1
+          "${RUNNER_TEMP}/bin/maintainer" version | grep -q 'version *: 0.6.1' \
+            || { echo '::error::maintainer v0.6.1 is not what got installed'; exit 1; }
+      # without a tag the installer asks github.com for the latest release,
+      # an answer only the real site gives
+      - name: Install the latest release
+        env:
+          SCRIPT: ${{ steps.render.outputs.script-file }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh release view -R octomation/maintainer --json tagName -q .tagName)"
+          # couples ci to maintainer's next release: one that renames its
+          # archives fails here, and the fixture needs a refresh
+          sh "${SCRIPT}" -b "${RUNNER_TEMP}/latest" 2>"${RUNNER_TEMP}/latest.log" \
+            || { cat "${RUNNER_TEMP}/latest.log"; exit 1; }
+          grep -q "found ${latest} for" "${RUNNER_TEMP}/latest.log" \
+            || { echo "::error::the installer did not resolve ${latest}"; cat "${RUNNER_TEMP}/latest.log"; exit 1; }
+          "${RUNNER_TEMP}/latest/maintainer" version
+      - name: Install the release in Alpine, with busybox and wget
+        if: runner.os == 'Linux'
+        env:
+          SCRIPT: ${{ steps.render.outputs.script-file }}
+        run: |
+          docker run --rm -v "${SCRIPT}:/install.sh:ro" alpine:3.23 sh -c \
+            'cd /tmp && sh /install.sh -b /tmp/bin v0.6.1 && /tmp/bin/maintainer version | grep -q "version *: 0.6.1"'
+
+  notify:
+    name: Notifying
+    needs: [ lint, test, action ]
+    runs-on: ubuntu-24.04
+    # cd reports for itself
+    if: github.event_name != 'pull_request' && !inputs.ref
+      && (failure() || success())
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+
+      - name: Send notification
+        uses: ./.github/actions/notify
+        with:
+          emoji: ⚙️
+          channel: ${{ secrets.SLACK_WEBHOOK }}
+          success: ${{ ! contains(needs.*.result, 'failure') }}
