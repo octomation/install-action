@@ -1,0 +1,81 @@
+name: OctoLab install
+description: >-
+  Publishes the installer of a GoReleaser release to the octolab/install
+  catalog behind install.octolab.org: one POSIX shell script dist/<name>,
+  generated from the release's artifacts.json and metadata.json, served at
+  https://install.octolab.org/<name>. Run publish from the release workflow
+  after GoReleaser has published the release.
+author: OctoLab
+
+branding:
+  icon: download
+  color: purple
+
+inputs:
+  command:
+    description: publish, or render (write the installer to a file and print where).
+    required: false
+    default: publish
+  token:
+    description: publish. Token with contents write access to the catalog repository.
+    required: false
+  name:
+    description: >-
+      The installer's name in the catalog and its URL, install.octolab.org/<name>:
+      kebab-case, unique across the catalog. The repository name by default.
+    required: false
+  dist:
+    description: >-
+      GoReleaser's dist directory with metadata.json and artifacts.json, relative
+      to the workspace. Empty: download both from the release, which needs
+      release.include_meta: true in .goreleaser.yml.
+    required: false
+  ids:
+    description: >-
+      Comma-separated archive ids to install, when the release has several
+      archives for one platform. All by default.
+    required: false
+  source-tag:
+    description: Release tag, vX.Y.Z; the release must be published on GitHub.
+    required: false
+    default: ${{ github.ref_name }}
+  repository:
+    description: render. The repository of the release, owner/name; the workflow's repository by default.
+    required: false
+  catalog-repository:
+    description: publish. Catalog repository.
+    required: false
+    default: octolab/install
+  github-token:
+    description: Token that reads the release; the workflow's own token by default.
+    required: false
+    default: ${{ github.token }}
+  dry-run:
+    description: publish. Decide and log the installer without writing the commit.
+    required: false
+    default: 'false'
+
+outputs:
+  decision:
+    description: >-
+      What the run did: publish (wrote the installer), unchanged (the catalog
+      holds it already), backport (the catalog installs a newer release,
+      nothing to do), skip (a prerelease), render (command render).
+  changed:
+    description: publish. Whether this run wrote a catalog commit.
+  catalog-commit:
+    description: publish. Catalog commit that holds the installer; empty when none.
+  name:
+    description: The installer's name in the catalog.
+  script-path:
+    description: Path of the installer in the catalog, dist/<name>.
+  script-url:
+    description: URL of the installer, https://install.octolab.org/<name>.
+  script-file:
+    description: render. The installer written on the runner.
+  version:
+    description: The release tag the installer was generated from.
+
+runs:
+  using: node24
+  main: scripts/action.mjs

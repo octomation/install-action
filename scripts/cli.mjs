@@ -1,0 +1,108 @@
+// The render command: prints the installer of a release, from a GoReleaser
+// dist directory or from the release itself. Shared by the action's command
+// render and bin/install-action.mjs.
+
+import { execFileSync } from 'node:child_process'
+import { parseArgs } from 'node:util'
+
+import { readDist, releaseModel, UsageError } from './artifacts.mjs'
+import { client } from './github.mjs'
+import { defaultName, render, REPOSITORY } from './installer.mjs'
+import { releaseMeta, sourceRelease } from './publish.mjs'
+
+export const USAGE = `usage: install-action render [--dist DIR | --release TAG] [--repository OWNER/NAME]
+                              [--name NAME] [--ids ID,...] [--output FILE]
+
+Prints the installer of a GoReleaser release: from the metadata.json and
+artifacts.json of a dist directory (default dist), or downloaded from the
+GitHub release TAG (release.include_meta). --repository defaults to
+GITHUB_REPOSITORY, then to the origin remote; --name to the repository name.
+GITHUB_TOKEN, if set, reads the release.`
+
+// originRepository reads owner/name from the origin remote of a checkout.
+export function originRepository(cwd) {
+  try {
+    const url = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/)?.[1] || null
+  } catch {
+    return null
+  }
+}
+
+export const splitIds = (s) =>
+  (s || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+
+// renderCommand returns { script, model, name, repository }. opts: dist,
+// release, repository, name, ids, cwd, generator; deps.sourceClient in tests.
+export async function renderCommand(opts, deps = {}) {
+  const env = deps.env || process.env
+  const repository = opts.repository || env.GITHUB_REPOSITORY || originRepository(opts.cwd || process.cwd())
+  if (!repository || !REPOSITORY.test(repository)) throw new UsageError(`--repository: ${repository || 'unknown'} is not owner/name`)
+  if (opts.dist && opts.release) throw new UsageError('--dist and --release exclude each other')
+  let dist
+  if (opts.release) {
+    const src = deps.sourceClient || client(env.GITHUB_TOKEN)
+    dist = await releaseMeta(src, repository, await sourceRelease(src.rest, repository, opts.release))
+  } else {
+    dist = readDist(opts.dist || 'dist')
+  }
+  const model = releaseModel(dist, { ids: opts.ids, allowSnapshot: true })
+  const name = opts.name || defaultName(repository.split('/')[1])
+  const script = render(model, { repository, name, generator: opts.generator })
+  return { script, model, name, repository }
+}
+
+// cli runs bin/install-action.mjs: exit 0 done, 1 refused, 2 usage.
+export async function cli(argv, io = {}) {
+  const out = io.stdout || process.stdout
+  const err = io.stderr || process.stderr
+  const [command, ...rest] = argv
+  if (!command || command === '-h' || command === '--help' || command === 'help') {
+    out.write(`${USAGE}\n`)
+    return command ? 0 : 2
+  }
+  if (command !== 'render') {
+    err.write(`unknown command ${command}\n${USAGE}\n`)
+    return 2
+  }
+  let values
+  try {
+    ;({ values } = parseArgs({
+      args: rest,
+      options: {
+        dist: { type: 'string' },
+        release: { type: 'string' },
+        repository: { type: 'string' },
+        name: { type: 'string' },
+        ids: { type: 'string' },
+        output: { type: 'string', short: 'o' },
+        help: { type: 'boolean', short: 'h' },
+      },
+      strict: true,
+    }))
+  } catch (e) {
+    err.write(`${e.message}\n${USAGE}\n`)
+    return 2
+  }
+  if (values.help) {
+    out.write(`${USAGE}\n`)
+    return 0
+  }
+  try {
+    const { script, model } = await renderCommand({ ...values, ids: splitIds(values.ids) }, io.deps)
+    if (model.snapshot) err.write(`note: ${model.version} is a snapshot of ${model.tag}; the installer names files by the version of the release it installs\n`)
+    if (values.output) {
+      const { writeFileSync } = await import('node:fs')
+      writeFileSync(values.output, script, { mode: 0o755 })
+    } else {
+      out.write(script)
+    }
+    return 0
+  } catch (e) {
+    err.write(`${e.message}\n`)
+    return e instanceof UsageError ? 2 : 1
+  }
+}
