@@ -57,7 +57,7 @@ For a production server: `npm run build`, then `npm start`.
 
 The public origin in metadata comes from `SITE_URL` (see `site.mjs`). Internal links use Next.js/Nextra and keep the configured base path. Get started lives at `/quick-start/`; the guides stay at the top level, such as `/publish/` and `/model/`. The changelog is a section of the same sidebar, with All releases first; `navigation.mjs` groups release pages into `v0.1.x` and later branches, newest first. Add each release note and its label to `content/changelog/_meta.js`; keep the notes at `content/changelog/{tag}.md`, without front matter, so published links and `cd.yml` stay valid.
 
-Until v0.1.0 is tagged, its changelog card says `UPCOMING`, the landing’s pill “Upcoming release” and its release band “THE UPCOMING RELEASE”. The release commit that the tag points at turns them into `LATEST`, “Latest release” and “THE LATEST RELEASE”, as AGENTS.md describes for every release.
+The newest release's changelog card says `LATEST`, the landing’s pill “Latest release” and its release band “THE LATEST RELEASE”; the release commit of the next version moves them to it, as AGENTS.md describes for every release.
 
 The guides restate the action’s contract: when an input, an output, a decision or a message changes in `action.yml` or `scripts/`, change the page that quotes it, and the illustrations in `components/release.jsx` that show it. `content/installer.md` quotes the rendered installer of `tests/fixtures/maintainer`; render it again when `scripts/installer.sh` changes:
 
