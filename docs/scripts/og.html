@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- The source of public/og.png: render it with scripts/og.mjs. The panes on
+     the right are the ones of the landing page (components/release.jsx,
+     ReleaseStage), with the styles of app/brand.css and app/landing.css, held
+     at the end of the run. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../app/brand.css">
+<link rel="stylesheet" href="../app/landing.css">
+<style>
+  html, body { margin: 0; width: 1733px; height: 908px; overflow: hidden; }
+  body {
+    position: relative; display: grid; grid-template-columns: 830px 1fr; align-items: center; padding: 0 0 0 96px; box-sizing: border-box;
+    background: radial-gradient(110% 90% at 8% 0%, #ffffff 0%, #faf8f5 45%, #f1edf3 100%); color: #1e1830;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  body::before {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(30, 24, 48, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(30, 24, 48, 0.05) 1px, transparent 1px);
+    background-size: 56px 56px;
+    -webkit-mask-image: radial-gradient(70% 80% at 30% 40%, #000 10%, transparent 75%);
+  }
+  .copy { position: relative; }
+  .mark { display: flex; align-items: center; gap: 18px; font: 750 58px/1 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -2.4px; }
+  .mark span { font-size: 56px; letter-spacing: 0; }
+  h1 { margin: 74px 0 0; font: 650 76px/1.04 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -3.6px; }
+  h1 em { font-style: normal; color: #6c3fb4; }
+  .line { margin: 36px 0 0; font: 26px/1.4 ui-monospace, Menlo, monospace; color: #605a6e; }
+  .version { position: absolute; left: 96px; bottom: 64px; font: 600 26px/1 ui-monospace, Menlo, monospace; color: #6c3fb4; }
+  .panes { position: relative; display: grid; gap: 22px; width: 640px; margin-left: 40px; }
+  .ia-home { padding: 0; max-width: none; overflow: visible; }
+  .ia-stage { margin: 0; }
+  .ia-pane { font-size: 17px; line-height: 1.7; }
+  .ia-pane header { font-size: 15px; padding: 15px 20px; }
+  .ia-checks { padding: 20px; gap: 9px; }
+  .ia-checks li { grid-template-columns: 22px auto 1fr; }
+  .ia-decision, .ia-tag { margin: 0 20px 20px; }
+  .ia-commit { margin: 20px 20px 0; padding: 14px 16px; }
+  .ia-commit small { font-size: 14px; }
+  .ia-verified { font-size: 13px; }
+  .ia-diff { margin: 14px 20px 18px; }
+  .ia-diff p { font-size: 15px; }
+  .ia-diff-file { font-size: 14px !important; }
+  .ia-home * { animation: none !important; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <div class="mark"><span>📦</span>install-action</div>
+    <h1>Ship the release.<br><em>install.octolab.org installs it.</em></h1>
+    <p class="line">One release in. One script out.</p>
+  </div>
+  <div class="ia-home"><div class="panes ia-stage">
+    <section class="ia-pane is-action">
+      <header><span class="ia-glyph">📦</span><span>install-action · publish</span></header>
+      <ol class="ia-checks">
+        <li><span class="ia-tick">✓</span><code>v0.6.1</code><span>a published release</span></li>
+        <li><span class="ia-tick">✓</span><code>artifacts.json</code><span>4 archives, sha256</span></li>
+        <li><span class="ia-tick">✓</span><code>assets</code><span>every download is there</span></li>
+        <li><span class="ia-tick">✓</span><code>dist/maintainer</code><span>this repository’s</span></li>
+      </ol>
+      <p class="ia-decision">decision: <b>publish</b></p>
+    </section>
+    <section class="ia-pane">
+      <header><span class="ia-dots"><i></i><i></i><i></i></span><span>octolab/install · main</span></header>
+      <div class="ia-commit">
+        <p><b>chore(maintainer): install v0.6.1</b><span class="ia-verified">Verified</span></p>
+        <small>octolab-releaser[bot] committed</small>
+      </div>
+      <div class="ia-diff">
+        <p class="ia-diff-file">dist/maintainer</p>
+        <p class="is-del">-# version: v0.6.0</p>
+        <p class="is-add">+# version: v0.6.1</p>
+      </div>
+      <p class="ia-tag"><span>⌁</span> install.octolab.org/maintainer</p>
+    </section>
+  </div></div>
+  <div class="version">v0.1.0</div>
+</body>
+</html>

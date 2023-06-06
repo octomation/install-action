@@ -1,0 +1,173 @@
+# Agent guide
+
+This repository is the publisher of the
+[octolab/install](https://github.com/octolab/install) catalog behind
+`install.octolab.org`: the action that a project's release workflow calls to
+write the installer of its GoReleaser release, and the `render` command that
+prints an installer for maintainers. The catalog holds the scripts in
+`dist/` and deploys them to Pages. Read this before changing anything.
+
+## Layout
+
+```text
+action.yml                node24 action: command publish or render
+scripts/action.mjs        the action's entry point: inputs, outputs, step summary
+bin/install-action.mjs    the render command for maintainers (npx)
+scripts/cli.mjs           the render command: flags and sources
+scripts/artifacts.mjs     the release model from GoReleaser's metadata.json and artifacts.json
+scripts/installer.sh      the installer template: POSIX sh, placeholders __LIKE_THIS__
+scripts/installer.mjs     rendering, catalog names, the header of a published installer
+scripts/github.mjs        REST, GraphQL and release assets on fetch
+scripts/publish.mjs       the publication through the GitHub API
+tests/                    unit tests, the installer end to end, the action on a fake GitHub
+tests/fixtures/project/   a Go project whose .goreleaser.yml exercises every archive feature
+tests/fixtures/dist/      GoReleaser's metadata.json and artifacts.json of that project
+tests/fixtures/maintainer/  the same of octomation/maintainer v0.6.1, for ci and the docs
+tests/proof.sh            the installer of a published release, proven without touching the machine
+docs/                     the site at install-action.octolab.org: Nextra, see docs/README.md
+docs/content/changelog/   the release notes, also the bodies of the GitHub releases
+.github/scripts/pages.mjs  the Pages guardrails of cd.docs and doctor
+.github/settings.json     the Pages domain, with HTTPS enforced
+```
+
+No npm dependencies and no build: the runner runs the sources on its own
+Node.js 24, so there is no `dist/` to keep in step. The site in `docs/` has
+dependencies of its own, in `docs/package.json`; the action never loads
+them. Node 22 or later locally.
+
+The model reads GoReleaser's output, never its configuration: defaults,
+templates and overrides are already applied in `artifacts.json`, so the
+installer installs what GoReleaser built and nothing else. The header of a
+published installer (`# source:`, `# version:`, `# generator:` in the first
+lines) is the catalog's record of who owns a name and which release it
+installs: a change of it must keep reading the installers already
+published, and the godownloader scripts the catalog still holds. The
+catalog's own site parses the installers too (octolab/install
+`docs/catalog.mjs`, `parseInstallAction`): the header, `OWNER`, `REPO`,
+`CHECKSUM_ALGORITHM`, the `verify "${tmpdir}/${FILE}"` line and the arms of
+`platform()` are a contract with it, pinned by `tests/installer.test.mjs`,
+and its reserved paths are in `RESERVED` of `scripts/installer.mjs`.
+
+## Checks
+
+```sh
+npm test
+actionlint
+shellcheck tests/proof.sh
+(cd docs && npm ci && TARGET=static SITE_URL=https://install-action.octolab.org/ npm run build)
+```
+
+The end-to-end tests need `goreleaser`, `go` and `git` on `PATH`: they build
+`tests/fixtures/project` with GoReleaser once per run, render its installer
+and run it in `sh`, `dash`, `bash --posix` and `busybox sh` (those present)
+against a fake github.com, with a faked `uname` for every platform; without
+GoReleaser they skip. A fresh run is also compared with
+`tests/fixtures/dist`: a GoReleaser release that changes `artifacts.json`
+shows up there first; refresh the fixture from that run then.
+
+`tests/proof.sh OWNER/REPO TAG` proves the installer on a published release:
+it clones the tag into a temporary directory, runs GoReleaser there with no
+publishing and a scrubbed environment, renders the installer, installs on the
+host into the temporary directory and, with docker running, in throwaway
+Debian and Alpine containers, and compares each binary with the official
+archive byte for byte. It writes `report.md` in its directory.
+
+`ci` runs actionlint, the tests and the action itself (`command: render` on
+`tests/fixtures/maintainer`) on every push and pull request, and monthly:
+the installer it renders installs octomation/maintainer v0.6.1 on Linux
+amd64 and arm64, both macOS architectures and Alpine. `cd` publishes the
+release of a version tag after running all of `ci` on the tag as a reusable
+workflow; see Releasing. `cd.docs` builds the site on every
+change to `docs/`, and on `main` deploys it to GitHub Pages at
+`install-action.octolab.org`: before the build it checks that Pages serves
+the domain of `.github/settings.json` with Enforce HTTPS on, after the
+deploy that the site serves its pages and assets and that `http://` and the
+default `octomation.github.io/install-action/` redirect to it. `doctor`
+repeats both checks daily, since a change in Settings → Pages triggers
+nothing.
+
+Maintenance runs on schedule: `cleanup.stale` marks and closes inactive
+issues and pull requests daily (`status: pending` exempts one), and
+`cleanup.runs` deletes completed workflow runs monthly. Every workflow
+reports to Slack through `.github/actions/notify` with the organization
+secret `SLACK_WEBHOOK`, except `ci` and `cd.docs` on pull requests; an empty
+secret skips the message. Dependabot proposes updates of the actions and of
+the site's npm packages in `docs/` weekly, on Monday. Overrides in
+`docs/package.json` lift transitive dependencies past their advisories;
+`.github/self-control.md` says why each is there and when to drop it.
+
+Workflow rules: `permissions: contents: read` at the top, wider only on the
+job that needs it; actions pinned to exact patch versions, Node.js, Go and
+GoReleaser too; `persist-credentials: false` on every checkout; no `${{ }}`
+inside `run:`, values reach the shell through `env:`.
+
+## Versions
+
+A release is a signed tag `vX.Y.Z`, never moved or deleted. Consumers pin the
+tag and Dependabot proposes the next one, so tag every change that consumers
+should get, and only those. No floating major tag: nothing pins it.
+
+The version describes the contract for the workflows that call the action:
+its inputs, outputs, the installer it writes and what it accepts. The series
+starts at `v0.1.0`: the contract is not stable until it has been proven in
+practice, and 1.0.0 is a separate decision.
+
+| Change | Before 1.0 | After 1.0 | Examples |
+|:-------|:-----------|:----------|:---------|
+| a fix inside; callers change nothing | patch | patch | retry logic, an error message, a fix of the installer |
+| something new; existing calls work as before | patch | minor | a new optional input or output, a new archive format |
+| callers must change their workflow, or a release that passed before is now refused | minor | major | an input renamed, removed or made required, a new token permission, a stricter rule |
+
+Before 1.0 this is the OctoLab rule: every `0.Y.*` release is compatible, a
+breaking change is the next minor. A new action version rewrites the
+installer of the next release, and of a rerun: its `# generator:` line
+changes.
+
+## Releasing
+
+Immutable releases are on for the repository: while a published release
+exists its tag can't be moved or deleted, and it gets a release attestation
+from GitHub. Deleting the release unlocks the tag, but its name can never be
+used again; our own rule is stricter: releases and tags stay.
+
+1. `ci` is green on `main`.
+2. Write `docs/content/changelog/vX.Y.Z.md`: a heading `# vX.Y.Z — Slogan.`
+   and what changes for the workflows that call the action, with no front
+   matter: `cd` reads its first line. It becomes the release body, and
+   Dependabot quotes it in its pull requests. Bring the site along: the note's
+   label in `docs/content/changelog/_meta.js`, a card on top of
+   `docs/content/changelog/index.mdx` (the previous one becomes `STABLE`), the
+   label of `docs/public/og.png` (see `docs/README.md`), and every pin of the
+   previous version; only old notes and changelog cards may keep it:
+
+   ```sh
+   grep -rn 'vX\.Y\.W' README.md docs/README.md docs/content docs/components docs/scripts
+   ```
+
+   Pages that describe a changed input, output, decision or message change
+   with it. Commit it, run the Checks above on this commit, the docs build
+   included, and keep the commit local until step 4: on `main`,
+   `cd.docs` deploys the site, which would advertise a tag that doesn't exist.
+3. Write the tag annotation to a file outside the repository, following the
+   previous tag (`git tag -l --format='%(contents)' vX.Y.W`): the heading,
+   one or two sentences, lowercase imperative bullets, and
+   `Release notes: docs/content/changelog/vX.Y.Z.md`.
+4. Tag, and push the note's commit together with the tag; `cd` checks the
+   tag (signed and verified by GitHub, on `main`, with its note), runs every
+   job of `ci` on it and publishes the release, with the note's heading as the title and
+   the rest as the body:
+
+   ```sh
+   git tag -s vX.Y.Z -F "$annotation"
+   git tag -v vX.Y.Z
+   git push --atomic origin main vX.Y.Z
+   ```
+
+   For a tag pushed before `cd` existed, or after it failed:
+   `gh workflow run cd.yml -f tag=vX.Y.Z`.
+5. `cd` is green: its last step checks that the release is immutable and
+   `gh release verify vX.Y.Z` passes.
+6. Update the pin in the projects' workflows, or let Dependabot do it.
+
+Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix
+the cause and dispatch it again, or delete the tag before anyone pins it.
