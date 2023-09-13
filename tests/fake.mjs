@@ -94,16 +94,26 @@ export function releaseFiles(dist) {
 
 export const sha1 = (s) => createHash('sha1').update(s).digest('hex')
 
-// FakeGitHub holds releases of source repositories and the main branch of
-// the catalog. Every commit is { oid, files: Map<path, string> }.
+// admission is the organization variable that admits name=repository.
+export const admission = (name, repository) => ({ name: `PUB_${name.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`, value: `${name}=${repository}` })
+
+// FakeGitHub holds releases of source repositories with the files of the
+// repository at their tags, and the main branch, the tags and the
+// organization variables of the catalog. Every commit is { oid, files:
+// Map<path, string | Buffer>, message, verified }.
 export class FakeGitHub {
   constructor({ catalogFiles = {} } = {}) {
     this.releases = new Map() // `${repo}@${tag}` -> { tag_name, draft, prerelease, files: Map }
+    this.trees = new Map() // `${repo}@${ref}` -> Map<path, string | Buffer>: the repository at a tag
     this.assets = new Map() // id -> Buffer
     this.nextAsset = 1
-    this.commits = [{ oid: sha1('root'), files: new Map(Object.entries(catalogFiles)), message: 'root' }]
+    this.commits = [{ oid: sha1('root'), files: new Map(Object.entries(catalogFiles)), message: 'root', verified: true }]
+    this.tags = new Map() // tag -> commit oid, in the catalog
+    this.variables = [] // the organization variables shared with the catalog, or an HTTP status to fail with
     this.requests = []
     this.moveBeforeCommit = 0 // the next N commits find main moved
+    this.unverified = false // commits made from now on are not verified
+    this.tagRace = null // a tag another run creates on this oid just before ours
   }
 
   head() {
@@ -121,11 +131,16 @@ export class FakeGitHub {
     this.releases.set(`${repo.toLowerCase()}@${tag}`, { tag_name: tag, draft, prerelease, latest, assets, files })
   }
 
-  // push writes files on main, as another publisher would.
-  push(files, message = 'push') {
+  // tree sets the files of a source repository at a ref.
+  tree(repo, ref, files) {
+    this.trees.set(`${repo.toLowerCase()}@${ref}`, new Map(Object.entries(files)))
+  }
+
+  // push writes files on main, as another publisher would; null deletes one.
+  push(files, message = 'push', { verified = true } = {}) {
     const next = new Map(this.head().files)
-    for (const [k, v] of Object.entries(files)) next.set(k, v)
-    this.commits.push({ oid: sha1(`${this.commits.length}${message}`), files: next, message })
+    for (const [k, v] of Object.entries(files)) (v === null ? next.delete(k) : next.set(k, v))
+    this.commits.push({ oid: sha1(`${this.commits.length}${message}`), files: next, message, verified })
   }
 
   file(path) {
@@ -151,8 +166,12 @@ export class FakeGitHub {
         return json(200, { errors: [{ type: 'STALE_DATA', message: `Expected branch to point to "${input.expectedHeadOid}" but it did not` }] })
       }
       const files = {}
-      for (const a of input.fileChanges.additions) files[a.path] = Buffer.from(a.contents, 'base64').toString('utf8')
-      this.push(files, `${input.message.headline}\n\n${input.message.body}`)
+      for (const a of input.fileChanges.additions || []) {
+        const bytes = Buffer.from(a.contents, 'base64')
+        files[a.path] = a.path.endsWith('.png') ? bytes : bytes.toString('utf8')
+      }
+      for (const d of input.fileChanges.deletions || []) files[d.path] = null
+      this.push(files, `${input.message.headline}\n\n${input.message.body}`, { verified: !this.unverified })
       const c = this.head()
       return json(200, { data: { createCommitOnBranch: { commit: { oid: c.oid, url: `https://github.com/${CATALOG}/commit/${c.oid}` } } } })
     }
@@ -173,6 +192,49 @@ export class FakeGitHub {
       return { status: 200, headers: { 'Content-Type': 'application/octet-stream' }, body: this.assets.get(Number(m[1])) }
     }
     if (p === `/repos/${CATALOG}/git/ref/heads/main`) return json(200, { object: { sha: this.head().oid, type: 'commit' } })
+    if (p === `/repos/${CATALOG}/actions/organization-variables`) {
+      if (typeof this.variables === 'number') return json(this.variables, { message: `status ${this.variables}` })
+      const per = Number(url.searchParams.get('per_page') || 10)
+      const page = Number(url.searchParams.get('page') || 1)
+      return json(200, { total_count: this.variables.length, variables: this.variables.slice((page - 1) * per, page * per) })
+    }
+    if ((m = p.match(new RegExp(`^/repos/${CATALOG}/git/ref/tags/(.+)$`)))) {
+      return this.tags.has(m[1]) ? json(200, { ref: `refs/tags/${m[1]}`, object: { type: 'commit', sha: this.tags.get(m[1]) } }) : notFound
+    }
+    if (req.method === 'POST' && p === `/repos/${CATALOG}/git/refs`) {
+      const { ref, sha } = JSON.parse(body)
+      const tag = ref.replace(/^refs\/tags\//, '')
+      if (this.tagRace) {
+        this.tags.set(tag, this.tagRace)
+        this.tagRace = null
+      }
+      if (this.tags.has(tag)) return json(422, { message: 'Reference already exists' })
+      this.tags.set(tag, sha)
+      return json(201, { ref, object: { type: 'commit', sha } })
+    }
+    if (p === `/repos/${CATALOG}/commits`) {
+      // the commits that changed a path, newest first, from a commit down
+      const path = url.searchParams.get('path')
+      const from = this.commits.findIndex((c) => c.oid === url.searchParams.get('sha'))
+      const same = (a, b) => (a == null ? b == null : b != null && Buffer.from(a).equals(Buffer.from(b)))
+      const list = []
+      for (let i = from; i >= 0; i--) {
+        if (!same(this.commits[i].files.get(path), this.commits[i - 1]?.files.get(path))) list.push(this.commits[i])
+      }
+      const per = Number(url.searchParams.get('per_page') || 30)
+      return json(200, list.slice(0, per).map((c) => ({ sha: c.oid, commit: { message: c.message, verification: { verified: c.verified } } })))
+    }
+    if ((m = p.match(new RegExp(`^/repos/${CATALOG}/compare/([0-9a-f]+)\\.\\.\\.([0-9a-f]+)$`)))) {
+      // main is linear here: base is behind head when it comes first
+      const base = this.commits.findIndex((c) => c.oid === m[1])
+      const head = this.commits.findIndex((c) => c.oid === m[2])
+      if (base < 0 || head < 0) return notFound
+      return json(200, { status: base === head ? 'identical' : base < head ? 'ahead' : 'behind' })
+    }
+    if ((m = p.match(new RegExp(`^/repos/${CATALOG}/commits/([0-9a-f]+)$`)))) {
+      const c = this.commits.find((x) => x.oid === m[1])
+      return c ? json(200, { sha: c.oid, commit: { message: c.message, verification: { verified: c.verified } } }) : notFound
+    }
     if ((m = p.match(new RegExp(`^/repos/${CATALOG}/contents/(.+)$`)))) {
       const ref = url.searchParams.get('ref')
       const c = this.commits.find((x) => x.oid === ref) || (ref === 'main' ? this.head() : null)
@@ -184,6 +246,22 @@ export class FakeGitHub {
       }
       if ([...c.files.keys()].some((k) => k.startsWith(`${path}/`))) return json(200, [{ type: 'file', path: `${path}/x` }])
       return notFound
+    }
+
+    // a source repository: its files at a tag, and the commit of a tag
+    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/))) {
+      const files = this.trees.get(`${m[1].toLowerCase()}@${url.searchParams.get('ref')}`)
+      const path = m[2]
+      if (!files) return notFound
+      if (files.has(path)) {
+        const bytes = Buffer.from(files.get(path))
+        return json(200, { type: 'file', encoding: 'base64', content: bytes.toString('base64'), sha: sha1(bytes), path })
+      }
+      if ([...files.keys()].some((k) => k.startsWith(`${path}/`))) return json(200, [{ type: 'file', path: `${path}/x` }])
+      return notFound
+    }
+    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/commits\/([^/]+)$/))) {
+      return this.releases.has(`${m[1].toLowerCase()}@${m[2]}`) ? json(200, { sha: sha1(`${m[1].toLowerCase()}@${m[2]}`) }) : notFound
     }
 
     // --- github.com: the release pages the installer reads ---
@@ -215,7 +293,13 @@ export class FakeGitHub {
       req.on('data', (d) => (body += d))
       req.on('end', () => {
         this.requests.push({ method: req.method, url: req.url, authorization: req.headers.authorization || '' })
-        const r = this.handle(req, body)
+        let r
+        try {
+          r = this.handle(req, body)
+        } catch (err) {
+          // a broken fixture fails its test at once instead of hanging it
+          r = { status: 500, headers: { 'Content-Type': 'text/plain' }, body: `fake: ${err.stack}` }
+        }
         res.writeHead(r.status, r.headers)
         res.end(r.body)
       })

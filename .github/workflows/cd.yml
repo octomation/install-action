@@ -85,6 +85,12 @@ jobs:
             echo "::error::${note}: the first line must be '# ${TAG} — Slogan.'"
             exit 1
           fi
+          # the action signs its commits and records as Publisher: octomation/install-action@v<version>
+          version="$(jq -r .version package.json)"
+          if [ "v${version}" != "${TAG}" ]; then
+            echo "::error::${TAG}: package.json says version ${version}; bump it to ${TAG#v} in the release commit"
+            exit 1
+          fi
           tail -n +3 "${note}" >"${RUNNER_TEMP}/notes.md"
           echo "title=${title}" >>"${GITHUB_OUTPUT}"
 

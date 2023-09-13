@@ -3,8 +3,10 @@ description: >-
   Publishes the installer of a GoReleaser release to the octolab/install
   catalog behind install.octolab.org: one POSIX shell script dist/<name>,
   generated from the release's artifacts.json and metadata.json, served at
-  https://install.octolab.org/<name>. Run publish from the release workflow
-  after GoReleaser has published the release.
+  https://install.octolab.org/<name>, with the tool's record from its
+  .github/card.json and the tag <name>--vX.Y.Z, once the catalog admits the
+  repository. Run publish from the release workflow after GoReleaser has
+  published the release.
 author: OctoLab
 
 branding:
@@ -17,7 +19,9 @@ inputs:
     required: false
     default: publish
   token:
-    description: publish. Token with contents write access to the catalog repository.
+    description: >-
+      publish. Token with contents write access to the catalog repository; it
+      also reads the organization variables that admit publishers to it.
     required: false
   name:
     description: >-
@@ -65,6 +69,10 @@ outputs:
     description: publish. Whether this run wrote a catalog commit.
   catalog-commit:
     description: publish. Catalog commit that holds the installer; empty when none.
+  catalog-tag:
+    description: >-
+      publish. The tag <name>--vX.Y.Z of the version's first publication in the
+      catalog; empty when none, as in a dry run or a backport.
   name:
     description: The installer's name in the catalog.
   script-path:

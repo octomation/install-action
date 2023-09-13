@@ -3,14 +3,15 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { readFileSync, statSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { escape } from '../scripts/action.mjs'
+import { escape, VERSION } from '../scripts/action.mjs'
 import { header } from '../scripts/installer.mjs'
-import { CATALOG, DIST, FakeGitHub, SOURCE, TAG, scratch } from './fake.mjs'
+import { compareVersions } from '../scripts/publish.mjs'
+import { admission, CATALOG, DIST, FakeGitHub, SOURCE, TAG, scratch } from './fake.mjs'
 
 const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
@@ -28,6 +29,7 @@ const releaseFiles = () => {
 before(async () => {
   gh = new FakeGitHub()
   gh.release(SOURCE, TAG, releaseFiles())
+  gh.variables = [admission('hello', SOURCE), admission('hello-dist', SOURCE)]
   api = await gh.listen()
 })
 after(() => gh.close())
@@ -56,7 +58,8 @@ async function action(inputs, env = {}) {
     GITHUB_REPOSITORY: SOURCE,
     GITHUB_WORKSPACE: fileURLToPath(new URL('.', import.meta.url)),
     GITHUB_ACTION_REPOSITORY: 'octomation/install-action',
-    GITHUB_ACTION_REF: 'v0.1.0',
+    // a pin by commit: the version comes from the action's package.json
+    GITHUB_ACTION_REF: 'a'.repeat(40),
     RUNNER_TEMP: tmp,
     'INPUT_SOURCE-TAG': TAG,
     'INPUT_CATALOG-REPOSITORY': CATALOG,
@@ -85,9 +88,13 @@ test('publish writes the outputs and the step summary', async () => {
   assert.equal(r.outputs['script-url'], 'https://install.octolab.org/hello')
   assert.equal(r.outputs.version, TAG)
   assert.equal(r.outputs['catalog-commit'], gh.head().oid)
+  assert.equal(r.outputs['catalog-tag'], 'hello--v1.2.3')
+  assert.equal(gh.tags.get('hello--v1.2.3'), gh.head().oid)
+  assert.match(r.stdout, /^::warning::octomation\/hello v1\.2\.3: no \.github\/card\.json: the installer goes without its record/m)
   assert.match(r.summary, /### install\.octolab\.org\n\n\| Installer \| Release \| Decision \| Platforms \|/)
   assert.match(r.summary, /\| https:\/\/install\.octolab\.org\/hello \| v1\.2\.3 \| publish \| darwin\/amd64 /)
-  assert.equal(header(gh.file('dist/hello')).generator, 'octomation/install-action@v0.1.0')
+  assert.equal(header(gh.file('dist/hello')).generator, `octomation/install-action@v${VERSION}`)
+  assert.match(gh.head().message, new RegExp(`\nPublisher: octomation/install-action@v${VERSION.replaceAll('.', '\\.')}$`))
 
   const again = await action({ token: 'catalog-token', ids: 'hello' })
   assert.equal(again.outputs.decision, 'unchanged')
@@ -116,6 +123,21 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   assert.equal(r.status, 2)
   assert.match(r.stdout, /command must be publish or render, not nope/)
   assert.equal(escape('a%b\nc'), 'a%25b%0Ac')
+})
+
+test('a catalog that does not admit the repository fails the step with the two commands', async () => {
+  const r = await action({ token: 'catalog-token', ids: 'hello', name: 'hello-refused' })
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, /^::error::octolab\/install does not admit hello-refused=octomation\/hello\. .*PUB_HELLO_REFUSED.*gh api -X POST orgs\/octolab\/actions\/variables .*gh api -X PUT orgs\/octolab\/actions\/variables\/PUB_HELLO_REFUSED\/repositories\/.*Then run the failed job again\.$/m)
+  assert.equal(r.outputs.decision, undefined, 'a failure sets no outputs')
+  assert.equal(gh.file('dist/hello-refused'), null)
+})
+
+test('the version of the action is its newest release, or the next one', () => {
+  assert.match(VERSION, /^\d+\.\d+\.\d+$/)
+  const notes = readdirSync(new URL('../docs/content/changelog/', import.meta.url)).map((f) => /^(v\d+\.\d+\.\d+)\.md$/.exec(f)?.[1]).filter(Boolean)
+  const newest = notes.sort(compareVersions).at(-1)
+  assert.ok(compareVersions(`v${VERSION}`, newest) >= 0, `package.json says ${VERSION}, behind the release note ${newest}: bump it`)
 })
 
 test('render writes the installer to RUNNER_TEMP, from dist or from the release', async () => {

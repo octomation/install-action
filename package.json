@@ -1,7 +1,8 @@
 {
   "name": "octomation-install-action",
   "private": true,
-  "description": "Publish the installer of a GoReleaser release to install.octolab.org, octolab/install",
+  "version": "0.2.0",
+  "description": "Publishes the curl installer of a release to install.octolab.org",
   "license": "MIT",
   "type": "module",
   "engines": {

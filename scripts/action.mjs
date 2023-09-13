@@ -3,7 +3,7 @@
 // render, writes the outputs and the step summary. Exit codes: 0 success or
 // nothing to do, 1 refused or an API failure, 2 usage.
 
-import { appendFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,13 +12,19 @@ import { renderCommand, splitIds } from './cli.mjs'
 import { scriptPath, scriptURL } from './installer.mjs'
 import { publish } from './publish.mjs'
 
+// VERSION is the action's own version, from package.json: the Publisher of
+// its commits and records, and the # generator: line of its installers,
+// whatever ref the workflow pins (a tag, a commit, a branch). cd refuses a
+// tag that differs from it.
+export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+
 // input reads an action input the way @actions/core does.
 const input = (name, env = process.env) => (env[`INPUT_${name.replace(/ /g, '_').toUpperCase()}`] || '').trim()
 
 // escape keeps a message on one workflow command line.
 export const escape = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
 
-const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'name', 'script-path', 'script-url', 'script-file', 'version']
+const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'catalog-tag', 'name', 'script-path', 'script-url', 'script-file', 'version']
 
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return
@@ -47,9 +53,7 @@ export async function main(env = process.env, deps = {}) {
   const command = input('command', env) || 'publish'
   const workspace = env.GITHUB_WORKSPACE || process.cwd()
   const at = (p) => (p ? (isAbsolute(p) ? p : resolve(workspace, p)) : '')
-  const ref = env.GITHUB_ACTION_REF
-  const repository = env.GITHUB_ACTION_REPOSITORY || 'octomation/install-action'
-  const publisher = ref ? `${repository}@${ref}` : repository
+  const publisher = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/install-action'}@v${VERSION}`
   try {
     switch (command) {
       case 'publish': {
