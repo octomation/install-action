@@ -5,7 +5,7 @@ description: A design note, not implemented yet. How a Tauri app such as octopot
 
 # Beyond GoReleaser: Tauri apps
 
-> **Status: a plan.** Nothing on this page is implemented in v0.1.0. The
+> **Status: a plan.** Nothing on this page is implemented in v0.2.0. The
 > action and the installer work as the rest of this site describes; a Tauri
 > release has no installer at `install.octolab.org` yet.
 

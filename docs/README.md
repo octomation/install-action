@@ -1,6 +1,6 @@
 # install-action documentation
 
-An English site for install-action v0.1.0: a landing page that plays one release from GoReleaser to `curl | sh`, the guides of a project’s release workflow, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
+An English site for install-action v0.2.0: a landing page that plays one release from GoReleaser to `curl | sh`, the guides of a project’s release workflow, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
 
 ## Run locally
 
@@ -34,16 +34,16 @@ For a production server: `npm run build`, then `npm start`.
 | `components/release.jsx` | The landing’s illustrations: the release stage, the job, the decision, the platform and the header. The maintainer release is `tests/fixtures/maintainer`, the hashes and the platform demo’s tool are made up; the decisions, messages, header lines and platform rules are the action’s own |
 | `components/reveal.jsx` | Fades a block in when it scrolls into view |
 | `content/quick-start.md` | Get started: include_meta, the secrets, the job, the names the catalog already has, the first release, a dispatch to publish a tag again, the step of the release job |
-| `content/publish.md` | The steps of a publication, the decision table, the commit, a race on main, a dry run, the log |
+| `content/publish.md` | The steps of a publication, the gate, the record, the decision table, the commit and the tag, a race on main, a dry run, the log |
 | `content/installer.md` | The installer: flags, platforms, downloads, checksums, formats, exit codes, the header |
 | `content/model.md` | The release model read from `artifacts.json` and `metadata.json`, and every refusal; `scripts/artifacts.mjs` names it as its contract |
-| `content/decisions.md` | Why it works this way: GoReleaser’s output, no godownloader fork, one script per project, no catalog tags, POSIX sh, include_meta, the lines the catalog reads |
+| `content/decisions.md` | Why it works this way: GoReleaser’s output, no godownloader fork, one script per project, the gate in GitHub, the record with the publication, a tag per version, POSIX sh, include_meta, the lines the catalog reads |
 | `content/tauri.md` | A design note, not implemented: installers of Tauri apps such as octopot/sushi |
-| `content/reference.md` | Inputs, outputs, the step summary, the exit codes, the catalog, the commit and the installer’s contract with the catalog |
+| `content/reference.md` | Inputs, outputs, the step summary, the exit codes, the catalog and its gate, the commit and the tag, the record, and the installer’s contract with the catalog |
 | `content/render-command.md` | The `render` command for maintainers |
-| `content/troubleshooting.md` | Every notice and refusal of the action, the render command and the installer, quoted, with its fix |
+| `content/troubleshooting.md` | Every notice, warning and refusal of the action, the render command and the installer, quoted, with its fix |
 | `content/changelog/index.mdx` | Release overview |
-| `content/changelog/v0.1.0.md` | The release notes, also the GitHub release body (no front matter: `cd.yml` reads its first line) |
+| `content/changelog/v*.md` | The release notes, also the GitHub release bodies (no front matter: `cd.yml` reads the first line) |
 | `content/**/_meta.js` | Navigation order and labels |
 | `navigation.mjs` | Release groups in the sidebar; keeps published release URLs unchanged |
 | `app/globals.css` | Shared styles, byte-identical to octopot/indexit |
@@ -75,7 +75,7 @@ node bin/install-action.mjs render --dist tests/fixtures/maintainer --repository
 PLAYWRIGHT_CORE=/path/to/playwright-core/index.js npm run og
 ```
 
-The version label `v0.1.0` is set in `ui-monospace` (Menlo on macOS), weight 600, 26 px, colour `#6c3fb4`; its box is x 96, y 818, 94×26 px. A release changes only the text of `.version` in `og.html` and renders again; the script prints the box of the label. Compare the result with the previous image: only the pixels inside that box may change.
+The version label `v0.2.0` is set in `ui-monospace` (Menlo on macOS), weight 600, 26 px, colour `#6c3fb4`; its box is x 96, y 818, 94×26 px. A release changes only the text of `.version` in `og.html` and renders again; the script prints the box of the label. Compare the result with the previous image: only the pixels inside that box may change.
 
 ## Change the domain
 
