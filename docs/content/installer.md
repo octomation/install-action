@@ -186,7 +186,7 @@ one release. Here are the header and the platform function of
 octomation/maintainer v0.6.1, as the render command prints them:
 
 ```bash
-npx --yes github:octomation/install-action#v0.1.0 render \
+npx --yes github:octomation/install-action#v0.2.0 render \
   --dist tests/fixtures/maintainer --repository octomation/maintainer
 ```
 
@@ -247,14 +247,14 @@ platform() {
 }
 ```
 
-Three lines of the header are the catalog’s record, read by the next run of
-the action and by the catalog’s own page:
+Three lines of the header say who owns the name and what the script
+installs, for the next run of the action and for the catalog’s own page:
 
 | Line | |
 |:--|:--|
 | `# source:` | the repository whose releases it installs: the owner of the name |
 | `# version:` | the release it was generated from: an older release never replaces it |
-| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.1.0` |
+| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.2.0` |
 
 The names are those of the release it was generated from, with the tag and
 the version left as `${TAG}` and `${VERSION}`: the same script installs

@@ -3,9 +3,11 @@
 This repository is the publisher of the
 [octolab/install](https://github.com/octolab/install) catalog behind
 `install.octolab.org`: the action that a project's release workflow calls to
-write the installer of its GoReleaser release, and the `render` command that
-prints an installer for maintainers. The catalog holds the scripts in
-`dist/` and deploys them to Pages. Read this before changing anything.
+write the installer of its GoReleaser release with the tool's record, and
+the `render` command that prints an installer for maintainers. The catalog
+holds the scripts in `dist/`, the records in `catalog/` and a tag per
+published version, and deploys the scripts to Pages. Read this before
+changing anything.
 
 ## Layout
 
@@ -18,11 +20,13 @@ scripts/artifacts.mjs     the release model from GoReleaser's metadata.json and 
 scripts/installer.sh      the installer template: POSIX sh, placeholders __LIKE_THIS__
 scripts/installer.mjs     rendering, catalog names, the header of a published installer
 scripts/github.mjs        REST, GraphQL and release assets on fetch
-scripts/publish.mjs       the publication through the GitHub API
+scripts/publish.mjs       the publication through the GitHub API: the gate, the installer, the record, the tag
+scripts/hub-kit.mjs       the contract of the OctoLab hubs, vendored byte for byte: gate, record, trailers, tags
 tests/                    unit tests, the installer end to end, the action on a fake GitHub
 tests/fixtures/project/   a Go project whose .goreleaser.yml exercises every archive feature
 tests/fixtures/dist/      GoReleaser's metadata.json and artifacts.json of that project
 tests/fixtures/maintainer/  the same of octomation/maintainer v0.6.1, for ci and the docs
+tests/fixtures/hub-kit/   the fixtures of hub-kit, vendored with it: a card, records, an icon
 tests/proof.sh            the installer of a published release, proven without touching the machine
 docs/                     the site at install-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
@@ -39,7 +43,7 @@ The model reads GoReleaser's output, never its configuration: defaults,
 templates and overrides are already applied in `artifacts.json`, so the
 installer installs what GoReleaser built and nothing else. The header of a
 published installer (`# source:`, `# version:`, `# generator:` in the first
-lines) is the catalog's record of who owns a name and which release it
+lines) tells the catalog who owns a name and which release it
 installs: a change of it must keep reading the installers already
 published, and the godownloader scripts the catalog still holds. The
 catalog's own site parses the installers too (octolab/install
@@ -47,6 +51,35 @@ catalog's own site parses the installers too (octolab/install
 `CHECKSUM_ALGORITHM`, the `verify "${tmpdir}/${FILE}"` line and the arms of
 `platform()` are a contract with it, pinned by `tests/installer.test.mjs`,
 and its reserved paths are in `RESERVED` of `scripts/installer.mjs`.
+
+The installer is one of four OctoLab hubs, and the action follows their
+common contract, `scripts/hub-kit.mjs`. Its master copy is shared by every
+hub and every action that publishes into one: this copy and its fixtures
+stay byte for byte the same as the master (the release plan compares their
+sha256), and `tests/hub-kit.test.mjs` differs from the master's test only in
+its import path. A fix goes into the master and every copy at once, never
+into this copy alone. What the action takes from it:
+
+- the gate: before anything is written, the catalog token reads the
+  organization variables shared with the catalog
+  (`GET repos/<catalog>/actions/organization-variables`, which needs the
+  App's Variables: read; projects mint the token without `permission-*`
+  inputs so that it inherits it); one must hold `<name>=<owner>/<repo>`. A
+  refusal fails the run with `refusal()`, a token that may not read them
+  (`forbidden`, 401/403) fails with its reason; any other API failure is a
+  warning, never a refusal;
+- the record: `catalog/<name>/index.json` in the canonical form, from
+  `.github/card.json` of the tool at its release tag, read with
+  `github-token`, with `icon.svg` and `og.png` when they pass `checkSvg` and
+  `checkPng`; no card or an invalid one is a warning and no record, a file
+  that fails its check is left out with a warning;
+- the commit trailers `Source: <owner>/<repo>@<commit>` and
+  `Publisher: octomation/install-action@vX.Y.Z` (`trailers()`), by which
+  the catalog tells a publication from a commit that went around the action;
+- the tag `<name>--vX.Y.Z` (`releaseTag()`), put on the publication commit
+  once GitHub reports it verified, and never moved: a re-render of the same
+  version leaves it on the first publication, and a rerun that finds the
+  installer without its tag tags the commit that wrote it.
 
 ## Checks
 
@@ -101,6 +134,31 @@ job that needs it; actions pinned to exact patch versions, Node.js, Go and
 GoReleaser too; `persist-credentials: false` on every checkout; no `${{ }}`
 inside `run:`, values reach the shell through `env:`.
 
+## A hub refused the publication
+
+A project's `install` job fails with
+
+```text
+octolab/install does not admit <name>=<owner>/<repo>. The owner of octolab admits it: create the variable PUB_<NAME> = "<name>=<owner>/<repo>" with access for selected repositories, if it does not exist (gh api -X POST orgs/octolab/actions/variables -f name=PUB_<NAME> -f value=<name>=<owner>/<repo> -f visibility=selected), then open it to the hub (gh api -X PUT orgs/octolab/actions/variables/PUB_<NAME>/repositories/$(gh api repos/octolab/install -q .id)); a 404 while another edit of the same variable runs: wait and repeat. Then run the failed job again.
+```
+
+The catalog doesn't admit the repository under that name yet. The two
+commands in the message admit it: the first creates the variable, once per
+publisher, and fails harmlessly when it exists; the second opens it to
+octolab/install and changes nothing else. They need an owner of octolab:
+the owner's own `gh`. Print them, and run them only with the owner's OK in
+the conversation. Then rerun the failed job, nothing else:
+
+```sh
+gh run rerun <run-id> --failed
+```
+
+A variable edit is not a commit: nothing in the catalog changes until the
+rerun publishes. A name that belongs to another repository is not a gate
+problem: set the `name` input instead. A warning
+`could not check that octolab/install admits …` is not a refusal: the run
+published without the check.
+
 ## Versions
 
 A release is a signed tag `vX.Y.Z`, never moved or deleted. Consumers pin the
@@ -123,6 +181,12 @@ breaking change is the next minor. A new action version rewrites the
 installer of the next release, and of a rerun: its `# generator:` line
 changes.
 
+`version` in `package.json` is the action's version: the
+`Publisher: octomation/install-action@vX.Y.Z` of its commits and records
+and its `# generator:` line, whatever ref a workflow pins. A test keeps it
+at the newest release note or ahead of it, and `cd` refuses a tag that
+differs from it.
+
 ## Releasing
 
 Immutable releases are on for the repository: while a published release
@@ -137,7 +201,8 @@ used again; our own rule is stricter: releases and tags stay.
    Dependabot quotes it in its pull requests. Bring the site along: the note's
    label in `docs/content/changelog/_meta.js`, a card on top of
    `docs/content/changelog/index.mdx` (the previous one becomes `STABLE`), the
-   label of `docs/public/og.png` (see `docs/README.md`), and every pin of the
+   label of `docs/public/og.png` (see `docs/README.md`), `version` in
+   `package.json` unless a commit before set it, and every pin of the
    previous version; only old notes and changelog cards may keep it:
 
    ```sh
@@ -153,7 +218,8 @@ used again; our own rule is stricter: releases and tags stay.
    one or two sentences, lowercase imperative bullets, and
    `Release notes: docs/content/changelog/vX.Y.Z.md`.
 4. Tag, and push the note's commit together with the tag; `cd` checks the
-   tag (signed and verified by GitHub, on `main`, with its note), runs every
+   tag (signed and verified by GitHub, on `main`, with its note and the same
+   `version` in `package.json`), runs every
    job of `ci` on it and publishes the release, with the note's heading as the title and
    the rest as the body:
 
