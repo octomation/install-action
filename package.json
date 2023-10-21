@@ -2,7 +2,7 @@
   "name": "octomation-install-action",
   "private": true,
   "version": "0.2.0",
-  "description": "Publishes the curl installer of a release to install.octolab.org",
+  "description": "Publishes the curl installer of a release",
   "license": "MIT",
   "type": "module",
   "engines": {

@@ -1,7 +1,7 @@
 name: OctoLab install
 description: >-
-  Publishes the installer of a GoReleaser release to the octolab/install
-  catalog behind install.octolab.org: one POSIX shell script dist/<name>,
+  Publishes the installer of a GoReleaser release to a catalog, by default
+  octolab/install behind install.octolab.org: one POSIX shell script dist/<name>,
   generated from the release's artifacts.json and metadata.json, served at
   https://install.octolab.org/<name>, with the tool's record from its
   .github/card.json and the tag <name>--vX.Y.Z, once the catalog admits the
