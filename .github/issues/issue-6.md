@@ -1,0 +1,74 @@
+---
+code: null
+id: I_kwDOV9uqM88AAAABlNic2w
+databaseId: 6792191195
+number: 6
+url: https://github.com/octomation/install-action/issues/6
+title: "publish: one PUB_INSTALL gate, a record with a schema, the catalog from the caller"
+issueType: Feature
+labels:
+  - "effort: large"
+  - "impact: high"
+  - "scope: inventory"
+  - "type: feature"
+assignees:
+  - kamilsk
+milestone: null
+parent: null
+issueFields: {}
+state: OPEN
+stateReason: null
+duplicateOf: null
+createdAt: 2026-12-04T12:36:21Z
+updatedAt: 2026-12-04T12:36:22Z
+lastEditedAt: null
+closedAt: null
+---
+
+# publish: one PUB_INSTALL gate, a record with a schema, the catalog from the caller
+
+## Motivation
+
+v0.2.0 admits a publisher by one organization variable per project, `PUB_<NAME>` = `"<name>=<owner>/<repo>"`, writes the record from a `.github/card.json` the project has to keep, with icon and preview files and a tag `<name>--vX.Y.Z` per version in the catalog, and only refuses when the token may not read the variables. It also names its catalog: `catalog-repository` defaults to octolab/install and the installer's URL is install.octolab.org. No project has published with v0.2.0 yet: octolab/install has no `catalog/` and no `--v` tags.
+
+[octomation/changelog-action](https://github.com/octomation/changelog-action) v0.1.0 proved a simpler form in the changelog of octopot/kamil.samigullin.info: one variable per catalog, `PUB_CHANGELOG`, a JSON object of name to repository id; the record built at run time from the release and the repository's own description and checked against a schema the action ships; the catalog pins the action's npm package and vets its records with that schema; the catalog repository passed by the caller. A maintainer admits a project with one command, a project keeps no card file, and the catalog checks every record against the contract it pins.
+
+## PoC
+
+```yaml
+      - name: Mint the catalog token
+        id: catalog
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+          owner: octolab
+          repositories: install
+      - name: Publish the installer
+        uses: octomation/install-action@v0.3.0
+        with:
+          token: ${{ steps.catalog.outputs.token }}
+          catalog-repository: octolab/install
+          catalog-url: https://install.octolab.org/
+```
+
+```console
+$ gh variable get PUB_INSTALL --org octolab
+{"godownloader":415391941,…,"maintainer":325270885,"reminders":1477481831,…}
+$ cue vet -c -d '#Record' node_modules/install-action/schema/install.cue catalog/maintainer/index.json
+```
+
+## Acceptance criteria
+
+- [ ] The gate is `PUB_INSTALL`, a JSON object of installer name to repository id shared with the catalog alone; the id comes from GitHub and must match `GITHUB_REPOSITORY_ID`; a renamed repository stays admitted. Every failure refuses, a failure to read the variable too, and no message shows its value. A refusal prints the one command that admits the name and the rerun.
+- [ ] The record `catalog/<name>/index.json` is built from the release and the repository (its description is the card, its https homepage the URL), passes `cue vet` against `schema/install.cue` before anything is written, and goes into the same commit as `dist/<name>`. No `.github/card.json`, no icon or preview files, no catalog tags; `catalog-tag` is gone.
+- [ ] The npm package ships `schema/`; a catalog can pin `github:octomation/install-action#v0.3.0` and vet its records with it.
+- [ ] `catalog-repository` is required to publish; `catalog-url` names the site of the catalog, else the installer names its raw file on GitHub; nothing in the action names a catalog. `render` takes either.
+- [ ] `scripts/hub-kit.mjs`, its fixtures and its test are removed; AGENTS.md, README.md and the site describe the new contract.
+- [ ] The installer still installs any release tag whose archives keep their names.
+
+## Out of scope
+
+- octolab/install itself: pinning the package and checking its records against the schema and `PUB_INSTALL` is octolab/install#64, after this release; records for its godownloader and vendored scripts are not planned.
+- Moving the `PUB_<NAME>` variables into `PUB_INSTALL`: done by the owner of octolab on 2026-12-04, nine names, and the old variables are no longer shared with octolab/install.
+- The other OctoLab hubs and their actions, still on hub-kit.
