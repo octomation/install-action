@@ -107,7 +107,8 @@ jobs:
         run: |
           [ "${URL}" = https://install.octolab.org/maintainer ] || { echo "::error::script-url ${URL}"; exit 1; }
           sh "${SCRIPT}" -b "${RUNNER_TEMP}/bin" v0.6.1
-          "${RUNNER_TEMP}/bin/maintainer" version | grep -q 'version *: 0.6.1' \
+          # no pipe: grep -q quits at the match, and the writer may die of SIGPIPE
+          grep -q 'version *: 0.6.1' <<<"$("${RUNNER_TEMP}/bin/maintainer" version)" \
             || { echo '::error::maintainer v0.6.1 is not what got installed'; exit 1; }
       # without a tag the installer asks github.com for the latest release,
       # an answer only the real site gives
