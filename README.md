@@ -84,7 +84,7 @@ the release job:
           # write and Variables: read, which the gate needs
       - name: Publish the installer to install.octolab.org
         if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/install-action@v0.2.0
+        uses: octomation/install-action@v0.3.0
         with:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install
@@ -208,7 +208,7 @@ writes it in the commit of the installer; a publication rewrites it.
   "links": {
     "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.1"
   },
-  "publisher": "octomation/install-action@v0.2.0"
+  "publisher": "octomation/install-action@v0.3.0"
 }
 ```
 
@@ -289,7 +289,7 @@ that changes them needs its own installer, which its release publishes.
 ## 🧑‍🔧 Render an installer
 
 ```bash
-npx --yes github:octomation/install-action#v0.2.0 render \
+npx --yes github:octomation/install-action#v0.3.0 render \
   (--catalog OWNER/NAME | --catalog-url URL) \
   [--dist DIR | --release TAG] [--repository OWNER/NAME] [--name NAME] \
   [--ids ID,...] [--output FILE]

@@ -39,7 +39,7 @@ your configuration before a release, render the installer of a snapshot:
 
 ```bash
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.2.0 render --dist dist --catalog octolab/install
+npx --yes github:octomation/install-action#v0.3.0 render --dist dist --catalog octolab/install
 ```
 
 ## 2. Make the Releaser credentials available
@@ -155,7 +155,7 @@ release job:
           # write and Variables: read, which the gate needs
       - name: Publish the installer to install.octolab.org
         if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/install-action@v0.2.0
+        uses: octomation/install-action@v0.3.0
         with:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install
@@ -232,7 +232,7 @@ chore(maintainer): install v0.6.1
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
-Publisher: octomation/install-action@v0.2.0
+Publisher: octomation/install-action@v0.3.0
 ```
 
 Once the catalog deploys `dist/` to Pages, a few minutes later, the script
@@ -308,7 +308,7 @@ jobs:
           # write and Variables: read, which the gate needs
       - name: Publish the installer to install.octolab.org
         if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/install-action@v0.2.0
+        uses: octomation/install-action@v0.3.0
         with:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install
@@ -355,7 +355,7 @@ downloads.
           # write and Variables: read, which the gate needs
       - name: Publish the installer to install.octolab.org
         if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-        uses: octomation/install-action@v0.2.0
+        uses: octomation/install-action@v0.3.0
         with:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install

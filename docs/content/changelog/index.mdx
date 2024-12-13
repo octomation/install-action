@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action. Before 1.0 every `0.Y.*` release is compatible; a change that asks callers to edit their workflow is the next minor.
 
+<Link href="/changelog/v0.3.0/" className="release-entry">
+  <span className="release-label">v0.3.0 · LATEST</span>
+  <h2>One gate, one schema, the catalog’s own address.</h2>
+  <p>One organization variable, <code>PUB_INSTALL</code>, admits a tool to the catalog; the record of each installer is built from the release and checked against <code>schema/install.cue</code>, which the catalog pins from the action’s npm package.</p>
+  <p>A project passes <code>catalog-repository</code> and keeps no card file; the installer’s URL is the website of the catalog repository.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.2.0/" className="release-entry">
-  <span className="release-label">v0.2.0 · LATEST</span>
+  <span className="release-label">v0.2.0 · STABLE</span>
   <h2>Admitted once, described by every release.</h2>
   <p>The catalog publishes only the repositories its owner admits with an organization variable, and each publication brings the tool’s record from its own <code>.github/card.json</code> and tags the version <code>&lt;name&gt;--vX.Y.Z</code>.</p>
   <p>A repository the catalog doesn’t admit fails the job with the two commands that admit it; the mint step of the job drops <code>permission-contents</code>, since the token now also reads the gate.</p>

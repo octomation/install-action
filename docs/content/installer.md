@@ -187,7 +187,7 @@ one release. Here are the header and the platform function of
 octomation/maintainer v0.6.1, as the render command prints them:
 
 ```bash
-npx --yes github:octomation/install-action#v0.2.0 render \
+npx --yes github:octomation/install-action#v0.3.0 render \
   --dist tests/fixtures/maintainer --repository octomation/maintainer \
   --catalog octolab/install
 ```
@@ -256,7 +256,7 @@ installs, for the next run of the action and for the catalog’s own page:
 |:--|:--|
 | `# source:` | the repository whose releases it installs: the owner of the name |
 | `# version:` | the release it was generated from: an older release never replaces it |
-| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.2.0` |
+| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.0` |
 
 The first line and the usage name the installer’s own URL: the catalog’s
 website followed by the name, or the raw file of the catalog on GitHub

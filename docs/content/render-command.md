@@ -11,7 +11,7 @@ maintainers check what their GoReleaser configuration gives before a
 release; catalog maintainers read the installer of any published release.
 
 ```bash
-npx --yes github:octomation/install-action#v0.2.0 render --dist dist --catalog octolab/install
+npx --yes github:octomation/install-action#v0.3.0 render --dist dist --catalog octolab/install
 ```
 
 It needs Node.js 22 or later and no install: `npx` runs the release from
@@ -21,7 +21,7 @@ GoReleaser run wrote.
 ## Flags
 
 ```bash
-npx --yes github:octomation/install-action#v0.2.0 render \
+npx --yes github:octomation/install-action#v0.3.0 render \
   (--catalog OWNER/NAME | --catalog-url URL) \
   [--dist DIR | --release TAG] [--repository OWNER/NAME] [--name NAME] \
   [--ids ID,...] [--output FILE]
@@ -51,7 +51,7 @@ After any GoReleaser run, a snapshot too, in the project’s checkout:
 
 ```bash
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.2.0 render --dist dist \
+npx --yes github:octomation/install-action#v0.3.0 render --dist dist \
   --catalog octolab/install -o install.sh
 sh install.sh -h
 ```
@@ -73,7 +73,7 @@ release.
 A release made with `release.include_meta: true` carries both files:
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.2.0 \
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.3.0 \
   render --release v0.6.1 --repository octomation/maintainer --catalog octolab/install
 ```
 
@@ -84,7 +84,7 @@ draft.
 ## The script it prints
 
 It is the script a publication writes, byte for byte, but for one line: the
-action writes its version into `# generator:`, `octomation/install-action@v0.2.0`,
+action writes its version into `# generator:`, `octomation/install-action@v0.3.0`,
 and the command writes `octomation/install-action`. [What the installer does](/installer/#the-header)
 shows one.
 
@@ -96,7 +96,7 @@ shows one.
 ```yaml
 - name: Render the installer
   id: render
-  uses: octomation/install-action@v0.2.0
+  uses: octomation/install-action@v0.3.0
   with:
     command: render
     dist: dist
