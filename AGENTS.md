@@ -33,6 +33,7 @@ tests/proof.sh            the installer of a published release, proven without t
 docs/                     the site at install-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
 .github/scripts/pages.mjs  the Pages guardrails of cd.docs and doctor
+.github/scripts/release-note.mjs  cd's check of a note and the picture with changelog-action's code
 .github/settings.json     the Pages domain, with HTTPS enforced
 ```
 
@@ -134,7 +135,7 @@ archive byte for byte. It writes `report.md` in its directory.
 the installer it renders installs octomation/maintainer v0.6.1 on Linux
 amd64 and arm64, both macOS architectures and Alpine. `cd` publishes the
 release of a version tag after running all of `ci` on the tag as a reusable
-workflow; see Releasing. `cd.docs` builds the site on every
+workflow, and announces it on the changelog; see Releasing. `cd.docs` builds the site on every
 change to `docs/`, and on `main` deploys it to GitHub Pages at
 `install-action.octolab.org`: before the build it checks that Pages serves
 the domain of `.github/settings.json` with Enforce HTTPS on, after the
@@ -227,12 +228,16 @@ used again; our own rule is stricter: releases and tags stay.
 
 1. `ci` is green on `main`.
 2. Write `docs/content/changelog/vX.Y.Z.md`: a heading `# vX.Y.Z — Slogan.`
-   and what changes for the workflows that call the action, with no front
-   matter: `cd` reads its first line. It becomes the release body, and
-   Dependabot quotes it in its pull requests. Bring the site along: the note's
+   with a slogan of at most 48 characters, and what changes for the
+   workflows that call the action and the catalogs that pin its schema. A
+   front matter may hold a one-line `description` of at most 400 characters,
+   the text of the announcement. `cd` reads the note with
+   octomation/changelog-action's own parser: the heading is the release
+   title, the rest the release body, which Dependabot quotes in its pull
+   requests. Bring the site along: the note's
    label in `docs/content/changelog/_meta.js`, a card on top of
    `docs/content/changelog/index.mdx` (the previous one becomes `STABLE`), the
-   label of `docs/public/og.png` (see `docs/README.md`), `version` in
+   label of `docs/public/thumb.png` (see `docs/README.md`), `version` in
    `package.json` unless a commit before set it, and every pin of the
    previous version; only old notes and changelog cards may keep it:
 
@@ -249,10 +254,12 @@ used again; our own rule is stricter: releases and tags stay.
    one or two sentences, lowercase imperative bullets, and
    `Release notes: docs/content/changelog/vX.Y.Z.md`.
 4. Tag, and push the note's commit together with the tag; `cd` checks the
-   tag (signed and verified by GitHub, on `main`, with its note and the same
-   `version` in `package.json`), runs every
-   job of `ci` on it and publishes the release, with the note's heading as the title and
-   the rest as the body:
+   tag (signed and verified by GitHub, on `main`, with the same `version` in
+   `package.json`), checks its note and `docs/public/thumb.png` with the code
+   of changelog-action at the version its `changelog` job pins, in the `note`
+   job, which may only read (`.github/scripts/release-note.mjs`: an
+   announcement that would be refused never gets a release), runs every job
+   of `ci` on it, publishes the release and announces it:
 
    ```sh
    git tag -s vX.Y.Z -F "$annotation"
@@ -262,8 +269,18 @@ used again; our own rule is stricter: releases and tags stay.
 
    For a tag pushed before `cd` existed, or after it failed:
    `gh workflow run cd.yml -f tag=vX.Y.Z`.
-5. `cd` is green: its last step checks that the release is immutable and
-   `gh release verify vX.Y.Z` passes.
+5. `cd` is green: `release` checks that the release is immutable and
+   `gh release verify vX.Y.Z` passes; then `changelog` writes the record of
+   the release, `changelog/<date>-install-action-vX.Y.Z/index.json` with the
+   picture, into octopot/kamil.samigullin.info through
+   octomation/changelog-action, with a token of the OctoLab Releaser App
+   (`OCTOLAB_RELEASER_CLIENT_ID`, `OCTOLAB_RELEASER_KEY`; without them it
+   warns and announces nothing). The changelog admits `install-action` by
+   its repository id in `PUB_CHANGELOG`. A failed announcement is rerun
+   alone (`gh run rerun <run-id> --job <id>`), or by a dispatch of `cd`
+   with the tag; a second run of the same release writes nothing. Dependabot
+   bumps `octomation/changelog-action` in the `changelog` job; the checkout
+   of the same repository in `release` follows it by hand.
 6. Update the pin in the projects' workflows, or let Dependabot do it.
 
 Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix

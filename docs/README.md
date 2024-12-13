@@ -43,7 +43,7 @@ For a production server: `npm run build`, then `npm start`.
 | `content/render-command.md` | The `render` command for maintainers |
 | `content/troubleshooting.md` | Every notice, warning and refusal of the action, the render command and the installer, quoted, with its fix |
 | `content/changelog/index.mdx` | Release overview |
-| `content/changelog/v*.md` | The release notes, also the GitHub release bodies (no front matter: `cd.yml` reads the first line) |
+| `content/changelog/v*.md` | The release notes, also the GitHub release bodies and the changelog’s announcements: a heading `# vX.Y.Z — Slogan.`, and an optional front matter `description` (see below) |
 | `content/**/_meta.js` | Navigation order and labels |
 | `navigation.mjs` | Release groups in the sidebar; keeps published release URLs unchanged |
 | `app/globals.css` | Shared styles, byte-identical to octopot/indexit |
@@ -52,10 +52,12 @@ For a production server: `npm run build`, then `npm start`.
 | `app/layout.jsx` | Site identity and Nextra theme |
 | `app/[[...mdxPath]]/page.jsx` | Page titles and social metadata |
 | `public/icon.svg` | The favicon: a gold package and a download arrow on violet |
-| `public/og.png` | The social preview of the home page, 1733×908 (see [below](#social-preview-image)) |
-| `scripts/og.html`, `scripts/og.mjs` | The source of `og.png` and its renderer |
+| `public/thumb.png` | The social preview of the home page and the picture of the changelog’s announcements, 2400×1260 (see [below](#social-preview-image)) |
+| `scripts/thumb.html`, `scripts/thumb.mjs` | The source of `thumb.png` and its renderer |
 
-The public origin in metadata comes from `SITE_URL` (see `site.mjs`). Internal links use Next.js/Nextra and keep the configured base path. Get started lives at `/quick-start/`; the guides stay at the top level, such as `/publish/` and `/model/`. The changelog is a section of the same sidebar, with All releases first; `navigation.mjs` groups release pages into `v0.1.x` and later branches, newest first. Add each release note and its label to `content/changelog/_meta.js`; keep the notes at `content/changelog/{tag}.md`, without front matter, so published links and `cd.yml` stay valid.
+The public origin in metadata comes from `SITE_URL` (see `site.mjs`). Internal links use Next.js/Nextra and keep the configured base path. Get started lives at `/quick-start/`; the guides stay at the top level, such as `/publish/` and `/model/`. The changelog is a section of the same sidebar, with All releases first; `navigation.mjs` groups release pages into `v0.1.x` and later branches, newest first. Add each release note and its label to `content/changelog/_meta.js`; keep the notes at `content/changelog/{tag}.md`, so published links and `cd.yml` stay valid.
+
+A release note starts with the heading `# vX.Y.Z — Slogan.`, the slogan at most 48 characters; a front matter with one key, `description`, one line of at most 400 characters, may precede it. `cd.yml` reads the title and the body with the parser of octomation/changelog-action, at the version its `changelog` job pins (`.github/scripts/release-note.mjs`), and checks the note and `public/thumb.png` with that action’s own code, in a job of its own that may only read, before it publishes the release; for a tag that is already released, the check is skipped. The `changelog` job then announces the release on the changelog.
 
 The newest release's changelog card says `LATEST`, the landing’s pill “Latest release” and its release band “THE LATEST RELEASE”; the release commit of the next version moves them to it, as AGENTS.md describes for every release.
 
@@ -67,15 +69,15 @@ node bin/install-action.mjs render --dist tests/fixtures/maintainer --repository
 
 ## Social preview image
 
-`public/og.png`, 1733×908 RGB, is the social preview of the home page; other pages share a link without an image (`app/[[...mdxPath]]/page.jsx`). On ivory paper with a faint grid, it shows the `📦 install-action` wordmark, the slogan "Ship the release. install.octolab.org installs it." with the second sentence in violet, the monospaced line "One release in. One script out." and the version label at the bottom left. On the right are two panes of the landing’s release stage, held at the end of the run: the checks of the action with its decision, and the signed catalog commit with its diff and the installer’s URL.
+`public/thumb.png`, 2400×1260, is the social preview of the home page, its `og:image`, and the picture octomation/changelog-action takes for the announcement of a release; other pages share a link without an image (`app/[[...mdxPath]]/page.jsx`). On ivory paper with a faint grid, it shows the `📦 install-action` wordmark, the slogan "Ship the release. install.octolab.org installs it." with the second sentence in violet, the monospaced line "One release in. One script out." and the version label at the bottom left. On the right are two panes of the landing’s release stage, held at the end of the run: the checks of the action with its decision, and the signed catalog commit with its diff and the installer’s URL.
 
-`scripts/og.html` uses the styles of `app/brand.css` and `app/landing.css`. Render it with headless Chrome, with a copy of `playwright-core` the script can import:
+`scripts/thumb.html` is a page of 1800×945 CSS pixels with the styles of `app/brand.css` and `app/landing.css`; `scripts/thumb.mjs` renders it with headless Chrome at a scale of 4/3, which gives 2400×1260. It needs a copy of `playwright-core` the script can import:
 
 ```sh
-PLAYWRIGHT_CORE=/path/to/playwright-core/index.js npm run og
+PLAYWRIGHT_CORE=/path/to/playwright-core/index.js npm run thumb
 ```
 
-The version label `v0.2.0` is set in `ui-monospace` (Menlo on macOS), weight 600, 26 px, colour `#6c3fb4`; its box is x 96, y 818, 94×26 px. A release changes only the text of `.version` in `og.html` and renders again; the script prints the box of the label. Compare the result with the previous image: only the pixels inside that box may change.
+The version label `v0.2.0` is set in `ui-monospace` (Menlo on macOS), weight 600, 26 px, colour `#6c3fb4`; its box is x 96, y 855, 94×26 in CSS pixels, x 128, y 1140, 125×35 in the image. A release changes only the text of `.version` in `thumb.html` and renders again; the script prints the box of the label in CSS pixels. Compare the result with the previous image: only the pixels inside that box may change.
 
 ## Change the domain
 

@@ -11,9 +11,9 @@ export async function generateMetadata({ params }) {
   const path = mdxPath?.length ? `${mdxPath.join('/')}/` : ''
   const url = `${siteUrl}${path}`
   const images = path ? [] : [{
-    url: `${siteUrl}og.png`,
-    width: 1733,
-    height: 908,
+    url: `${siteUrl}thumb.png`,
+    width: 2400,
+    height: 1260,
     alt: 'install-action — Ship the release. install.octolab.org installs it.',
   }]
   return {

@@ -1,8 +1,10 @@
 name: cd
 
 # Publishes the GitHub release of a version tag, with the release note from
-# docs/content/changelog/ as its body. Immutable releases lock the tag once
-# the release exists. Dispatch it for a tag pushed before this workflow.
+# docs/content/changelog/ as its body, and announces it on the changelog with
+# octomation/changelog-action. Immutable releases lock the tag once the
+# release exists. Dispatch it for a tag pushed before this workflow, or to
+# announce a released tag again.
 
 on:
   push:
@@ -30,14 +32,70 @@ jobs:
     with:
       ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
+  # the note and the picture pass what changelog-action asks of every
+  # project, and their record passes its schema: an announcement that would
+  # be refused never gets a release; the title and the body are read with
+  # the action's own parser. The code of another repository runs here, in a
+  # job that may only read: the release job takes the title and the body.
+  note:
+    name: Checking the note
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    outputs:
+      title: ${{ steps.note.outputs.title }}
+      body: ${{ steps.note.outputs.body }}
+
+    steps:
+      - name: Checkout the tag
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      # the code the changelog job runs, at the version it pins (a test keeps
+      # the two in step)
+      - name: Checkout changelog-action
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: octomation/changelog-action
+          ref: v0.1.1
+          path: .changelog-action
+          persist-credentials: false
+      # a dispatch for a tag released before: nothing to check, and a tag
+      # before v0.3.0 has neither the check nor the picture
+      - name: Check the release
+        id: released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo 'released=true' >>"${GITHUB_OUTPUT}"
+          else
+            echo 'released=false' >>"${GITHUB_OUTPUT}"
+          fi
+      - name: Check the note and the picture
+        if: steps.released.outputs.released != 'true'
+        id: note
+        run: |
+          title="$(node .github/scripts/release-note.mjs .changelog-action "${TAG}" "${RUNNER_TEMP}/notes.md")"
+          delimiter="EOF_$(openssl rand -hex 16)"
+          {
+            echo "title=${title}"
+            echo "body<<${delimiter}"
+            # the delimiter on a line of its own, whatever the note ends with
+            printf '%s\n' "$(cat "${RUNNER_TEMP}/notes.md")"
+            echo "${delimiter}"
+          } >>"${GITHUB_OUTPUT}"
+
   release:
     name: Releasing
-    needs: [ ci ]
+    needs: [ ci, note ]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
 
     steps:
@@ -50,6 +108,8 @@ jobs:
       # a release locks its tag for good: check everything before it exists
       - name: Check the tag
         id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if ! [[ "${TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "::error::${TAG}: release tags look like vX.Y.Z"
@@ -75,35 +135,30 @@ jobs:
             echo "::error::${TAG}: the tagged commit is not on main"
             exit 1
           fi
-          note="docs/content/changelog/${TAG}.md"
-          if [ ! -f "${note}" ]; then
-            echo "::error::${note}: no release note at the tag"
-            exit 1
-          fi
-          title="$(sed -n '1s/^# //p' "${note}")"
-          if [[ "${title}" != "${TAG} — "* ]]; then
-            echo "::error::${note}: the first line must be '# ${TAG} — Slogan.'"
-            exit 1
-          fi
           # the action signs its commits and records as Publisher: octomation/install-action@v<version>
           version="$(jq -r .version package.json)"
           if [ "v${version}" != "${TAG}" ]; then
             echo "::error::${TAG}: package.json says version ${version}; bump it to ${TAG#v} in the release commit"
             exit 1
           fi
-          tail -n +3 "${note}" >"${RUNNER_TEMP}/notes.md"
-          echo "title=${title}" >>"${GITHUB_OUTPUT}"
 
       - name: Publish the release
         env:
-          TITLE: ${{ steps.tag.outputs.title }}
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ needs.note.outputs.title }}
+          BODY: ${{ needs.note.outputs.body }}
         run: |
           if gh release view "${TAG}" >/dev/null 2>&1; then
             echo "::notice::${TAG} is already released"
           else
+            # an immutable release locks its tag: never one without a title
+            [ -n "${TITLE}" ] || { echo "::error::${TAG}: the note job gave no title"; exit 1; }
+            printf '%s\n' "${BODY}" >"${RUNNER_TEMP}/notes.md"
             gh release create "${TAG}" --verify-tag --title "${TITLE}" --notes-file "${RUNNER_TEMP}/notes.md"
           fi
       - name: Verify the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "${TAG}" --json isImmutable,isDraft -q 'if .isImmutable and (.isDraft | not) then "immutable" else error("not an immutable published release") end'
           # the release attestation appears a few seconds after the release
@@ -114,9 +169,54 @@ jobs:
           done
           exit 1
 
+  # a job of its own: if the announcement fails after the release is out,
+  # rerun this job alone, or dispatch cd with the tag. The token it mints
+  # carries every permission the App has on the changelog repository; no
+  # permission-* inputs, so it inherits Variables: read, which the gate needs
+  # to read PUB_CHANGELOG.
+  changelog:
+    name: Announcing the release
+    needs: [ release ]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      # without the Releaser credentials warn and end successfully
+      - name: Check the Releaser credentials
+        id: preflight
+        env:
+          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+        run: |
+          if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
+            echo 'ready=true' >> "${GITHUB_OUTPUT}"
+          else
+            echo '::warning title=Changelog::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; nothing was announced.'
+            echo 'ready=false' >> "${GITHUB_OUTPUT}"
+          fi
+      - name: Mint the changelog token
+        if: steps.preflight.outputs.ready == 'true'
+        id: changelog
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+          owner: octopot
+          repositories: kamil.samigullin.info
+      # the same version as the checkout of changelog-action in release
+      - name: Announce the release
+        if: steps.preflight.outputs.ready == 'true'
+        uses: octomation/changelog-action@v0.1.1
+        with:
+          token: ${{ steps.changelog.outputs.token }}
+          catalog-repository: octopot/kamil.samigullin.info
+          source-tag: ${{ inputs.tag || github.ref_name }}
+          notes-url: https://install-action.octolab.org/changelog/{tag}/
+
   notify:
     name: Notifying
-    needs: [ ci, release ]
+    needs: [ ci, note, release, changelog ]
     runs-on: ubuntu-24.04
     if: failure() || success()
 
