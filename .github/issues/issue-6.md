@@ -20,8 +20,8 @@ state: OPEN
 stateReason: null
 duplicateOf: null
 createdAt: 2026-12-04T12:36:21Z
-updatedAt: 2026-12-04T12:36:22Z
-lastEditedAt: null
+updatedAt: 2026-12-04T13:12:49Z
+lastEditedAt: 2026-12-04T13:12:48Z
 closedAt: null
 ---
 
@@ -49,7 +49,6 @@ v0.2.0 admits a publisher by one organization variable per project, `PUB_<NAME>`
         with:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install
-          catalog-url: https://install.octolab.org/
 ```
 
 ```console
@@ -63,7 +62,7 @@ $ cue vet -c -d '#Record' node_modules/install-action/schema/install.cue catalog
 - [ ] The gate is `PUB_INSTALL`, a JSON object of installer name to repository id shared with the catalog alone; the id comes from GitHub and must match `GITHUB_REPOSITORY_ID`; a renamed repository stays admitted. Every failure refuses, a failure to read the variable too, and no message shows its value. A refusal prints the one command that admits the name and the rerun.
 - [ ] The record `catalog/<name>/index.json` is built from the release and the repository (its description is the card, its https homepage the URL), passes `cue vet` against `schema/install.cue` before anything is written, and goes into the same commit as `dist/<name>`. No `.github/card.json`, no icon or preview files, no catalog tags; `catalog-tag` is gone.
 - [ ] The npm package ships `schema/`; a catalog can pin `github:octomation/install-action#v0.3.0` and vet its records with it.
-- [ ] `catalog-repository` is required to publish; `catalog-url` names the site of the catalog, else the installer names its raw file on GitHub; nothing in the action names a catalog. `render` takes either.
+- [ ] `catalog-repository` is required to publish and is all a publisher names: the catalog owns its address, the website of its repository on GitHub, read at every publication; without one the installer names its raw file on GitHub. Nothing in the action names a catalog, and `render` reads the same website.
 - [ ] `scripts/hub-kit.mjs`, its fixtures and its test are removed; AGENTS.md, README.md and the site describe the new contract.
 - [ ] The installer still installs any release tag whose archives keep their names.
 

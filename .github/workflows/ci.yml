@@ -100,6 +100,8 @@ jobs:
           command: render
           dist: dist
           repository: octomation/maintainer
+          # the URL comes from the website of the catalog repository
+          catalog-repository: octolab/install
       - name: Install the release
         env:
           SCRIPT: ${{ steps.render.outputs.script-file }}

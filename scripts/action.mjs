@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 import { UsageError } from './artifacts.mjs'
 import { renderCommand, splitIds } from './cli.mjs'
-import { scriptPath, scriptURL } from './installer.mjs'
+import { scriptPath } from './installer.mjs'
 import { publish } from './publish.mjs'
 
 // VERSION is the action's own version, from package.json: the Publisher of
@@ -24,7 +24,7 @@ const input = (name, env = process.env) => (env[`INPUT_${name.replace(/ /g, '_')
 // escape keeps a message on one workflow command line.
 export const escape = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
 
-const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'catalog-tag', 'name', 'script-path', 'script-url', 'script-file', 'version']
+const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'name', 'script-path', 'script-url', 'script-file', 'version']
 
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return
@@ -32,7 +32,7 @@ function writeOutputs(out, env) {
   appendFileSync(env.GITHUB_OUTPUT, lines.join(''))
 }
 
-function writeSummary(out, env, dryRun) {
+function writeSummary(out, env, dryRun, catalog) {
   if (!env.GITHUB_STEP_SUMMARY) return
   const cell = (s) => String(s ?? '').replace(/[|\r\n<>`]/g, ' ')
   const rows = [
@@ -40,7 +40,7 @@ function writeSummary(out, env, dryRun) {
     '|:--|:--|:--|:--|',
     `| ${cell(out['script-url'])} | ${cell(out.version)} | ${cell(out.decision)}${dryRun ? ' (dry run)' : ''} | ${cell(out.platforms) || '—'} |`,
   ]
-  appendFileSync(env.GITHUB_STEP_SUMMARY, `### install.octolab.org\n\n${rows.join('\n')}\n`)
+  appendFileSync(env.GITHUB_STEP_SUMMARY, `### ${cell(catalog || 'Installer')}\n\n${rows.join('\n')}\n`)
 }
 
 const boolean = (name, env) => {
@@ -57,7 +57,7 @@ export async function main(env = process.env, deps = {}) {
   try {
     switch (command) {
       case 'publish': {
-        const missing = ['token', 'source-tag'].filter((n) => !input(n, env))
+        const missing = ['token', 'catalog-repository', 'source-tag'].filter((n) => !input(n, env))
         if (missing.length) throw new UsageError(`publish needs the input(s): ${missing.join(', ')}`)
         const dryRun = boolean('dry-run', env)
         const out = await publish(
@@ -66,7 +66,8 @@ export async function main(env = process.env, deps = {}) {
             githubToken: input('github-token', env),
             sourceTag: input('source-tag', env),
             callerRepository: env.GITHUB_REPOSITORY,
-            catalog: input('catalog-repository', env) || 'octolab/install',
+            catalog: input('catalog-repository', env),
+            repositoryId: env.GITHUB_REPOSITORY_ID,
             name: input('name', env),
             dist: at(input('dist', env)),
             ids: splitIds(input('ids', env)),
@@ -76,7 +77,7 @@ export async function main(env = process.env, deps = {}) {
           deps,
         )
         writeOutputs(out, env)
-        writeSummary(out, env, dryRun)
+        writeSummary(out, env, dryRun, input('catalog-repository', env))
         break
       }
       case 'render': {
@@ -84,32 +85,34 @@ export async function main(env = process.env, deps = {}) {
         const dist = input('dist', env)
         const tag = input('source-tag', env)
         if (!dist && !tag) throw new UsageError('render needs the dist or the source-tag input')
-        const { script, model, name } = await renderCommand(
+        const { script, model, name, url, notice } = await renderCommand(
           {
             dist: at(dist),
             release: dist ? '' : tag,
             repository: input('repository', env) || env.GITHUB_REPOSITORY,
             name: input('name', env),
             ids: splitIds(input('ids', env)),
+            catalog: input('catalog-repository', env),
             generator: publisher,
           },
           { env: { ...env, GITHUB_TOKEN: input('github-token', env) }, ...deps },
         )
+        if (notice) console.log(`::notice::${notice}`)
         const file = join(env.RUNNER_TEMP || workspace, `install-${name}.sh`)
         writeFileSync(file, script, { mode: 0o755 })
-        console.log(`${scriptURL(name)}: ${model.project} ${model.tag}${model.snapshot ? ` (snapshot ${model.version})` : ''}, ${model.platforms.map((p) => p.platform).join(' ')}`)
+        console.log(`${url}: ${model.project} ${model.tag}${model.snapshot ? ` (snapshot ${model.version})` : ''}, ${model.platforms.map((p) => p.platform).join(' ')}`)
         console.log(`wrote ${file}`)
         const out = {
           decision: 'render',
           name,
           'script-path': scriptPath(name),
-          'script-url': scriptURL(name),
+          'script-url': url,
           'script-file': file,
           version: model.tag,
           platforms: model.platforms.map((p) => p.platform).join(' '),
         }
         writeOutputs(out, env)
-        writeSummary(out, env, false)
+        writeSummary(out, env, false, input('catalog-repository', env))
         break
       }
       default:

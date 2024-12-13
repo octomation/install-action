@@ -1,12 +1,11 @@
 name: OctoLab install
 description: >-
-  Publishes the installer of a GoReleaser release to a catalog, by default
-  octolab/install behind install.octolab.org: one POSIX shell script dist/<name>,
-  generated from the release's artifacts.json and metadata.json, served at
-  https://install.octolab.org/<name>, with the tool's record from its
-  .github/card.json and the tag <name>--vX.Y.Z, once the catalog admits the
-  repository. Run publish from the release workflow after GoReleaser has
-  published the release.
+  Publishes the installer of a GoReleaser release to a catalog repository:
+  one POSIX shell script dist/<name>, generated from the release's
+  artifacts.json and metadata.json, with its record catalog/<name>/index.json
+  checked against the schema the action ships, once the catalog's PUB_INSTALL
+  admits the name for the repository. Run publish from the release workflow
+  after GoReleaser has published the release.
 author: OctoLab
 
 branding:
@@ -21,11 +20,12 @@ inputs:
   token:
     description: >-
       publish. Token with contents write access to the catalog repository; it
-      also reads the organization variables that admit publishers to it.
+      also reads PUB_INSTALL, the organization variable that admits names to it
+      (Variables: read).
     required: false
   name:
     description: >-
-      The installer's name in the catalog and its URL, install.octolab.org/<name>:
+      The installer's name in the catalog, dist/<name>, and in its URL:
       kebab-case, unique across the catalog. The repository name by default.
     required: false
   dist:
@@ -47,9 +47,12 @@ inputs:
     description: render. The repository of the release, owner/name; the workflow's repository by default.
     required: false
   catalog-repository:
-    description: publish. Catalog repository.
+    description: >-
+      The catalog repository, owner/name: required to publish, and to render
+      the installer's URL. The catalog names the site that serves its dist/
+      in the website of its repository; without one, the installer names its
+      raw dist/<name> on GitHub.
     required: false
-    default: octolab/install
   github-token:
     description: Token that reads the release; the workflow's own token by default.
     required: false
@@ -69,16 +72,14 @@ outputs:
     description: publish. Whether this run wrote a catalog commit.
   catalog-commit:
     description: publish. Catalog commit that holds the installer; empty when none.
-  catalog-tag:
-    description: >-
-      publish. The tag <name>--vX.Y.Z of the version's first publication in the
-      catalog; empty when none, as in a dry run or a backport.
   name:
     description: The installer's name in the catalog.
   script-path:
     description: Path of the installer in the catalog, dist/<name>.
   script-url:
-    description: URL of the installer, https://install.octolab.org/<name>.
+    description: >-
+      URL of the installer, <website of the catalog><name>, else the raw
+      dist/<name> on GitHub; empty when the release is skipped.
   script-file:
     description: render. The installer written on the runner.
   version:

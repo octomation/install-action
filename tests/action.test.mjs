@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { escape, VERSION } from '../scripts/action.mjs'
 import { header } from '../scripts/installer.mjs'
 import { compareVersions } from '../scripts/publish.mjs'
-import { admission, CATALOG, DIST, FakeGitHub, SOURCE, TAG, scratch } from './fake.mjs'
+import { CATALOG, DIST, FakeGitHub, registry, SOURCE, SOURCE_ID, TAG, scratch } from './fake.mjs'
 
 const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
@@ -29,7 +29,8 @@ const releaseFiles = () => {
 before(async () => {
   gh = new FakeGitHub()
   gh.release(SOURCE, TAG, releaseFiles())
-  gh.variables = [admission('hello', SOURCE), admission('hello-dist', SOURCE)]
+  gh.repo(SOURCE)
+  gh.variables = [registry({ hello: SOURCE_ID, 'hello-dist': SOURCE_ID })]
   api = await gh.listen()
 })
 after(() => gh.close())
@@ -56,6 +57,7 @@ async function action(inputs, env = {}) {
     GITHUB_API_URL: api,
     GITHUB_GRAPHQL_URL: `${api}/graphql`,
     GITHUB_REPOSITORY: SOURCE,
+    GITHUB_REPOSITORY_ID: String(SOURCE_ID),
     GITHUB_WORKSPACE: fileURLToPath(new URL('.', import.meta.url)),
     GITHUB_ACTION_REPOSITORY: 'octomation/install-action',
     // a pin by commit: the version comes from the action's package.json
@@ -88,10 +90,10 @@ test('publish writes the outputs and the step summary', async () => {
   assert.equal(r.outputs['script-url'], 'https://install.octolab.org/hello')
   assert.equal(r.outputs.version, TAG)
   assert.equal(r.outputs['catalog-commit'], gh.head().oid)
-  assert.equal(r.outputs['catalog-tag'], 'hello--v1.2.3')
-  assert.equal(gh.tags.get('hello--v1.2.3'), gh.head().oid)
-  assert.match(r.stdout, /^::warning::octomation\/hello v1\.2\.3: no \.github\/card\.json: the installer goes without its record/m)
-  assert.match(r.summary, /### install\.octolab\.org\n\n\| Installer \| Release \| Decision \| Platforms \|/)
+  assert.equal(r.outputs['catalog-tag'], undefined)
+  assert.equal(JSON.parse(gh.file('catalog/hello/index.json')).publisher, `octomation/install-action@v${VERSION}`)
+  assert.doesNotMatch(r.stdout, /::warning::/)
+  assert.match(r.summary, /### octolab\/install\n\n\| Installer \| Release \| Decision \| Platforms \|/)
   assert.match(r.summary, /\| https:\/\/install\.octolab\.org\/hello \| v1\.2\.3 \| publish \| darwin\/amd64 /)
   assert.equal(header(gh.file('dist/hello')).generator, `octomation/install-action@v${VERSION}`)
   assert.match(gh.head().message, new RegExp(`\nPublisher: octomation/install-action@v${VERSION.replaceAll('.', '\\.')}$`))
@@ -117,6 +119,12 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   r = await action({ token: '' })
   assert.equal(r.status, 2)
   assert.match(r.stdout, /::error::publish needs the input\(s\): token/)
+  r = await action({ token: 't', 'catalog-repository': '' })
+  assert.equal(r.status, 2)
+  assert.match(r.stdout, /::error::publish needs the input\(s\): catalog-repository/)
+  r = await action({ token: 'catalog-token', ids: 'hello' }, { GITHUB_REPOSITORY_ID: '42' })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /::error::octomation\/hello has id \d+, but the workflow runs in repository 42/)
   r = await action({ token: 't', 'dry-run': 'yes' })
   assert.equal(r.status, 2)
   r = await action({ command: 'nope' })
@@ -125,10 +133,10 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   assert.equal(escape('a%b\nc'), 'a%25b%0Ac')
 })
 
-test('a catalog that does not admit the repository fails the step with the two commands', async () => {
+test('a catalog that does not admit the name fails the step with the command that admits it', async () => {
   const r = await action({ token: 'catalog-token', ids: 'hello', name: 'hello-refused' })
   assert.equal(r.status, 1, r.stdout)
-  assert.match(r.stdout, /^::error::octolab\/install does not admit hello-refused=octomation\/hello\. .*PUB_HELLO_REFUSED.*gh api -X POST orgs\/octolab\/actions\/variables .*gh api -X PUT orgs\/octolab\/actions\/variables\/PUB_HELLO_REFUSED\/repositories\/.*Then run the failed job again\.$/m)
+  assert.match(r.stdout, /^::error::octolab\/install does not admit hello-refused from octomation\/hello\. The owner of octolab admits it: .*gh api -X PATCH orgs\/octolab\/actions\/variables\/PUB_INSTALL .*Then run the job again\.$/m)
   assert.equal(r.outputs.decision, undefined, 'a failure sets no outputs')
   assert.equal(gh.file('dist/hello-refused'), null)
 })
@@ -146,6 +154,7 @@ test('render writes the installer to RUNNER_TEMP, from dist or from the release'
   assert.equal(r.outputs.decision, 'render')
   assert.equal(r.outputs['script-file'], join(r.tmp, 'install-hello.sh'))
   assert.equal(statSync(r.outputs['script-file']).mode & 0o777, 0o755)
+  assert.equal(r.outputs['script-url'], 'https://install.octolab.org/hello')
   const fromDist = readFileSync(r.outputs['script-file'], 'utf8')
   assert.equal(header(fromDist).source, SOURCE)
 
@@ -155,18 +164,38 @@ test('render writes the installer to RUNNER_TEMP, from dist or from the release'
   r = await action({ command: 'render', 'source-tag': '' })
   assert.equal(r.status, 2)
   assert.match(r.stdout, /render needs the dist or the source-tag input/)
+  // the catalog without a website: its raw file, with a notice; no catalog, no URL
+  const catalog = gh.repos.get(CATALOG)
+  gh.repos.set(CATALOG, { ...catalog, homepage: '' })
+  try {
+    r = await action({ command: 'render', dist: 'fixtures/dist', ids: 'hello' })
+  } finally {
+    gh.repos.set(CATALOG, catalog)
+  }
+  assert.equal(r.outputs['script-url'], 'https://raw.githubusercontent.com/octolab/install/main/dist/hello')
+  assert.match(r.stdout, /::notice::octolab\/install names no website: the installer names its raw file on GitHub/)
+  r = await action({ command: 'render', dist: 'fixtures/dist', ids: 'hello', 'catalog-repository': '' })
+  assert.equal(r.status, 2)
+  assert.match(r.stdout, /::error::the installer names the URL it is served from: set catalog-repository$/m)
 })
 
 test('bin render prints the installer; usage errors exit 2', async () => {
   const env = { PATH: process.env.PATH, GITHUB_API_URL: api, GITHUB_GRAPHQL_URL: `${api}/graphql` }
-  let r = await spawnNode([BIN, 'render', '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
+  let r = await spawnNode([BIN, 'render', '--catalog', CATALOG, '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(header(r.stdout), { kind: 'install-action', source: SOURCE, version: TAG, generator: 'octomation/install-action' })
-  r = await spawnNode([BIN, 'render', '--release', TAG, '--repository', SOURCE, '--ids', 'raw', '--name', 'hi'], env)
+  assert.match(r.stdout, /^# https:\/\/install\.octolab\.org\/hello: installs /m, 'the website of the catalog')
+  r = await spawnNode([BIN, 'render', '--catalog-url', 'https://install.octolab.org/', '--release', TAG, '--repository', SOURCE, '--ids', 'raw', '--name', 'hi'], env)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /^# https:\/\/install\.octolab\.org\/hi: installs hello from/m)
   assert.match(r.stdout, /FORMAT='binary'/)
-  r = await spawnNode([BIN, 'render', '--dist', DIST, '--repository', SOURCE], env)
+  r = await spawnNode([BIN, 'render', '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /set --catalog-url, or --catalog/)
+  r = await spawnNode([BIN, 'render', '--catalog', 'octolab/no-such', '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /^octolab\/no-such: the catalog is not readable on GitHub; set GITHUB_TOKEN for a private one$/m)
+  r = await spawnNode([BIN, 'render', '--catalog', CATALOG, '--dist', DIST, '--repository', SOURCE], env)
   assert.equal(r.status, 1)
   assert.match(r.stderr, /choose one with the ids input/)
   r = await spawnNode([BIN, 'render', '--bogus'], env)

@@ -16,6 +16,8 @@ import { readDist, releaseModel } from '../scripts/artifacts.mjs'
 import { render } from '../scripts/installer.mjs'
 import { FakeGitHub, fixtureRelease, HAS, SOURCE, TAG, scratch } from './fake.mjs'
 
+const URL_HELLO = 'https://install.octolab.org/hello'
+
 const release = fixtureRelease()
 // ci installs every tool: there a missing one fails instead of skipping
 const strict = process.env.CI === 'true'
@@ -90,7 +92,7 @@ describe('the installer', { skip }, () => {
     work = scratch('sh-')
     for (const ids of [['hello'], ['raw']]) {
       const file = join(work, `install-${ids[0]}.sh`)
-      writeFileSync(file, render(releaseModel(readDist(release.dist), { ids }), { repository: SOURCE, name: 'hello' }))
+      writeFileSync(file, render(releaseModel(readDist(release.dist), { ids }), { repository: SOURCE, name: 'hello', url: URL_HELLO }))
       scripts[ids[0]] = file
     }
   })
@@ -202,7 +204,7 @@ describe('the installer', { skip }, () => {
       ],
     })
     const file = join(work, `install-tool-${n++}.sh`)
-    writeFileSync(file, render(model, { repository: repo, name: 'tool' }))
+    writeFileSync(file, render(model, { repository: repo, name: 'tool', url: 'https://install.octolab.org/tool' }))
     return file
   }
 
