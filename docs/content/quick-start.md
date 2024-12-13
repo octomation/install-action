@@ -1,6 +1,6 @@
 ---
 title: Get started
-description: Publish the installer of a GoReleaser project to install.octolab.org with its next release, step by step. GoReleaser's include_meta, the Releaser secrets and the catalog's admission, the install job, the tool's card, the first release, a dispatch to publish a tag again, and the action as a step of the release job.
+description: Publish the installer of a GoReleaser project to install.octolab.org with its next release, step by step. GoReleaser's include_meta, the Releaser secrets and the catalog's admission in PUB_INSTALL, the catalog's website, the install job and its catalog input, the project's card on GitHub, the first release, a dispatch to publish a tag again, and the action as a step of the release job.
 ---
 
 # Get started
@@ -14,7 +14,9 @@ curl -sSf https://install.octolab.org/<name> | sh -s -- -b /usr/local/bin
 
 installs the latest release, and the catalog has your script. It takes four
 steps, and the first three are done once per repository. The project must
-release with [GoReleaser](https://goreleaser.com/) v2.
+release with [GoReleaser](https://goreleaser.com/) v2. The page publishes to
+octolab/install, the catalog behind `install.octolab.org`; another catalog
+works the same way with its own repository, site and App.
 
 ## 1. Let GoReleaser upload its metadata
 
@@ -37,7 +39,7 @@ your configuration before a release, render the installer of a snapshot:
 
 ```bash
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.2.0 render --dist dist
+npx --yes github:octomation/install-action#v0.2.0 render --dist dist --catalog octolab/install
 ```
 
 ## 2. Make the Releaser credentials available
@@ -60,26 +62,54 @@ that one repository without `permission-*` inputs, so that it inherits
 both. Without the secrets the job warns and ends green, so a release never
 fails for want of them.
 
-### The catalog admits the repository
+### The catalog names its address
 
-octolab/install publishes only what its owner admits: an organization
-variable of octolab, shared with octolab/install, whose value is
-`<name>=<owner>/<repo>`, with the installer’s name of
-[step 3](#3-add-the-job). The variable is `PUB_<NAME>`, the name in
-capitals with `-` as `_`, and the same variable admits the tool to the
-other OctoLab hubs it is shared with. An owner of octolab creates it once
-and opens it to the catalog:
+The catalog repository’s website on GitHub (Settings → About → Website) is
+the site that serves its `dist/`, and the installer’s URL is
+`<website><name>`. octolab/install has it set; the owner of a new catalog
+sets it once:
 
 ```sh
-gh api -X POST orgs/octolab/actions/variables -f name=PUB_MAINTAINER -f value=maintainer=octomation/maintainer -f visibility=selected
-gh api -X PUT orgs/octolab/actions/variables/PUB_MAINTAINER/repositories/$(gh api repos/octolab/install -q .id)
+gh repo edit octolab/install --homepage https://install.octolab.org/
 ```
 
-Without it the job fails before anything is written, and its error
-prints these two commands for your name and repository; run them, then
-rerun the job. The catalog token reads the variables with the App’s
-Variables: read: a token minted with `permission-contents` alone can’t,
-and the job fails with `the token cannot read the organization variables`.
+Without a website, the installer names its raw `dist/<name>` on GitHub,
+with a notice. A new website takes effect with the next publication of
+each installer.
+
+### The catalog admits the repository
+
+octolab/install publishes only what its owner admits: the organization
+variable `PUB_INSTALL` of octolab, shared with octolab/install alone, is a
+JSON object of installer name to GitHub repository id:
+
+```json
+{"maintainer": 325270885}
+```
+
+The name is the installer’s name of [step 3](#3-add-the-job); the id is the
+repository’s, `gh api repos/<owner>/<repo> -q .id`, and survives a rename or
+a transfer, so a moved repository stays admitted. An owner of octolab adds
+the pair once; the command reads the variable, adds the pair and writes the
+value back, leaving the repositories it is shared with as they are:
+
+```sh
+id="$(gh api repos/octomation/maintainer -q .id)" \
+  && v="$(gh variable get PUB_INSTALL --org octolab)" \
+  && v="$(printf '%s' "$v" | jq -ce --arg p maintainer --argjson id "$id" '. + {($p): $id}')" \
+  && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" \
+  && gh variable get PUB_INSTALL --org octolab | jq -e --arg p maintainer --argjson id "$id" '.[$p] == $id'
+```
+
+The last step reads the variable again: another edit at the same time
+could have written over the pair. Without the pair the job fails before
+anything is written, and its error prints this command for your name and
+repository; run it, then rerun the job. A catalog that has no
+`PUB_INSTALL` yet gets the commands that share or create it instead: see
+[Troubleshooting](/troubleshooting/#the-gate). The catalog token reads the
+variable with the App’s Variables: read: a token minted with
+`permission-contents` alone can’t, and the job fails with
+`the token cannot read the organization variables`.
 
 ## 3. Add the job
 
@@ -128,6 +158,7 @@ release job:
         uses: octomation/install-action@v0.2.0
         with:
           token: ${{ steps.catalog.outputs.token }}
+          catalog-repository: octolab/install
           # name: tool # when the repository name is taken or doesn't fit
 ```
 
@@ -136,6 +167,10 @@ files GoReleaser uploaded with it, through the API with the workflow’s own
 token. It is a job of its own for a reason: when publishing fails after the
 release is out, rerun this job only. Its `if` keeps prereleases out; the
 action would end a prerelease green anyway, with a notice.
+
+`catalog-repository` names the catalog the installer goes to, and is
+required. The catalog’s website on GitHub is its address: the installer’s
+URL is `<website><name>`, `https://install.octolab.org/<name>`.
 
 In octomation/maintainer, `.github/workflows/cd.yml` has the jobs `skill`
 and `vanity` of the same shape after `release`; `install` is the third.
@@ -165,40 +200,19 @@ first publication; see [What the action does](/publish/#6-the-catalog).
 
 ## The card
 
-What install.octolab.org says about the tool, its title, tagline, icon and
-the command that checks the install, comes with the publication from
-`.github/card.json` in your repository, the one file every OctoLab hub
-reads:
+What install.octolab.org says about the project comes from its repository
+on GitHub: the description, `<emoji> <text>`, and the homepage, when it is
+an https URL. octomation/maintainer’s description,
+`👨‍🔧 Contribution assistant for open-source projects.`, gives the emoji
+`👨‍🔧` and the text after it. No file in the repository: edit the
+description in **About** on the repository’s page, and the next publication
+brings it.
 
-```json
-{
-  "schema": 1,
-  "title": "maintainer",
-  "emoji": "👨‍🔧",
-  "tagline": "See all of your open source. Move it every day.",
-  "summary": "A local hub shows every checkout and every issue across your repositories in one place, and one CLI keeps the checkouts current and plans your next contribution.",
-  "site": "https://maintainer.octolab.org/",
-  "changelog": "https://maintainer.octolab.org/changelog/v{version}/",
-  "kind": "service",
-  "status": "active",
-  "icon": "docs/public/icon.svg",
-  "og": "docs/public/og.png",
-  "hubs": {
-    "install": { "check": "maintainer version" }
-  }
-}
-```
-
-The sections of the other hubs, `skills`, `tap` and `vanity`, sit next to
-`install` in `hubs`; the action reads only its own, and checks the whole
-card.
-
-The action reads it at the release tag and writes
-`catalog/maintainer/index.json`, with `icon.svg` and `og.png` next to it,
-in the commit of the installer. [The record](/reference/#the-record) lists
-every field. The card is optional: without it, or with a broken one, the
-installer is published with a warning, and the catalog shows the tool from
-its installer alone.
+The action writes them, with the release, its platforms and its binaries,
+into `catalog/maintainer/index.json`, in the commit of the installer.
+[The record](/reference/#the-record) lists every field. A repository with no
+description or homepage gets `null` there, and the installer is published
+all the same.
 
 ## 4. Release
 
@@ -211,7 +225,7 @@ decision and the platforms:
 | https://install.octolab.org/maintainer | v0.6.1 | publish | darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 |
 
 In octolab/install, `main` has a new commit signed by the App, with
-`dist/maintainer` and `catalog/maintainer/`, tagged `maintainer--v0.6.1`:
+`dist/maintainer` and `catalog/maintainer/index.json`:
 
 ```text
 chore(maintainer): install v0.6.1
@@ -229,8 +243,9 @@ curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
 ```
 
 A name new to the catalog installs from its address at once, and the
-catalog’s page describes it from its record, or from the installer alone
-until a release brings a card.
+catalog’s page describes it from its record. The script installs any other
+release tag too, `sh -s -- v0.6.0`, as long as that release named its
+archives, platforms and checksums file the same way.
 
 ## Publish a tag again
 
@@ -296,13 +311,14 @@ jobs:
         uses: octomation/install-action@v0.2.0
         with:
           token: ${{ steps.catalog.outputs.token }}
+          catalog-repository: octolab/install
           source-tag: ${{ inputs.tag }}
           dry-run: ${{ inputs.dry-run }}
 ```
 
 With `dry-run`, the action does everything but write: it reads the release,
 builds the model, renders the installer, reads the catalog, decides and logs
-the script as a diff against the one in the catalog. The step summary says
+the installer and the record as diffs against the files in the catalog. The step summary says
 `(dry run)`. A rerun is always safe: the same release and action give the
 same bytes, `unchanged`, and an older release than the catalog installs is a
 `backport`, a notice and a green run. [What the action does](/publish/) has
@@ -342,6 +358,7 @@ downloads.
         uses: octomation/install-action@v0.2.0
         with:
           token: ${{ steps.catalog.outputs.token }}
+          catalog-repository: octolab/install
           dist: dist
 ```
 

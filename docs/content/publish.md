@@ -1,6 +1,6 @@
 ---
 title: What the action does
-description: The steps of a publication in order, what each one reads and checks, the gate of the catalog, the tool's record, the decision the state of the catalog leads to, the commit and the tag it writes, a race on main, a dry run, the log and the step summary.
+description: The steps of a publication in order, what each one reads and checks, the gate of the catalog in PUB_INSTALL, the record and its schema, the decision the state of the catalog leads to, the commit it writes, a race on main, a dry run, the log and the step summary.
 ---
 
 # What the action does
@@ -8,19 +8,27 @@ description: The steps of a publication in order, what each one reads and checks
 A run of `command: publish` goes through six steps. Each can end the run:
 successfully when there is nothing to do, with a failure when publishing
 would break a rule. Only the last one writes: one commit with the installer
-and the tool’s record, and the tag of the version.
+and its record.
 
 ## 1. The inputs
 
-The action checks its inputs: `token` and `source-tag` are required, `name`
-must be a valid catalog name, `dry-run` is `true` or `false`. A usage error
-exits with code 2.
+The action checks its inputs: `token`, `catalog-repository` and
+`source-tag` are required, `name` must be a valid catalog name,
+`dry-run` is `true` or `false`. A usage error exits with code 2.
 
 A prerelease tag, `vX.Y.Z-…`, ends here, successfully, as `skip`, with a
 notice: the installer installs stable releases only. Any other tag that is
 not `vX.Y.Z` is a usage error.
 
 ## 2. The release
+
+With `token`, the action first reads the catalog repository on GitHub,
+`GET repos/<catalog>`: its website (Settings → About → Website) is the site
+that serves `dist/`, and the installer’s URL is `<website><name>`. A
+website that is empty gives a notice, one that is not a plain https URL
+(letters, digits and `._~:/%+-` only) a warning, and in both cases the URL
+is the raw file on GitHub, `https://raw.githubusercontent.com/<catalog>/main/dist/<name>`.
+The catalog owns its address; the workflow never names it.
 
 With `github-token`, the workflow’s own token by default, the action reads
 the GitHub release of `source-tag` in the workflow’s repository:
@@ -49,65 +57,87 @@ Two checks tie the model to the release:
 - every file the installer of this release would download, the archives and
   the checksums file, must be an asset of the release.
 
-The installer is rendered here, from the model, the repository, the name and
-the action version.
+The installer is rendered from the model, the repository, the name, its URL
+and the action version. The URL is the one read from the catalog’s
+website in step 2; the installer prints it in its usage.
 
 ## 4. The gate
 
-The catalog publishes only what its owner admits. With `token`, the action
-reads the organization variables shared with the catalog
-(`GET repos/octolab/install/actions/organization-variables`, which needs
-the App’s Variables: read) and looks for the value `<name>=<owner>/<repo>`,
-without regard to case:
+The catalog publishes only what its owner admits. With `github-token`, the
+action reads the workflow’s repository on GitHub, `GET repos/<owner>/<repo>`:
+its id, which must be the workflow’s `GITHUB_REPOSITORY_ID`, its
+description and its homepage. With `token`, it reads the organization
+variables shared with the catalog
+(`GET repos/<catalog>/actions/organization-variables`, which needs the
+App’s Variables: read) and takes `PUB_INSTALL`, a JSON object of installer
+name to repository id:
 
-- a variable holds it: the run goes on, and the log names the variable;
-- none does: the run fails before anything is written, naming the variable
-  `PUB_<NAME>` and the two commands that admit the repository (see
-  [Troubleshooting](/troubleshooting/#the-gate));
-- the token may not read them, a 401 or a 403: the run fails, naming the
+```json
+{"maintainer": 325270885}
+```
+
+The name is admitted when it maps to the id of the repository that runs
+the release. The id survives a rename or a transfer: a moved repository
+stays admitted under its name. Every other answer refuses, before anything
+is written, and the job can be rerun once the cause is fixed:
+
+- the variable has no such name: the error ends with the one command that
+  adds the pair (see [Troubleshooting](/troubleshooting/#the-gate));
+- the name maps to another id: the name belongs to another repository; set
+  the `name` input to another name, or the owner moves the name;
+- the catalog has no `PUB_INSTALL` shared with it: the error has two
+  commands, one that shares the organization's `PUB_INSTALL` with the
+  catalog, and one that creates it with the first pair when there is none;
+- the value is not JSON, not an object, or holds something that is not a
+  repository id: a fixed message that never shows the value;
+- the token may not read the variables, a 401 or a 403: the error names the
   permission and the mint step to fix;
-- the API doesn’t answer otherwise, with a 404, a rate limit or a network
-  error: a warning, and the run goes on. An outage of the API is never a
-  refusal.
+- a 404: the catalog must belong to an organization, with the App
+  installed on it;
+- any other failure of the API: run the job again.
 
-The variable’s name is only a key; its value decides. One variable admits
-one name of one repository, and is shared with every OctoLab hub that
-publishes the tool: the tap, the skills catalog, the installers.
+The log names the decision only, never the variable’s value. The variable
+is shared with the catalog repository alone, `visibility: selected`; its
+form follows `PUB_CHANGELOG` of
+[octomation/changelog-action](https://github.com/octomation/changelog-action).
+The gate states the owner’s intent and stops mistakes; it is not a
+boundary: anyone who can mint a token for the catalog writes past it.
 
 ## 5. The record
 
-With `github-token`, the action reads the tool’s card,
-`.github/card.json`, at `source-tag`, and builds its record in the catalog,
-`catalog/<name>/`:
+The action builds the record of the installer, `catalog/<name>/index.json`,
+from the release and the repository: the name, the project’s card, the
+repository and its id, the tag, the released commit, the release’s
+publication time, the platforms, the commands it installs, the script’s
+path, the release’s link and the publisher,
+`octomation/install-action@vX.Y.Z`. [The record](/reference/#the-record)
+lists every field.
 
-- `index.json`: the card’s common fields (`title`, `emoji`, `tagline`,
-  `summary`, `site`, `changelog`, `kind`, `status`), its `hubs.install`
-  section as `hub` (`check`, `notice`, `upstream`), the repository and
-  `publisher: octomation/install-action@vX.Y.Z`, written in the canonical
-  form every hub reads;
-- `icon.svg`: the card’s `icon`, if it passes its check: an SVG at most
-  64 KiB, with no script, foreign object, event handler or link out of the
-  file;
-- `og.png`: the card’s `og`, if it passes its check: a PNG of at least
-  600×315, at most 2 MiB.
+The card is the repository’s description on GitHub, `<emoji> <text>`, and
+its homepage when it is a plain https URL. A description without an emoji
+gives the text alone; an emoji or a homepage the schema doesn’t take is
+left out with a warning; no description or homepage is `null`. Nothing is read from the project’s
+files.
 
-A file that fails its check is left out with a warning, and the record says
-it has none. No card, a card that is not JSON or one that breaks the
-schema: a warning, and the installer goes without a record; a record
-already in the catalog stays as it is. Versions and dates are not in the
-record: the catalog reads them from the installer and the tags.
+Before anything is written, the record is checked with `cue vet -c -d
+'#Record'` against `schema/install.cue`, the schema the action ships. The
+action runs `cue` v0.18.0: the runner’s own when it is that version, else
+the release archive from GitHub, checked against its pinned sha256. A
+record the schema refuses fails the run: it is a bug of the action, or a
+value it should have refused earlier.
 
 ## 6. The catalog
 
-The action reads `dist/<name>` on the catalog’s `main` and decides:
+The action reads `dist/<name>` and `catalog/<name>/index.json` on the
+catalog’s `main` and decides:
 
 | State of the catalog | Decision |
 |:--|:--|
-| no `dist/<name>` | `publish`: writes the installer |
-| the same bytes | `unchanged`: success, nothing written |
+| no `dist/<name>` | `publish`: writes the installer and the record |
+| the same bytes, and the same record | `unchanged`: success, nothing written |
 | an installer of an older release, or of this one by an older action version (or one whose `# generator:` has no version) | `publish` |
 | an installer of this release by a newer action version | `unchanged`: success, a notice, nothing written |
-| the same bytes, and another record or none yet | `publish`: writes the record |
+| the same bytes, and another record, a record of another shape or none | `publish`: writes the record |
 | an installer of a newer release | `backport`: success, a notice, nothing written |
 | a godownloader script of the same repository | `publish`: replaces it |
 | an installer or a godownloader script of another repository | failure: set `name`, or a maintainer moves it |
@@ -116,17 +146,24 @@ The action reads `dist/<name>` on the catalog’s `main` and decides:
 The action reads the owner of a file from its header: the `# source:` and
 `# version:` lines of an installer it wrote, the `OWNER` and `REPO` of a
 script godownloader generated. Repository names compare without regard to
-case. A directory at `dist/<name>` fails like any other file.
+case. A renamed or moved repository keeps the name: the record’s
+`repository_id` is its id, or GitHub serves the installer’s old
+`# source:` as the same repository, since it follows renames and
+transfers. So an installer without a record, written by an earlier action,
+moves with its repository too. A directory at `dist/<name>` or at the
+record fails like any other file.
 
-“The same bytes” is exact, for the installer and for every file of the
-record: the installer depends on the release, the repository, the name and
-the action version, never on the time, so a rerun of the same release by the
-same action renders the same script. A new action
+“The same bytes” is exact, for the installer and for the record: the
+installer depends on the release, the repository, the name, the URL and the
+action version, the record also on the repository’s description and
+homepage, and neither on the time of the run, so a rerun of the same
+release by the same action renders the same files. A new action
 version changes the `# generator:` line, and with it the bytes: the next run
 writes the installer again, even of the same release. The reverse doesn’t
 happen: a rerun of the release with an older pin of the action leaves the
 newer action’s installer in place, with the notice
-`dist/<name> holds the installer of <tag> by <generator>, newer than <publisher>; nothing to do`.
+`dist/<name> holds the installer of <tag> by <generator>, newer than <publisher>; nothing to do`,
+and with it the newer action’s record.
 Versions compare by the `@vX.Y.Z` of `# generator:` and of the running
 action, which is the `version` of its `package.json` whatever ref `uses:`
 pins, a tag, a commit or a branch; when the installer’s line has no
@@ -137,8 +174,10 @@ version, the run publishes.
 
 ## What a publication writes
 
-One commit with `dist/<name>` and the files of `catalog/<name>/` that
-change, and one tag; no branch.
+One commit with `dist/<name>` and `catalog/<name>/index.json`, those of the
+two that change; no branch, no tag. There is one installer and one record
+per name, and each publication rewrites them: the catalog keeps no copy
+per release.
 
 The commit is made with GraphQL `createCommitOnBranch` on `main`, from the
 head the action read, so GitHub signs it as the token’s App:
@@ -152,22 +191,10 @@ Publisher: octomation/install-action@v0.2.0
 ```
 
 The commit in `Source:` is the one in `metadata.json`, or the commit of the
-tag on GitHub when `metadata.json` has no full hash. `Source:` and
-`Publisher:` are the trailers every OctoLab hub reads: the catalog tells a
-publication from a commit that went around the action by them. The
-catalog’s own workflow deploys `dist/` to GitHub Pages on that push.
-
-### The tag
-
-Once GitHub reports the commit as verified, the action tags it
-`<name>--vX.Y.Z`, `maintainer--v0.6.1`: the catalog reads the versions of a
-tool and their dates from these tags. The tag marks the first publication
-of the version and is never moved: a later run of the same version, by a
-newer action or with another record, leaves it where it is, and a tag
-another run created meanwhile stays too. A commit GitHub doesn’t report as
-verified within half a minute is not tagged, and the run fails; a rerun
-finds the installer on `main` without its tag and tags the commit that
-wrote it. A backport writes no tag.
+tag on GitHub when `metadata.json` has no full hash. By the `Source:` and
+`Publisher:` trailers the catalog tells a publication from a commit that
+went around the action. The catalog’s own workflow deploys `dist/` to its
+site on that push.
 
 ## When main moves
 
@@ -179,22 +206,24 @@ run it again.
 
 ## A dry run
 
-With `dry-run: true` the action does all of the above but the commit and
-the tag: it reads the release, the gate, the card and the catalog, decides,
-and logs the installer and the record as a diff against the files in the
-catalog. The decision is the one a real run would take, a refusal of the
-gate included; `changed` is `false`, `catalog-tag` is empty, and the step
-summary says `(dry run)`.
+With `dry-run: true` the action does all of the above but the commit: it
+reads the release, the repository, the gate and the catalog, builds and
+checks the record, decides, and logs the installer and the record as diffs
+against the files in the catalog. The decision is the one a real run would
+take, a refusal of the gate included; `changed` is `false`,
+`catalog-commit` is empty for a `publish`, and the step summary says
+`(dry run)`.
 
 ## The log and the summary
 
-The log has, in this order, the variable that admits the repository, one
-line for the release, a line when the run replaces a godownloader script,
-the installer and the record as diffs against the catalog’s files, the
-commit it wrote, its tag, and the decision:
+The log has, in this order, the notice or the warning of a catalog without
+a plain https website, the gate’s decision, one line for the release,
+a line when the run replaces a godownloader script, the installer and the
+record as diffs against the catalog’s files, the commit it wrote, and the
+decision:
 
 ```text
-octolab/install admits maintainer=octomation/maintainer by PUB_MAINTAINER
+octolab/install admits maintainer from octomation/maintainer (repository 325270885)
 octomation/maintainer v0.6.1 → https://install.octolab.org/maintainer: 4 platform(s), darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 dist/maintainer is a godownloader script; replacing it
 dist/maintainer:
@@ -212,19 +241,17 @@ catalog/maintainer/index.json:
 +   "schema": 1,
 +   "name": "maintainer",
 …
-catalog/maintainer/icon.svg: 1874 bytes
 published https://github.com/octolab/install/commit/3b8e0c4…
-tagged 3b8e0c4… as maintainer--v0.6.1
 decision: publish
 ```
 
 A rerun of the same release logs
-`dist/maintainer already holds this installer, and catalog/maintainer/ its record`
-instead of the diffs. Warnings, about the gate, the card or a file of the
-record, are `::warning::` annotations of the job.
+`dist/maintainer already holds this installer, and catalog/maintainer/index.json its record`
+instead of the diffs. A warning, such as an emoji of the description the
+schema doesn’t take, is a `::warning::` annotation of the job.
 
-The step summary is one table: the installer’s URL, the release, the
-decision and the platforms. [Inputs and outputs](/reference/#outputs) lists
+The step summary is one table under the catalog repository’s name: the
+installer’s URL, the release, the decision and the platforms. [Inputs and outputs](/reference/#outputs) lists
 the step outputs.
 
 ## Prereleases and the latest release

@@ -1,13 +1,14 @@
 ---
 title: What the installer does
-description: The POSIX shell script the action publishes at install.octolab.org/<name>. Its flags and BINDIR, platform detection with the armv7 and darwin/all fallbacks, curl or wget, sha256 and sha512 verification, the archive formats, wrap_in_directory, root, a mirror of github.com, exit codes, and the header that makes its bytes deterministic.
+description: The POSIX shell script the action publishes to a catalog, such as install.octolab.org/<name>. Its flags and BINDIR, platform detection with the armv7 and darwin/all fallbacks, curl or wget, sha256 and sha512 verification, the archive formats, wrap_in_directory, root, a mirror of github.com, exit codes, and the header that makes its bytes deterministic.
 ---
 
 # What the installer does
 
 The installer is one POSIX shell script per project, `dist/<name>` in the
-catalog, served at `https://install.octolab.org/<name>`. It installs the
-latest stable release of the project, or the tag you give it:
+catalog, served at `<website><name>`, the website of the catalog
+repository: `https://install.octolab.org/<name>` for octolab/install. It installs the latest stable release of the project,
+or the tag you give it:
 
 ```bash
 curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
@@ -187,7 +188,8 @@ octomation/maintainer v0.6.1, as the render command prints them:
 
 ```bash
 npx --yes github:octomation/install-action#v0.2.0 render \
-  --dist tests/fixtures/maintainer --repository octomation/maintainer
+  --dist tests/fixtures/maintainer --repository octomation/maintainer \
+  --catalog octolab/install
 ```
 
 ```sh
@@ -256,16 +258,20 @@ installs, for the next run of the action and for the catalog’s own page:
 | `# version:` | the release it was generated from: an older release never replaces it |
 | `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.2.0` |
 
+The first line and the usage name the installer’s own URL: the catalog’s
+website followed by the name, or the raw file of the catalog on GitHub
+when the catalog names no website.
+
 The names are those of the release it was generated from, with the tag and
 the version left as `${TAG}` and `${VERSION}`: the same script installs
-`v0.6.0` or `v0.7.0` as long as the release names its files the same way. A
-release that changes its archive names, its formats or its platforms needs
-its own installer, and its release job publishes it.
+`v0.6.0` or `v0.7.0` as long as the release names its archives, its
+platforms and its checksums file the same way. A release that changes them
+needs its own installer, and its release job publishes it.
 
 ### Why the bytes are deterministic
 
-The script depends on the release model, the repository, the name and the
-action version only: no date, no run number, platforms and binaries in a
+The script depends on the release model, the repository, the name, its URL
+and the action version only: no date, no run number, platforms and binaries in a
 fixed order. The same inputs give the same bytes, so a rerun of a release is
 `unchanged` and writes nothing, and a diff in the catalog shows exactly what
 a release changed. The last line of the script is `{ main "$@"; }`: a

@@ -1,6 +1,6 @@
 ---
 title: Inputs and outputs
-description: Every input and output of the action, the commands publish and render, the decisions, the step summary, the exit codes, the catalog's layout, names, gate and records, and the commit and the tag a publication writes.
+description: Every input and output of the action, the commands publish and render, the decisions, the step summary, the exit codes, the catalog's layout, URL, names and gate, the commit a publication writes, the record and its schema, and how a catalog pins the schema.
 ---
 
 # Inputs and outputs
@@ -9,6 +9,7 @@ description: Every input and output of the action, the commands publish and rend
 - uses: octomation/install-action@v0.2.0
   with:
     token: ${{ steps.catalog.outputs.token }}
+    catalog-repository: octolab/install
 ```
 
 ## Commands
@@ -19,23 +20,39 @@ description: Every input and output of the action, the commands publish and rend
 | `render` | writes the installer to a file on the runner, and publishes nothing |
 
 `render` reads the `dist` directory when it is set, else the release of
-`source-tag`, and takes `repository`, `name`, `ids` and `github-token`; the
-other inputs are for `publish`. [Render an installer](/render-command/#in-a-workflow)
+`source-tag`, and takes `repository`, `name`, `ids`, `catalog-repository`
+and `github-token`; it needs `catalog-repository`, because the installer
+names its own URL, which it reads from the catalog’s website with
+`github-token`. The other inputs are for `publish`. [Render an installer](/render-command/#in-a-workflow)
 has an example.
+
+## Requirements
+
+`publish` needs:
+
+- a Linux or macOS runner, amd64 or arm64, that can download from
+  github.com: the action checks the record with `cue` v0.18.0, which has
+  pinned builds there only, and downloads it when the runner has no `cue`
+  of that version;
+- a catalog repository that belongs to an organization: the gate is an
+  organization variable, `PUB_INSTALL`;
+- a catalog token of a GitHub App installed on the catalog, with
+  **Contents: read and write** and **Variables: read**, minted without
+  `permission-*` inputs.
 
 ## Inputs
 
 | Input | Default | |
 |:------|:--------|:--|
 | `command` | `publish` | `publish`, or `render` to write the installer to a file on the runner |
-| `token` | | publish: a token with contents write access to the catalog; it also reads the variables that admit publishers to it |
-| `name` | repository name | the installer’s name and URL, `install.octolab.org/<name>`: kebab-case, unique in the catalog |
+| `token` | | publish: a token with contents write access to the catalog; it also reads `PUB_INSTALL`, the variable that admits names to it (Variables: read) |
+| `name` | repository name | the installer’s name, `dist/<name>`, and the last part of its URL: kebab-case, unique in the catalog |
 | `dist` | | GoReleaser’s dist directory with `metadata.json` and `artifacts.json`, relative to the workspace; empty: download both from the release |
 | `ids` | | comma-separated archive ids, when the release has two archives for one platform |
 | `source-tag` | `github.ref_name` | the release tag, `vX.Y.Z`, of a published release |
 | `repository` | `github.repository` | render: the repository of the release |
-| `catalog-repository` | `octolab/install` | publish: the catalog to publish to |
-| `github-token` | `github.token` | a token that reads the release |
+| `catalog-repository` | | the catalog, `owner/name`: required to publish, and to render the installer’s URL, which comes from the catalog’s website |
+| `github-token` | `github.token` | a token that reads the release and the repository |
 | `dry-run` | `false` | publish: decide and log the installer, write nothing |
 
 ## Outputs
@@ -45,22 +62,21 @@ has an example.
 | `decision` | `publish`, `unchanged`, `backport`, `skip` or `render` |
 | `changed` | publish: whether this run wrote a catalog commit |
 | `catalog-commit` | publish: the catalog commit that holds the installer; empty when none |
-| `catalog-tag` | publish: `<name>--vX.Y.Z`, the tag of the version’s first publication in the catalog; empty when none |
 | `name` | the installer’s name in the catalog |
 | `script-path` | `dist/<name>` |
-| `script-url` | `https://install.octolab.org/<name>` |
+| `script-url` | the installer’s URL: `<website of the catalog><name>`, else `https://raw.githubusercontent.com/<catalog>/main/dist/<name>`; empty when the release is skipped |
 | `script-file` | render: the installer written on the runner, `$RUNNER_TEMP/install-<name>.sh` |
 | `version` | the release tag the installer was generated from |
 
 The decisions:
 
-| `decision` | Meaning | `changed` | `catalog-commit` | `catalog-tag` |
-|:--|:--|:--|:--|:--|
-| `publish` | wrote the installer or the record; in a dry run, would have | `true`, `false` in a dry run | the new commit; empty in a dry run | the tag; empty in a dry run |
-| `unchanged` | the catalog holds this very installer and record, or the installer of this release by a newer action version | `false` | the head of `main` that holds it | the tag; empty in a dry run that would create it |
-| `backport` | the catalog installs a newer release: nothing to do | `false` | empty | empty |
-| `skip` | a prerelease, by its tag or on GitHub | `false` | empty | empty |
-| `render` | `command: render` wrote the installer to `script-file` | | | |
+| `decision` | Meaning | `changed` | `catalog-commit` |
+|:--|:--|:--|:--|
+| `publish` | wrote the installer or the record; in a dry run, would have | `true`, `false` in a dry run | the new commit; empty in a dry run |
+| `unchanged` | the catalog holds this very installer and record, or the installer of this release by a newer action version | `false` | the head of `main` that holds it |
+| `backport` | the catalog installs a newer release: nothing to do | `false` | empty |
+| `skip` | a prerelease, by its tag or on GitHub | `false` | empty |
+| `render` | `command: render` wrote the installer to `script-file` | | |
 
 A failure sets no outputs: the step fails, and an `::error::` annotation
 names the reason. [Troubleshooting](/troubleshooting/) lists them.
@@ -73,6 +89,7 @@ Use the outputs in a later step:
   uses: octomation/install-action@v0.2.0
   with:
     token: ${{ steps.catalog.outputs.token }}
+    catalog-repository: octolab/install
 - name: Announce the installer
   if: steps.install.outputs.changed == 'true'
   env:
@@ -83,8 +100,8 @@ Use the outputs in a later step:
 
 ## The step summary
 
-Every run that succeeds writes one table under the heading
-`install.octolab.org`:
+Every run that succeeds writes one table under the heading of the catalog
+repository, `octolab/install`:
 
 | Installer | Release | Decision | Platforms |
 |:--|:--|:--|:--|
@@ -102,13 +119,26 @@ A dry run says `publish (dry run)`; a skip has no platforms, `—`.
 
 ## The catalog
 
-[octolab/install](https://github.com/octolab/install) serves its `dist/`
-directory at `install.octolab.org`: `dist/<name>` is
-`https://install.octolab.org/<name>`. Per project, the action writes
-`dist/<name>`, the record `catalog/<name>/` and a tag `<name>--vX.Y.Z` per
-version, and nothing else; the catalog’s own workflow deploys `dist/` to
-GitHub Pages and builds its page from the scripts, the records and the
-tags.
+A catalog is a GitHub repository the caller names with `catalog-repository`.
+Per installer, the action writes `dist/<name>` and its record
+`catalog/<name>/index.json` on `main`, and nothing else; the catalog’s own
+workflow deploys `dist/` to its site and builds its page from the scripts
+and the records. [octolab/install](https://github.com/octolab/install)
+serves its `dist/` at `install.octolab.org`, so `dist/<name>` is
+`https://install.octolab.org/<name>`.
+
+The installer names its own URL, in its header and its usage. The catalog
+owns that address: it is the website of the catalog repository on GitHub
+(Settings → About → Website), read with the catalog token at every
+publication. When the website is a plain https URL, letters, digits and
+`._~:/%+-` only, the URL is `<website><name>`, with a final `/` added to
+the website; when it is empty, or anything else, the URL is the raw file
+on GitHub, `https://raw.githubusercontent.com/<catalog>/main/dist/<name>`,
+with a notice or a warning. When the catalog moves its site, the next
+publication of each installer follows it; a rerun of the same release
+publishes again, since the bytes differ. A workflow that still passes the
+`catalog-url` input of earlier drafts gets GitHub’s “Unexpected input”
+warning, and nothing else.
 
 A name is kebab-case, lowercase letters and digits in words joined by `-`,
 at most 64 characters: `maintainer`, `go-tool`. It defaults to the
@@ -124,20 +154,39 @@ and the paths of its site (`RESERVED` in its `docs/catalog.mjs`, those a
 kebab-case name can spell): a script there would stop the catalog’s
 deployment.
 
-The catalog admits a name for one repository: an organization variable of
-octolab shared with octolab/install, `PUB_<NAME>`, holds
-`<name>=<owner>/<repo>`. `<NAME>` is the name in capitals with every run of
-other characters as `_`: `go-tool` is `PUB_GO_TOOL`. Only the value
-decides, without regard to case; a repository the catalog doesn’t admit
-under the name fails before anything is written.
+### The gate
+
+The catalog admits a name for one repository: the organization variable
+`PUB_INSTALL` of the catalog’s owner, shared with the catalog repository
+alone (`visibility: selected`), is a JSON object of installer name to GitHub
+repository id:
+
+```json
+{"maintainer": 325270885}
+```
+
+The catalog token reads it with
+`GET repos/<catalog>/actions/organization-variables`, which needs the App’s
+Variables: read, so the token is minted without `permission-*` inputs. A
+name is admitted when it maps to the id of the repository that runs the
+release; the id comes from `GET repos/<owner>/<repo>` and must be the
+workflow’s `GITHUB_REPOSITORY_ID`. Everything else refuses before anything
+is written: a name the variable lacks, a name of another id, no variable,
+a value that is not such an object, a token that can’t read it, an API that
+doesn’t answer. [Troubleshooting](/troubleshooting/#the-gate) quotes each
+message.
 
 Once published, a name belongs to its repository, by the `# source:` line
-of the installer: a release of another repository under the same name fails.
-Set the `name` input when the repository name is taken or doesn’t fit:
+of the installer and the record’s `repository_id`: a release of another
+repository under the same name fails. A renamed or moved repository keeps
+it: its record holds the same id, or GitHub serves the installer’s old
+`# source:` as the same repository. Set the `name` input when the repository name is taken or doesn’t
+fit:
 
 ```yaml
 with:
   token: ${{ steps.catalog.outputs.token }}
+  catalog-repository: octolab/install
   name: tool
 ```
 
@@ -156,35 +205,68 @@ Publisher: octomation/install-action@v<version>
 
 `<commit>` is the released commit from `metadata.json`, or the commit of the
 tag on GitHub; `<version>` is the action’s own, from its `package.json`. It
-changes `dist/<name>` and the files of `catalog/<name>/`, and nothing else.
-Once GitHub reports it verified, the action tags it `<name>--vX.Y.Z`, a
-lightweight tag that stays on the version’s first publication.
+changes `dist/<name>` and `catalog/<name>/index.json`, and nothing else. The
+catalog gets no tag: one installer and one record per name, rewritten by
+each publication.
 
 ## The record
 
-`catalog/<name>/index.json` is written from the tool’s `.github/card.json`
-at the release tag, in the canonical form all OctoLab hubs share: these
-keys in this order, the keys of `hub` sorted, two-space JSON, everything
-beyond ASCII as `\uXXXX`, a final newline.
+`catalog/<name>/index.json` is what the catalog knows about one installer.
+The action builds it from the release and the repository, checks it with
+`cue vet -c -d '#Record'` against
+[`schema/install.cue`](https://github.com/octomation/install-action/blob/main/schema/install.cue)
+before anything is written, and writes it in the commit of the installer.
+Every field is required, in this order:
 
-| Key | From the card | |
-|:--|:--|:--|
-| `schema` | | `1` |
-| `name` | | the installer’s name |
-| `repository` | | `<owner>/<repo>` of the release |
-| `title`, `tagline`, `summary` | required | at most 60, 80 and 400 characters |
-| `emoji`, `site`, `changelog` | optional, else `null` | `site` an https URL, `changelog` one with `{version}` |
-| `kind` | required | `service`, `tool`, `library` or `template` |
-| `status` | required | `active`, `experimental`, `template`, `legacy`, `fork`, `archived` or `personal` |
-| `icon`, `og` | `icon`, `og`: paths in the repository | `"icon.svg"`, `"og.png"` when the file passed its check, else `null` |
-| `hub` | `hubs.install` | `check` (one line, a command that prints the version), `notice` (a text), `upstream` (`owner/name`) |
-| `publisher` | | `octomation/install-action@vX.Y.Z` |
+| Key | |
+|:--|:--|
+| `schema` | `1` |
+| `name` | the installer’s name: kebab-case, at most 64 characters, none of the reserved names |
+| `project` | `emoji`, `about`, `url`: the repository’s description on GitHub, `<emoji> <text>`, and its homepage when it is a plain https URL; each `null` when absent |
+| `repository` | `<owner>/<repo>` of the release, as it was named then; the name is never `.` or `..` |
+| `repository_id` | its GitHub id, which survives a rename or a transfer |
+| `tag` | the release the installer was generated from, `vX.Y.Z` |
+| `sha` | the released commit, 40 hex digits |
+| `published_at` | when the release was published, in UTC to the second |
+| `platforms` | the platforms of the release, `os/arch`, sorted |
+| `binaries` | the commands the installer puts into the directory, sorted; never `.` or `..` |
+| `script` | `dist/<name>` |
+| `links` | `release`: the GitHub release |
+| `publisher` | `octomation/install-action@vX.Y.Z`, or `manual` for a record written by hand |
 
-The card is checked whole, the sections of the other hubs in `hubs`
-included: a field the schema doesn’t know, a field of another hub in
-`hubs.install` or a value of the wrong kind anywhere makes it invalid, and
-the installer goes without a record, with a warning that lists every
-problem.
+The bytes are canonical: two-space JSON, every character past ASCII as
+`\uXXXX`, a final newline. Two runs of one release write the same bytes.
+The emoji is at most 8 code points with no ASCII character, letter, digit
+or space; `about` is one trimmed line with single spaces; `url` holds
+letters, digits and `._~:/?#@!$&()*+,;=%-` only: no quotes, angle
+brackets, backslashes, spaces or controls, but `&`, `;`, `$` and
+parentheses may be there, so a catalog escapes it in HTML and never puts it
+unquoted on a shell line.
+
+### The schema in a catalog
+
+The action owns the contract; the catalog follows it. The npm package of
+the action holds `bin/`, `schema/` and `scripts/`, so a catalog pins the
+release it follows as a dev dependency:
+
+```json
+{
+  "devDependencies": {
+    "octomation-install-action": "github:octomation/install-action#v0.2.0"
+  }
+}
+```
+
+and checks its records with the same schema at build time:
+
+```sh
+cue vet -c -d '#Record' node_modules/octomation-install-action/schema/install.cue catalog/*/index.json
+```
+
+What CUE can’t see, the catalog checks across its files: the directory is
+the record’s name, the installer `dist/<name>` exists, one
+`repository_id` holds a name, and `PUB_INSTALL` admits every record whose
+publisher is not `manual`.
 
 ## The installer’s contract with the catalog
 

@@ -1,6 +1,6 @@
 ---
 title: Ship the release. install.octolab.org installs it.
-description: install-action publishes the installer of a GoReleaser release to install.octolab.org. After the release, one job of the project’s release workflow reads what GoReleaser built and writes one POSIX shell script and the tool’s record into the octolab/install catalog, in one commit signed by GitHub. Documentation for install-action v0.2.0.
+description: install-action publishes the installer of a GoReleaser release to install.octolab.org. After the release, one job of the project’s release workflow reads what GoReleaser built and writes one POSIX shell script and its record into a catalog such as octolab/install, in one commit signed by GitHub. Documentation for install-action v0.2.0.
 ---
 
 import Link from 'next/link'
@@ -11,7 +11,7 @@ import { Reveal } from '../components/reveal'
   <section className="ia-hero">
     <Link className="release-pill" href="/changelog/v0.2.0/">Latest release · v0.2.0 <span aria-hidden="true">↗</span></Link>
     <h1>Ship the release. <em>install.octolab.org installs it.</em></h1>
-    <p className="ia-lead">install-action is the GitHub Action that keeps the installers of <code>install.octolab.org</code> up to date. After GoReleaser has published a release, one job of the project’s own workflow reads what GoReleaser built and writes one POSIX shell script into the octolab/install catalog, with the card the tool keeps in its own repository. No hand-made script, no generator to keep building.</p>
+    <p className="ia-lead">install-action is the GitHub Action that keeps the installers of <code>install.octolab.org</code> up to date. After GoReleaser has published a release, one job of the project’s own workflow reads what GoReleaser built and writes one POSIX shell script into the octolab/install catalog, with a record built from the release and the repository’s description, checked against the schema the action ships. No hand-made script, no generator to keep building.</p>
     <div className="ia-hero-actions">
       <Command label="the installer" prompt="$">{'curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin'}</Command>
       <Link className="button-text" href="/quick-start/">Get started <span aria-hidden="true">→</span></Link>
@@ -47,7 +47,7 @@ import { Reveal } from '../components/reveal'
     <Reveal className="ia-feature-copy">
       <p className="eyebrow">02 / THE DECISION</p>
       <h2>Run it twice. Nothing breaks.</h2>
-      <p>Before it writes, the action checks that the catalog admits the repository, reads <code>dist/&lt;name&gt;</code> on the catalog’s <code>main</code> and decides. A new release is published, the same bytes are left alone, a patch of an older line is a green no-op, and a legacy godownloader script of the same repository is replaced.</p>
+      <p>Before it writes, the action checks that the catalog’s <code>PUB_INSTALL</code> admits the name for the repository, reads <code>dist/&lt;name&gt;</code> on the catalog’s <code>main</code> and decides. A new release is published, the same bytes are left alone, a patch of an older line is a green no-op, and a legacy godownloader script of the same repository is replaced.</p>
       <p>A name belongs to one repository: a script of another one fails the job, naming the fix, and so does a repository the catalog hasn’t admitted yet. Pick a state of the catalog and see what a run of <code>v0.6.1</code> does with it.</p>
       <Link className="ia-more" href="/publish/">Every state and its decision <span aria-hidden="true">→</span></Link>
     </Reveal>
@@ -101,10 +101,10 @@ import { Reveal } from '../components/reveal'
     <div className="install">
       <Command label="the action" prompt="">{'uses: octomation/install-action@v0.2.0'}</Command>
       <Command label="the GoReleaser setting" prompt="">{'release: { include_meta: true }'}</Command>
-      <Command label="print an installer">{'npx --yes github:octomation/install-action#v0.2.0 render --dist dist'}</Command>
+      <Command label="print an installer">{'npx --yes github:octomation/install-action#v0.2.0 render --dist dist --catalog octolab/install'}</Command>
     </div>
     <p className="ia-install-note">The <Link href="/quick-start/">quick start</Link> walks through the setting, the secrets and the first release.</p>
   </section>
 
-  <p className="scope-note">install-action publishes stable releases made by GoReleaser, from a repository on GitHub, into <a href="https://github.com/octolab/install">octolab/install</a>. It writes there <code>dist/&lt;name&gt;</code>, the record <code>catalog/&lt;name&gt;/</code> and a tag per version, and nothing in your repository. <Link href="/model/">The release model</Link> and <Link href="/publish/">what the action decides</Link> say exactly what it accepts and refuses.</p>
+  <p className="scope-note">install-action publishes stable releases made by GoReleaser, from a repository on GitHub, into the catalog repository the workflow names, such as <a href="https://github.com/octolab/install">octolab/install</a>. It writes there <code>dist/&lt;name&gt;</code> and its record <code>catalog/&lt;name&gt;/index.json</code>, and nothing in your repository. <Link href="/model/">The release model</Link> and <Link href="/publish/">what the action decides</Link> say exactly what it accepts and refuses.</p>
 </div>

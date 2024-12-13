@@ -1,15 +1,16 @@
 # 📦 Install action
 
-A GitHub Action that publishes the installer of a GoReleaser release to
-[octolab/install](https://github.com/octolab/install), the catalog behind
-`install.octolab.org`. The project lives and releases in its own repository;
-after GoReleaser has published a stable release, its workflow calls this
-action, which reads what GoReleaser built from its `metadata.json` and
-`artifacts.json`, renders one POSIX shell script and writes it to the
-catalog as `dist/<name>` in one GitHub-signed commit, together with the
-tool's record from its `.github/card.json`, and tags that commit
-`<name>--vX.Y.Z`. The catalog publishes only what it admits: an
-organization variable `PUB_<NAME>` decides. GitHub Pages serves the script:
+A GitHub Action that publishes the installer of a GoReleaser release to a
+catalog repository, such as [octolab/install](https://github.com/octolab/install),
+the catalog behind `install.octolab.org`. The project lives and releases in
+its own repository; after GoReleaser has published a stable release, its
+workflow calls this action, which reads what GoReleaser built from its
+`metadata.json` and `artifacts.json`, renders one POSIX shell script and
+writes it to the catalog as `dist/<name>` in one GitHub-signed commit,
+together with its record `catalog/<name>/index.json`, checked against the
+schema the action ships. The catalog publishes only what it admits: its
+organization variable `PUB_INSTALL` maps the name to the repository. The
+catalog's site serves the script:
 
 ```bash
 curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
@@ -17,14 +18,21 @@ curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
 
 📚 The documentation is at <https://install-action.octolab.org/>: a quick
 start, the guides, the reference and the changelog.
-<!-- 📦 Publish installers of GoReleaser releases to install.octolab.org through octolab/install. -->
+<!-- 📦 Publishes the curl installer of a release. -->
 
 ## 🚀 Publish from a project
 
-The owner of octolab admits the repository to the catalog once, with an
-organization variable shared with octolab/install: `PUB_<NAME>` holds
-`<name>=<owner>/<repo>`, where `<name>` is the installer's name (see
-[A hub refused the publication](#-a-hub-refused-the-publication)).
+The owner of the catalog's organization admits the repository once: the
+organization variable `PUB_INSTALL`, shared with the catalog repository
+alone, is a JSON object of installer name to GitHub repository id, such as
+`{"maintainer": 325270885}` (see
+[The catalog refused the publication](#-the-catalog-refused-the-publication)).
+The catalog names its own address: the website of its repository on GitHub
+(Settings → About → Website) is the site that serves `dist/`, and the
+installer's URL is `<website><name>`, such as
+`https://install.octolab.org/maintainer`. The owner sets it once,
+`gh repo edit octolab/install --homepage https://install.octolab.org/`;
+without it, the installer names its raw `dist/<name>` on GitHub.
 
 Let GoReleaser upload its metadata to the release, in `.goreleaser.yml`:
 
@@ -79,15 +87,16 @@ the release job:
         uses: octomation/install-action@v0.2.0
         with:
           token: ${{ steps.catalog.outputs.token }}
+          catalog-repository: octolab/install
           # name: tool # when the repository name is taken or doesn't fit
 ```
 
 The job needs no checkout and no Go: it reads the release through the API.
-The catalog token writes the installer and reads the variables that admit
-publishers: the Releaser App needs **Contents: read and write** and
-**Variables: read** on octolab/install, and the mint step asks for no
-`permission-*`, so that the token inherits both. A token narrowed to
-`permission-contents` can't read the gate, and the job fails.
+The catalog token writes the installer and reads `PUB_INSTALL`: the
+Releaser App needs **Contents: read and write** and **Variables: read** on
+the catalog, and the mint step asks for no `permission-*`, so that the
+token inherits both. A token narrowed to `permission-contents` can't read
+the gate, and the job fails.
 To keep the metadata off the release, run the action as a step of the
 release job right after GoReleaser, with `dist: dist`.
 
@@ -97,14 +106,14 @@ the tag as `source-tag`: on a branch, `github.ref_name` is the branch name.
 | Input | Default | |
 |:------|:--------|:--|
 | `command` | `publish` | `publish`, or `render` to write the installer to a file on the runner |
-| `token` | | token with contents write access to the catalog; it reads the variables that admit publishers too |
-| `name` | repository name | the installer's name and URL, `install.octolab.org/<name>`: kebab-case, unique in the catalog |
+| `token` | | token with contents write access to the catalog; it reads `PUB_INSTALL` too |
+| `name` | repository name | the installer's name, `dist/<name>`, and the last part of its URL: kebab-case, unique in the catalog |
 | `dist` | | GoReleaser's dist directory with `metadata.json` and `artifacts.json`; empty: download both from the release |
 | `ids` | | comma-separated archive ids, when the release has two archives for one platform |
 | `source-tag` | `github.ref_name` | release tag, `vX.Y.Z`, of a published release |
 | `repository` | `github.repository` | `render` only: the repository of the release |
-| `catalog-repository` | `octolab/install` | catalog to publish to |
-| `github-token` | `github.token` | token that reads the release |
+| `catalog-repository` | | the catalog, `owner/name`: required to publish, and to render the installer's URL |
+| `github-token` | `github.token` | token that reads the release and the repository |
 | `dry-run` | `false` | decide and log the installer, write nothing |
 
 | Output | |
@@ -112,10 +121,9 @@ the tag as `source-tag`: on a branch, `github.ref_name` is the branch name.
 | `decision` | `publish`, `unchanged`, `backport`, `skip` or `render`: see below |
 | `changed` | whether this run wrote a catalog commit |
 | `catalog-commit` | catalog commit that holds the installer; empty when none |
-| `catalog-tag` | `<name>--vX.Y.Z`, the tag of the version's first publication; empty when none |
 | `name` | the installer's name in the catalog |
 | `script-path` | `dist/<name>` |
-| `script-url` | `https://install.octolab.org/<name>` |
+| `script-url` | `<website of the catalog><name>`, else `https://raw.githubusercontent.com/<catalog>/main/dist/<name>`; empty when the release is skipped |
 | `script-file` | `render` only: the installer written on the runner |
 | `version` | the release tag the installer was generated from |
 
@@ -133,26 +141,27 @@ the tag as `source-tag`: on a branch, `github.ref_name` is the branch name.
    by `${TAG}` and `${VERSION}`, its format, its binaries and the directory
    they are wrapped in, the combined checksums file and its algorithm.
    Everything the installer would download must be an asset of the release.
-4. Reads the organization variables shared with the catalog, with `token`:
-   one must hold `<name>=<owner>/<repo>`, compared without regard to case.
-   None does: the run fails before anything is written, naming the variable
-   and the two commands that admit the repository. A 401 or 403 is a token
-   that may not read them: the run fails too, naming the permission. Any
-   other failure of the API (a 404, a rate limit, the network): a warning,
-   and the run goes on.
-5. Reads the tool's card, `.github/card.json` at `source-tag`, with
-   `github-token`, and the icon and the social preview it names: see
-   [the record](#-the-record). No card, or an invalid one: a warning, and
-   the installer goes without a record.
-6. Renders the installer and reads `dist/<name>` on the catalog's `main`:
+4. Reads the repository on GitHub with `github-token`: its id, the same as
+   the workflow's `GITHUB_REPOSITORY_ID`, its description and its homepage.
+5. Reads `PUB_INSTALL` among the organization variables shared with the
+   catalog, with `token`: it must map the name to that id. Every other
+   answer fails the run before anything is written: a name it doesn't
+   have, a name of another repository, no variable, a value that is not a
+   JSON object of name to id, a token that may not read it, an API that
+   doesn't answer. A refusal names the fix.
+6. Reads the catalog's website with `token`, for the installer's URL,
+   renders the installer, builds the record and checks it with `cue`
+   against `schema/install.cue`.
+7. Reads `dist/<name>` and `catalog/<name>/index.json` on the catalog's
+   `main`:
 
 | State of the catalog | Result |
 |:--|:--|
-| no `dist/<name>` | `publish`: writes the installer |
-| the same bytes | `unchanged`: success, nothing written |
+| no `dist/<name>` | `publish`: writes the installer and the record |
+| the same bytes, and the same record | `unchanged`: success, nothing written |
 | an installer of an older release, or of this one by an older action version (or one whose `# generator:` has no version) | `publish` |
 | an installer of this release by a newer action version | `unchanged`: success, a notice, nothing written |
-| the same bytes, but another record | `publish`: writes the record |
+| the same bytes, but another record or none | `publish`: writes the record |
 | an installer of a newer release | `backport`: success, a notice, nothing written |
 | a godownloader script of the same repository | `publish`: replaces it |
 | an installer or a godownloader script of another repository | failure: set `name`, or a maintainer moves it |
@@ -160,64 +169,81 @@ the tag as `source-tag`: on a branch, `github.ref_name` is the branch name.
 
 The commit is made with GraphQL `createCommitOnBranch`, so GitHub signs it
 as the token's App: `chore(<name>): install vX.Y.Z`, with `dist/<name>` and
-`catalog/<name>/` in it, and the platforms and the trailers
+`catalog/<name>/index.json` in it, and the platforms and the trailers
 `Source: <owner>/<repo>@<commit>` and
 `Publisher: octomation/install-action@vX.Y.Z` in its body. It retries up to
-five times when `main` moves meanwhile. Once GitHub reports the commit as
-verified, the action tags it `<name>--vX.Y.Z`; a tag that exists stays
-where it is, so a later run of the same version never moves it. The
-catalog's own workflow deploys `dist/` to Pages.
+five times when `main` moves meanwhile. The catalog's own workflow deploys
+`dist/` to its site.
 
 ## 🗂️ The record
 
-What install.octolab.org says about the tool comes with its publication,
-from `.github/card.json` in the tool's repository: the same file feeds
-every OctoLab hub.
+`catalog/<name>/index.json` says what the catalog knows about one
+installer. The action builds it from the release and the repository, and
+writes it in the commit of the installer; a publication rewrites it.
 
 ```json
 {
   "schema": 1,
-  "title": "Tact Reminders",
-  "emoji": "📅",
-  "tagline": "See every deadline coming.",
-  "summary": "Keep reminders as Markdown notes with a window from start to due.",
-  "site": "https://reminders.octolab.org/",
-  "changelog": "https://reminders.octolab.org/changelog/v{version}/",
-  "kind": "service",
-  "status": "active",
-  "icon": "docs/public/icon.svg",
-  "og": "docs/public/og.png",
-  "hubs": {
-    "install": { "check": "remindersctl version" }
-  }
+  "name": "maintainer",
+  "project": {
+    "emoji": "\ud83d\udc68\u200d\ud83d\udd27",
+    "about": "Contribution assistant for open-source projects.",
+    "url": "https://maintainer.octolab.org/"
+  },
+  "repository": "octomation/maintainer",
+  "repository_id": 325270885,
+  "tag": "v0.6.1",
+  "sha": "acd39335fdb77d82c4f33dac6fac945d98dfd9fe",
+  "published_at": "2026-11-26T19:54:30Z",
+  "platforms": [
+    "darwin/amd64",
+    "darwin/arm64",
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "binaries": [
+    "maintainer"
+  ],
+  "script": "dist/maintainer",
+  "links": {
+    "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.1"
+  },
+  "publisher": "octomation/install-action@v0.2.0"
 }
 ```
 
-The action writes `catalog/<name>/index.json` from it, in the canonical
-form of the hubs' contract (`scripts/hub-kit.mjs`): the common fields,
-`hubs.install` (`check`, `notice`, `upstream`) as `hub`, and
-`publisher: octomation/install-action@vX.Y.Z`. `icon.svg` and `og.png` are
-copied next to it when they pass their checks: an SVG with no script, event
-handler or outside link, at most 64 KiB; a PNG of at least 600×315, at most
-2 MiB. A file that fails is left out with a warning; a file the record no
-longer has is removed. Links to the tool's Formula and agent skill are not
-card fields: the catalog shows them when the tap and the skills catalog
-already have them.
+`project` is the repository's description on GitHub, `<emoji> <text>`, and
+its https homepage, `null` when absent: the description is the project's
+card, no file in the repository. Every field is required, in this order,
+two-space JSON with everything past ASCII escaped and a final newline.
+[`schema/install.cue`](schema/install.cue) is the contract: the action runs
+`cue vet -c -d '#Record'` on every record before it writes, and a catalog
+pins the same file, `github:octomation/install-action#vX.Y.Z` as a dev
+dependency, to check its records at build time.
 
-## 🚫 A hub refused the publication
+## 🚫 The catalog refused the publication
 
 ```text
-octolab/install does not admit <name>=<owner>/<repo>. The owner of octolab admits it: …
+octolab/install does not admit <name> from <owner>/<repo>. The owner of octolab admits it: id="$(gh api repos/<owner>/<repo> -q .id)" && … Then run the job again.
 ```
 
-The error names the variable and both commands. The owner of octolab runs
-them, once per repository: the first creates `PUB_<NAME>` if it doesn't
-exist, the second opens it to octolab/install. Then rerun the failed job,
-`gh run rerun <run-id> --failed`. A 404 of the second command while another
-edit of the same variable runs: wait and repeat it.
+The message ends with one command for the owner of the organization: it
+reads `PUB_INSTALL`, adds the name with the repository's id, writes the
+value back with `gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL`,
+which keeps the repositories the variable is shared with, and reads it
+again. Then rerun the failed job, `gh run rerun <run-id> --failed`. When
+the catalog sees no `PUB_INSTALL`, the message has two commands: one shares
+an existing variable with the catalog too, the other creates the variable
+with the first name, shared with the catalog alone, and fails when the
+variable exists. A name of another repository asks for another `name`
+input.
+
+The catalog must belong to an organization: the gate is an organization
+variable. The job runs on a Linux or macOS runner that can download from
+github.com, where `cue` has pinned builds.
 
 ```text
-octolab/install: the token cannot read the organization variables shared with the hub (403). …
+octolab/install: the token cannot read the organization variables shared with it (403); …
 ```
 
 is not a refusal of the tool but of the token: give the Releaser App the
@@ -254,20 +280,26 @@ downloaded, and:
 
 The script ends in `{ main "$@"; }`: cut short anywhere, it runs nothing.
 
-The names come from the release it was generated from: a later release that
-changes its archive names needs its own installer, which its release
-publishes. `INSTALLER_GITHUB_URL` points it at a mirror of github.com.
+The names come from the release it was generated from, with the tag and
+the version templated: it installs any release tag, `sh -s -- vX.Y.Z`, that
+names its archives, platforms and checksums file the same way. A release
+that changes them needs its own installer, which its release publishes.
+`INSTALLER_GITHUB_URL` points it at a mirror of github.com.
 
 ## 🧑‍🔧 Render an installer
 
 ```bash
 npx --yes github:octomation/install-action#v0.2.0 render \
+  (--catalog OWNER/NAME | --catalog-url URL) \
   [--dist DIR | --release TAG] [--repository OWNER/NAME] [--name NAME] \
   [--ids ID,...] [--output FILE]
 ```
 
 prints the installer of a GoReleaser run's `dist` directory (default
-`dist`, a snapshot too) or of a published release with its metadata.
+`dist`, a snapshot too) or of a published release with its metadata. The
+installer names its own URL: `<website><name>`, the website of the
+`--catalog` repository on GitHub, else its raw `dist/<name>`;
+`--catalog-url` names another site instead, for a preview without GitHub.
 `--repository` defaults to `GITHUB_REPOSITORY`, then to the `origin`
 remote; `GITHUB_TOKEN`, if set, reads the release. Exit codes: 0 done,
 1 refused, 2 usage.

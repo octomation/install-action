@@ -33,13 +33,13 @@ For a production server: `npm run build`, then `npm start`.
 | `content/index.mdx` | The landing page: the hero, the release stage, one section per idea, the release workflow, the release band, the install band |
 | `components/release.jsx` | The landing’s illustrations: the release stage, the job, the decision, the platform and the header. The maintainer release is `tests/fixtures/maintainer`, the hashes and the platform demo’s tool are made up; the decisions, messages, header lines and platform rules are the action’s own |
 | `components/reveal.jsx` | Fades a block in when it scrolls into view |
-| `content/quick-start.md` | Get started: include_meta, the secrets, the job, the names the catalog already has, the first release, a dispatch to publish a tag again, the step of the release job |
-| `content/publish.md` | The steps of a publication, the gate, the record, the decision table, the commit and the tag, a race on main, a dry run, the log |
+| `content/quick-start.md` | Get started: include_meta, the secrets, the catalog’s website and its admission in `PUB_INSTALL`, the job and its catalog input, the names the catalog already has, the card on GitHub, the first release, a dispatch to publish a tag again, the step of the release job |
+| `content/publish.md` | The steps of a publication, the gate in `PUB_INSTALL`, the record and its check with `cue`, the decision table, the commit, a race on main, a dry run, the log |
 | `content/installer.md` | The installer: flags, platforms, downloads, checksums, formats, exit codes, the header |
 | `content/model.md` | The release model read from `artifacts.json` and `metadata.json`, and every refusal; `scripts/artifacts.mjs` names it as its contract |
-| `content/decisions.md` | Why it works this way: GoReleaser’s output, no godownloader fork, one script per project, the gate in GitHub, the record with the publication, a tag per version, POSIX sh, include_meta, the lines the catalog reads |
+| `content/decisions.md` | Why it works this way: GoReleaser’s output, no godownloader fork, one script and one record per project, the gate in GitHub, the record built from the release, the schema the action owns, the catalog the caller names and the address the catalog names, POSIX sh, include_meta, the lines the catalog reads |
 | `content/tauri.md` | A design note, not implemented: installers of Tauri apps such as octopot/sushi |
-| `content/reference.md` | Inputs, outputs, the step summary, the exit codes, the catalog and its gate, the commit and the tag, the record, and the installer’s contract with the catalog |
+| `content/reference.md` | Inputs, outputs, requirements, the step summary, the exit codes, the catalog, its website and its gate, the commit, the record, how a catalog pins its schema, and the installer’s contract with the catalog |
 | `content/render-command.md` | The `render` command for maintainers |
 | `content/troubleshooting.md` | Every notice, warning and refusal of the action, the render command and the installer, quoted, with its fix |
 | `content/changelog/index.mdx` | Release overview |
@@ -62,7 +62,7 @@ The newest release's changelog card says `LATEST`, the landing’s pill “Lates
 The guides restate the action’s contract: when an input, an output, a decision or a message changes in `action.yml` or `scripts/`, change the page that quotes it, and the illustrations in `components/release.jsx` that show it. `content/installer.md` quotes the rendered installer of `tests/fixtures/maintainer`; render it again when `scripts/installer.sh` changes:
 
 ```sh
-node bin/install-action.mjs render --dist tests/fixtures/maintainer --repository octomation/maintainer
+node bin/install-action.mjs render --dist tests/fixtures/maintainer --repository octomation/maintainer --catalog-url https://install.octolab.org/
 ```
 
 ## Social preview image

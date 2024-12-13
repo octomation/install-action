@@ -4,8 +4,8 @@
 // runs: the commit hashes and the tool of the platform demo are made up; the
 // release of octomation/maintainer is tests/fixtures/maintainer, and the
 // decisions, messages, header lines and platform rules are the action's own
-// (scripts/publish.mjs, scripts/hub-kit.mjs, scripts/installer.mjs and
-// scripts/installer.sh).
+// (scripts/publish.mjs, scripts/gate.mjs, scripts/record.mjs,
+// scripts/installer.mjs and scripts/installer.sh).
 import { useState } from 'react'
 
 /* ——— A command with a copy button ——— */
@@ -35,8 +35,8 @@ const CHECKS = [
   ['artifacts.json', '4 archives, checksums.txt, sha256'],
   ['4 platforms', 'darwin and linux, amd64 and arm64'],
   ['assets', 'every file it downloads is in the release'],
-  ['PUB_MAINTAINER', 'octolab/install admits maintainer=octomation/maintainer'],
-  ['.github/card.json', 'the record, with its icon and preview'],
+  ['PUB_INSTALL', 'octolab/install admits maintainer for this repository'],
+  ['index.json', 'the record passes schema/install.cue'],
   ['dist/maintainer', 'a godownloader script of this repository'],
 ]
 
@@ -83,7 +83,7 @@ export function ReleaseStage() {
           <header><span className="ia-dots" aria-hidden="true"><i /><i /><i /></span><span>octolab/install · main</span></header>
           <div className="ia-commit ia-beat" style={{ '--d': 8.5 }}>
             <p><b>chore(maintainer): install v0.6.1</b><span className="ia-verified">Verified</span></p>
-            <small>octolab-releaser[bot] committed · 3b8e0c4 · maintainer--v0.6.1</small>
+            <small>octolab-releaser[bot] committed · 3b8e0c4</small>
           </div>
           <div className="ia-diff ia-beat" style={{ '--d': 9.1 }}>
             <p className="ia-diff-file">dist/maintainer</p>
@@ -92,7 +92,7 @@ export function ReleaseStage() {
             <p className="is-add">+# version: v0.6.1</p>
             <p className="is-add">+# generator: octomation/install-action@v0.2.0</p>
             <p className="ia-diff-file">catalog/maintainer/index.json</p>
-            <p className="is-add">+  "tagline": "See all of your open source. …",</p>
+            <p className="is-add">+  "repository_id": 325270885,</p>
           </div>
           <p className="ia-tag ia-beat" style={{ '--d': 9.8 }}><span aria-hidden="true">⌁</span> install.octolab.org/maintainer</p>
         </section>
@@ -103,7 +103,7 @@ export function ReleaseStage() {
         <p className="ia-beat ia-term-out" key={`added-${run}`} style={{ '--d': 11.2 }}>maintainer: installed /usr/local/bin/maintainer</p>
         <button type="button" className="ia-replay" onClick={() => setRun(run + 1)}>Run it again <span aria-hidden="true">↻</span></button>
       </div>
-      <figcaption>A sample run of octomation/maintainer v0.6.1: the commit hash is made up; the checks, the commit, its tag and the installer’s header are what the action writes.</figcaption>
+      <figcaption>A sample run of octomation/maintainer v0.6.1: the commit hash is made up; the checks, the commit, the record and the installer’s header are what the action writes.</figcaption>
     </figure>
   )
 }
@@ -131,7 +131,8 @@ export function JobFigure() {
         {'        '}<span className="c"># no permission-*: Contents write, Variables read</span>{'\n'}
         <span className="hl">{'    '}- {k('uses')}: {s('octomation/install-action@v0.2.0')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
-        <span className="hl">{'        '}{k('token')}: {'${{ steps.catalog.outputs.token }}'}</span>
+        <span className="hl">{'        '}{k('token')}: {'${{ steps.catalog.outputs.token }}'}</span>{'\n'}
+        <span className="hl">{'        '}{k('catalog-repository')}: octolab/install</span>
       </pre>
     </figure>
   )
@@ -145,7 +146,7 @@ const CASES = [
   {
     id: 'new', label: 'No installer yet', state: 'The catalog has no dist/maintainer.',
     decision: 'publish', changed: true, tone: 'ok',
-    result: 'Writes dist/maintainer and catalog/maintainer/ in one commit signed by the App, chore(maintainer): install v0.6.1, and tags it maintainer--v0.6.1.',
+    result: 'Writes dist/maintainer and its record catalog/maintainer/index.json in one commit signed by the App, chore(maintainer): install v0.6.1.',
   },
   {
     id: 'legacy', label: 'A godownloader script', state: 'dist/maintainer is a godownloader script with OWNER=octomation and REPO=maintainer.',
@@ -159,9 +160,9 @@ const CASES = [
     result: 'Writes the installer of v0.6.1 over it. The URL stays, the next release replaces it again.',
   },
   {
-    id: 'same', label: 'The same bytes', state: 'dist/maintainer is exactly the installer this run renders, and catalog/maintainer/ its record.',
+    id: 'same', label: 'The same bytes', state: 'dist/maintainer is exactly the installer this run renders, and catalog/maintainer/index.json its record.',
     decision: 'unchanged', changed: false, tone: 'ok',
-    log: 'dist/maintainer already holds this installer, and catalog/maintainer/ its record',
+    log: 'dist/maintainer already holds this installer, and catalog/maintainer/index.json its record',
     result: 'Nothing to write. Rerunning a finished job is safe: the same release and action give the same bytes.',
   },
   {
@@ -182,10 +183,10 @@ const CASES = [
     result: 'A notice and a green run: a patch of an older line never takes the URL from the newest release.',
   },
   {
-    id: 'gate', label: 'Not admitted', state: 'No organization variable shared with octolab/install holds maintainer=octomation/maintainer.',
+    id: 'gate', label: 'Not admitted', state: 'PUB_INSTALL, the organization variable shared with octolab/install, has no maintainer.',
     decision: 'failure', tone: 'fail',
-    log: `::error::octolab/install does not admit maintainer=${REPO}. The owner of octolab admits it: create the variable PUB_MAINTAINER = "maintainer=${REPO}" with access for selected repositories, if it does not exist (gh api -X POST …), then open it to the hub (gh api -X PUT …); … Then run the failed job again.`,
-    result: 'The job fails before anything is written. An owner of octolab runs the two commands of the message once, then the job is rerun.',
+    log: `::error::octolab/install does not admit maintainer from ${REPO}. The owner of octolab admits it: id="$(gh api repos/${REPO} -q .id)" && v="$(gh variable get PUB_INSTALL --org octolab)" && … && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" && … Then run the job again.`,
+    result: 'The job fails before anything is written. An owner of octolab runs the command of the message once, then the job is rerun.',
   },
   {
     id: 'other', label: 'Another repository', state: 'dist/maintainer installs acme/maintainer.',
@@ -228,7 +229,7 @@ export function DecisionDemo() {
           <>
             {c.log && <div className={`ia-annotation is-${c.log.startsWith('::notice') ? 'note' : 'log'}`}><code>{c.log}</code></div>}
             <div className="ia-summary">
-              <p className="ia-summary-head">install.octolab.org</p>
+              <p className="ia-summary-head">octolab/install</p>
               <div className="ia-summary-table" role="table" aria-label="Step summary">
                 <div role="row"><span role="columnheader">Installer</span><span role="columnheader">Release</span><span role="columnheader">Decision</span><span role="columnheader">Platforms</span></div>
                 <div role="row"><span role="cell"><code>install.octolab.org/maintainer</code></span><span role="cell">{c.tag || 'v0.6.1'}</span><span role="cell"><b className={`ia-chip is-${c.tone}`}>{c.decision}</b></span><span role="cell">{platforms || '—'}</span></div>

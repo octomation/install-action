@@ -1,14 +1,15 @@
 ---
 title: Troubleshooting
-description: What each warning, notice and error of the action, the render command and the installer means, and how to fix it. Credentials, inputs, the release and its metadata, the release model, the gate, the record, the catalog and its tags, and the installer on the user's machine.
+description: What each warning, notice and error of the action, the render command and the installer means, and how to fix it. Credentials, inputs, the release and its metadata, the release model, the repository, the gate in PUB_INSTALL, the record and its schema, the catalog, and the installer on the user's machine.
 ---
 
 # Troubleshooting
 
 Every refusal of the action names its reason in an `::error::` annotation of
 the job, and most name the fix. The messages below are quoted as the action
-and the installer write them, with your values in place of `<…>`. A refusal
-exits 1, a usage error 2.
+and the installer write them, with your values in place of `<…>`;
+`<catalog>` is the `catalog-repository` input, such as `octolab/install`. A
+refusal exits 1, a usage error 2.
 
 ## Green, but nothing was published
 
@@ -28,30 +29,55 @@ The tag looks stable, but the release is marked as a prerelease, by hand or
 by GoReleaser’s `release.prerelease`. Unmark it on GitHub and run the job
 again, if it is meant to be stable.
 
-**`octolab/install already installs <owner>/<repo> <newer>; <tag> is older, nothing to do`**
+**`<catalog> already installs <owner>/<repo> <newer>; <tag> is older, nothing to do`**
 
 A `backport`: the catalog installs a newer release, and this older one
 doesn’t take its place. Nothing to fix.
 
-**`dist/<name> already holds this installer`**, **`dist/<name> already holds this installer, and catalog/<name>/ its record`**
+**`dist/<name> already holds this installer, and catalog/<name>/index.json its record`**
 
 `unchanged`: a rerun of a release the catalog already installs, by the same
-action version. Nothing to fix. The first alone, followed by the record’s
-diff, is a `publish` of the record only.
+action version, with the same description and homepage of the repository.
+Nothing to fix. A run that logs only the record’s diff is a `publish` of the
+record alone.
+
+**`<catalog> names no website: the installer names its raw file on GitHub, <url>; the owner of <catalog> sets its website to the site that serves dist/`**
+
+A notice: the catalog repository has no website on GitHub, and the run
+publishes an installer that names
+`https://raw.githubusercontent.com/<catalog>/main/dist/<name>` as its URL.
+When the catalog has a site, its owner sets it in Settings → About →
+Website, such as
+`gh repo edit octolab/install --homepage https://install.octolab.org/`;
+the next publication, or a rerun, writes the installer again with that URL.
+
+**`<catalog>: its website "<homepage>" is not a plain https URL; the installer names its raw file on GitHub, <url>`**
+
+A warning: the catalog’s website is not https, or holds a character
+outside letters, digits and `._~:/%+-`. The installer names its raw file on
+GitHub. The owner of the catalog fixes the website, and the next
+publication follows.
 
 **`dist/<name> holds the installer of <tag> by octomation/install-action@<newer>, newer than octomation/install-action@<older>; nothing to do`**
 
 `unchanged`: a rerun of the release with an older pin of the action, after a
-newer one published it. The newer installer stays. Nothing to fix; update the
-pin.
+newer one published it. The newer installer and its record stay. Nothing to
+fix; update the pin.
 
 ## The inputs
 
-**`publish needs the input(s): token, source-tag`**
+**`publish needs the input(s): token, catalog-repository, source-tag`**
 
 `token` is the catalog token: pass `${{ steps.catalog.outputs.token }}` of
-the mint step. `source-tag` is empty only when `github.ref_name` is, so pass
-it explicitly.
+the mint step. `catalog-repository` names the catalog, such as
+`octolab/install`: there is no default. `source-tag` is empty only when
+`github.ref_name` is, so pass it explicitly.
+
+**`the installer names the URL it is served from: set catalog-repository`**, **`catalog-repository <repo> is not owner/name`**
+
+`command: render` got no catalog, or one that is not `owner/name`. The
+installer names its own URL in its header and its usage, and the URL comes
+from the catalog’s website: pass `catalog-repository`.
 
 **`source-tag <tag>: release tags look like vX.Y.Z`**
 
@@ -82,7 +108,7 @@ There are two commands; `publish` is the default.
 
 `command: render` reads a `dist` directory or the release of `source-tag`.
 
-**`the caller repository <repo> is not owner/name`**, **`catalog-repository <repo> is not owner/name`**, **`repository "<repo>" is not owner/name`**
+**`the caller repository <repo> is not owner/name`**, **`repository "<repo>" is not owner/name`**
 
 The action runs outside a GitHub workflow, or an input holds something else
 than `owner/name`.
@@ -238,146 +264,190 @@ in it, and `{{ .Arm }}` for arm.
 The owner or the name of the repository holds a character the installer
 doesn’t quote. Rare; ask a catalog maintainer.
 
+## The repository
+
+**`<owner>/<repo>: the repository is not readable with the github-token`**, **`<owner>/<repo>: GitHub reports no repository id`**
+
+The action reads the workflow’s repository for its id, its description and
+its homepage. Keep `github-token` the workflow’s token, or one that reads
+the repository.
+
+**`<owner>/<repo> has id <id>, but the workflow runs in repository <id>`**
+
+The repository GitHub reports under that name is not the one the workflow
+runs in: a `github-token` of another account, or a name that now belongs to
+another repository. Run the job in the repository of the release with its
+own token.
+
 ## The gate
 
-**`octolab/install does not admit <name>=<owner>/<repo>. The owner of octolab admits it: create the variable PUB_<NAME> = "<name>=<owner>/<repo>" …`**
+Every message of the gate fails the run before anything is written. Its
+fix is a change of `PUB_INSTALL`, the App or the mint step, then a rerun of
+the failed job, `gh run rerun <run-id> --failed`.
 
-No organization variable shared with octolab/install holds
-`<name>=<owner>/<repo>`. Nothing was written. The message goes on with the
-two commands an owner of octolab runs, once:
+**`<catalog> does not admit <name> from <owner>/<repo>. The owner of <org> admits it: … Then run the job again.`**
+
+`PUB_INSTALL`, shared with the catalog, has no `<name>`. The message
+carries one command for an owner of the organization, with your name and
+repository in it; for octomation/maintainer in octolab/install:
 
 ```sh
-# create the variable, if it does not exist
-gh api -X POST orgs/octolab/actions/variables -f name=PUB_<NAME> -f value=<name>=<owner>/<repo> -f visibility=selected
-# open it to the catalog
-gh api -X PUT orgs/octolab/actions/variables/PUB_<NAME>/repositories/$(gh api repos/octolab/install -q .id)
+id="$(gh api repos/octomation/maintainer -q .id)" \
+  && v="$(gh variable get PUB_INSTALL --org octolab)" \
+  && v="$(printf '%s' "$v" | jq -ce --arg p maintainer --argjson id "$id" '. + {($p): $id}')" \
+  && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" \
+  && gh variable get PUB_INSTALL --org octolab | jq -e --arg p maintainer --argjson id "$id" '.[$p] == $id'
 ```
 
-Then rerun the failed job, `gh run rerun <run-id> --failed`. The second
-command answers 404 while another edit of the same variable runs: wait and
-repeat it. When the name is not yours, the gate is not the problem: set
-another `name`.
+It reads the repository’s id and the variable, adds the pair, writes the
+value back with `PATCH`, which keeps the repositories the variable is
+shared with, and reads it again. Each step runs only when the one before
+succeeded, so a failed read never overwrites the variable. When the last
+step fails, another edit ran at the same time: run the command again. When
+the name is not yours, the gate is not the problem: set another `name`.
 
-**`octolab/install: the token cannot read the organization variables shared with the hub (403). Grant the App the repository permission Variables: read, accept it on the installation, and mint the hub token without permission-* inputs.`**
+**`<catalog> has no PUB_INSTALL shared with it, so it admits no installer. If <org> has PUB_INSTALL, its owner shares it with the catalog: …. If it has none, the owner creates it with the first installer: …. Then run the job again.`**
 
-The catalog token may not read the gate, so nothing was written. Either
-the Releaser App lacks Variables: read on octolab/install (an owner of the
-App adds it, and an owner of octolab accepts the new permission on the
-installation), or the mint step narrows the token: remove every
-`permission-*` input from it. Then rerun the job. A 401 is a token that is
+The catalog sees no gate: the organization has no `PUB_INSTALL`, or it is
+not shared with the catalog. The message has two commands, for an owner of
+the organization. When the variable exists, the first adds the catalog to
+the repositories it is shared with, and changes nothing else:
+
+```sh
+gh api -X PUT orgs/octolab/actions/variables/PUB_INSTALL/repositories/$(gh api repos/octolab/install -q .id)
+```
+
+When it doesn’t, the second creates it with the first pair, shared with
+the catalog alone, and reads it back:
+
+```sh
+id="$(gh api repos/octomation/maintainer -q .id)" \
+  && cid="$(gh api repos/octolab/install -q .id)" \
+  && v="$(jq -cn --arg p maintainer --argjson id "$id" '{($p): $id}')" \
+  && gh api -X POST orgs/octolab/actions/variables -f name=PUB_INSTALL -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" \
+  && gh variable get PUB_INSTALL --org octolab | jq -e --arg p maintainer --argjson id "$id" '.[$p] == $id'
+```
+
+GitHub refuses the `POST` when the variable exists, so it never overwrites
+one. Both commands fail with 409 when `PUB_INSTALL` exists with another
+visibility, shared with all or all private repositories: change its
+repository access to selected repositories in the organization's settings
+first, then share it. After sharing an existing variable, a name it lacks is refused with
+the message above, and its command adds the name.
+
+**`<catalog> admits <name> for another repository, not <owner>/<repo>; set the name input to another name, or the owner of <org> moves the name`**
+
+`PUB_INSTALL` maps the name to another repository id. Choose another
+`name`. If the other repository is a former home of the project, the owner
+of the organization changes the id in the variable.
+
+**`<catalog>: PUB_INSTALL is not valid JSON; the owner of <org> fixes the variable`**, **`<catalog>: PUB_INSTALL is not a JSON object of installer name to repository id; …`**, **`<catalog>: PUB_INSTALL holds a value that is not a repository id; …`**
+
+The variable is broken for every project of the catalog. The message never
+shows the value: the owner reads it with
+`gh variable get PUB_INSTALL --org <org>` and fixes it, an object such as
+`{"maintainer": 325270885}` whose values are positive integers.
+
+**`<catalog>: the token cannot read the organization variables shared with it (403); grant the App the repository permission Variables: read and mint the token without permission-* inputs, or wait out a rate limit, then run the job again`**
+
+The catalog token may not read the gate. Either the Releaser App lacks
+Variables: read on the catalog (an owner of the App adds it, and an owner
+of the organization accepts the new permission on the installation), or
+the mint step narrows the token: remove every `permission-*` input from it.
+A 403 is also a rate limit: wait, then rerun. A 401 is a token that is
 empty, expired or of another App.
 
-**`could not check that octolab/install admits <name>=<owner>/<repo>, <reason>; publishing without the check`**
+**`<catalog>: the organization variables are not readable (404); the catalog must belong to an organization, with the App installed on it; then run the job again`**
 
-A warning: the API didn’t list the variables, with a 404, a rate limit, a
-server error or a network error, and the run published anyway. An outage
-of the API is never a refusal. If it repeats, check that the Releaser App
-is installed on octolab/install.
+The catalog belongs to a personal account, which has no organization
+variables, or the App is not installed on the catalog repository, or the
+token was minted for another one. Keep the catalog in an organization,
+install the App, mint the token with the catalog’s `owner` and
+`repositories`, and rerun.
+
+**`<catalog>: the organization variables could not be read (<status>); run the job again`**
+
+The API failed otherwise: a server error or the network. Nothing was
+written; rerun the job.
 
 ## The record
 
-The record is optional: each message below is a warning, and the installer
-is published all the same.
+**`<owner>/<repo>: the emoji <emoji> of the description is not one the schema takes; the record goes without one`**
 
-**`<owner>/<repo> <tag>: no .github/card.json: the installer goes without its record, and the catalog shows it from the installer alone`**
+A warning: the description starts with a pictograph longer than 8 code
+points, or one with an ASCII character, a letter or a digit in it. The record has
+`"emoji": null`, and the installer is published. Start the description
+with a single emoji to show one.
 
-The tool has no card at the tag. Add `.github/card.json` (see
-[the record](/reference/#the-record)); the next release brings it.
+**`<owner>/<repo>: the homepage "<url>" is not a plain https URL; the record goes without one`**
 
-**`<owner>/<repo> <tag>: .github/card.json is not JSON, <reason>: …`**, **`<owner>/<repo> <tag>: .github/card.json: <field> …: …`**
+A warning: the repository’s homepage is not https, or holds a space or
+another character the schema doesn’t take. The record has `"url": null`,
+and the installer is published. Set an https homepage in **About** on the
+repository’s page.
 
-The card is not JSON, or breaks the schema: a field it doesn’t know, a
-required field missing, a value of the wrong kind, a field of another hub
-in `hubs.install`. Every problem is listed; fix them for the next release.
+**`<owner>/<repo> <tag>: the release has no publication time`**
 
-**`<owner>/<repo> <tag>: icon: <path> not found; the record goes without icon.svg`**, **`… og: <path> not found; the record goes without og.png`**
+GitHub reports no `published_at` for the release. Publish the release, then
+rerun the job.
 
-The card names a file the repository doesn’t have at the tag. Fix the path.
+**`the record of <name> does not pass schema/install.cue: …`**
 
-**`<owner>/<repo> <tag>: icon: <problem>; the record goes without icon.svg`**
+The record the action built fails its own schema, and nothing was written;
+the lines after the message are `cue vet`’s. It is a bug of the action, or a
+value it should have refused earlier: report it with the lines.
 
-The icon is not an SVG the catalog can inline safely: it is larger than
-64 KiB, doesn’t start with `<svg>`, has a DOCTYPE or ENTITY, a script, a
-foreign object or embedded content, an event handler, a `javascript:` or
-`data:text/html` URL, an `href` or `url()` that points outside the file.
-Simplify the icon: plain shapes, gradients and references inside the file
-pass.
+**`cue v0.18.0 has no pinned build for <os>/<arch>; run the job on Linux or macOS`**, **`downloading cue_v0.18.0_<os>_<arch>.tar.gz: <status>`**, **`cue_v0.18.0_<os>_<arch>.tar.gz: sha256 <sum> is not the pinned <sum>`**
 
-**`<owner>/<repo> <tag>: og: <problem>; the record goes without og.png`**
-
-The social preview is not a PNG, is smaller than 600×315 or larger than
-2 MiB.
-
-**`<owner>/<repo> <tag>: the record would be invalid, …`**
-
-The action could not write a record it would accept itself, as when it runs
-from a fork whose publisher is not `octomation/install-action@vX.Y.Z`. Use
-the action of octomation.
+The action checks the record with `cue` v0.18.0: the runner’s own when it
+is that version, else the release archive from GitHub. Run the job on
+Linux or macOS, amd64 or arm64; rerun after a failed download; a sha256
+that differs is an archive that is not the pinned one, and nothing was
+written.
 
 ## The catalog
 
-**`octolab/install: dist/<name> installs <other>, not <owner>/<repo>; set the name input, or a maintainer moves it`**
+**`<catalog>: dist/<name> installs <other>, not <owner>/<repo>; set the name input, or a maintainer moves it`**
 
 The name belongs to another repository. Set `name` to a name of your own;
 if the other repository is a former home of the project, ask a catalog
-maintainer to move it.
+maintainer to move it. A repository renamed or moved on GitHub keeps its
+name in the catalog without this message: its record holds the same
+repository id, or GitHub serves the installer’s old `# source:` as the same
+repository.
 
-**`octolab/install: dist/<name> was not generated for <owner>/<repo>; a maintainer has to look at it`**
+**`<catalog>: dist/<name> was not generated for <owner>/<repo>; a maintainer has to look at it`**
 
 The file is neither an installer of the action nor a godownloader script:
 a hand-written script under the same name. Choose another `name`, or ask a
 catalog maintainer.
 
-**`octolab/install: dist/<name> is not a file; a maintainer has to look at it`**
+**`<catalog>: dist/<name> is not a file; a maintainer has to look at it`**, **`<catalog>: catalog/<name>/index.json is not a file; a maintainer has to look at it`**
 
-A directory has the name, such as `vendor`. Choose another `name`.
+A directory has the name, such as `vendor`, or stands where the record
+goes. Choose another `name`, or ask a catalog maintainer.
 
-**`octolab/install: no main branch, or the token can't read it`**, **`octolab/install: blob <sha> of dist/<name> not found`**
+**`<catalog>: no main branch, or the token can't read it`**, **`<catalog>: blob <sha> of dist/<name> not found`**
 
-The token can’t read the catalog. Mint it with `owner: octolab` and
-`repositories: install`, and check that the Releaser App is installed on
-octolab/install.
+The token can’t read the catalog. Mint it with the catalog’s `owner` and
+`repositories`, such as `owner: octolab` and `repositories: install`, and
+check that the Releaser App is installed on the catalog.
 
-**`graphql: 403 …`**, **`graphql: 200 [{"type":"FORBIDDEN", …}]`**, **`GET /repos/octolab/install/…: 401 …`**
+**`graphql: 403 …`**, **`graphql: 200 [{"type":"FORBIDDEN", …}]`**, **`GET /repos/<catalog>/…: 401 …`**
 
 The API refused the token. The App needs **Contents: read and write** and
-**Variables: read** on octolab/install, and the mint step no `permission-*`
+**Variables: read** on the catalog, and the mint step no `permission-*`
 inputs; a 401 is a token that is empty, expired or of another App.
 
-**`main of octolab/install kept moving; 5 attempts failed, run it again`**
+**`main of <catalog> kept moving; 5 attempts failed, run it again`**
 
 Other projects published at the same time, five times in a row. Rerun the
 job.
-
-**`octolab/install: catalog/<name>/<file> is not a file; a maintainer has to look at it`**
-
-A directory is where the record’s file goes. A catalog maintainer has to
-look at it.
 
 **`<owner>/<repo>: the commit of <tag> not found`**
 
 `metadata.json` has no full commit hash, and GitHub has no commit for the
 tag. Check that the tag exists on GitHub.
-
-## The tag
-
-**`octolab/install@<commit>: GitHub does not report the commit as verified, so it is not tagged; run the job again once it is, and the rerun tags it`**
-
-The installer is published, but GitHub didn’t report the commit as verified
-within half a minute, and the action tags only verified commits. Rerun the
-job: it finds the installer on `main` and tags the commit that wrote it.
-
-**`octolab/install@<commit> wrote dist/<name>, but GitHub does not report it as verified; it is not tagged <name>--vX.Y.Z, a maintainer has to look at it`**
-
-A rerun found the installer without its tag, and the commit that wrote it
-is not verified: not a commit of the Releaser App, or GitHub can’t check
-its signature. A catalog maintainer looks at it, and tags it by hand if it
-is the publication.
-
-**`<name>--vX.Y.Z stays on <commit>, the first publication of the version`**
-
-Not an error: the version was published before, by this run’s action or
-another, and its tag stays where it is.
 
 ## The render command
 
@@ -389,6 +459,21 @@ no `origin` remote on GitHub. Pass `--repository OWNER/NAME`.
 **`--dist and --release exclude each other`**
 
 Pass one of them.
+
+**`the installer names the URL it is served from: set --catalog-url, or --catalog`**, **`--catalog <value> is not owner/name`**, **`--catalog-url "<url>" is not a plain https URL: letters, digits and . _ ~ : / % + - only`**
+
+The installer prints its own URL, so the command needs the catalog: pass
+`--catalog OWNER/NAME`, whose website on GitHub names the site, or
+`--catalog-url https://install.octolab.org/` to preview another site, or
+without GitHub. `note: <catalog> names no website: …` on stderr is the
+notice of the action: the installer names its raw file on GitHub.
+
+**`<catalog>: the catalog is not readable on GitHub; set GITHUB_TOKEN for a private one`**, **`… with the token`**
+
+`render` reads the website of `--catalog` from GitHub, and GitHub does not
+show the repository: a typo in the name, or a private catalog read without
+a token that may read it. Exit code 1. The action's `render` says the same
+of `catalog-repository` with its `github-token`.
 
 **`unknown command <command>`**, **`Unknown option '<flag>'`**
 

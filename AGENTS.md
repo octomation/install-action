@@ -1,13 +1,13 @@
 # Agent guide
 
-This repository is the publisher of the
-[octolab/install](https://github.com/octolab/install) catalog behind
+This repository is the publisher of catalogs of installers, such as
+[octolab/install](https://github.com/octolab/install) behind
 `install.octolab.org`: the action that a project's release workflow calls to
-write the installer of its GoReleaser release with the tool's record, and
-the `render` command that prints an installer for maintainers. The catalog
-holds the scripts in `dist/`, the records in `catalog/` and a tag per
-published version, and deploys the scripts to Pages. Read this before
-changing anything.
+write the installer of its GoReleaser release with its record into the
+catalog the workflow names, and the `render` command that prints an
+installer for maintainers. A catalog holds the scripts in `dist/` and the
+records in `catalog/`, pins the schema of the records from this repository's
+npm package, and serves the scripts. Read this before changing anything.
 
 ## Layout
 
@@ -20,13 +20,15 @@ scripts/artifacts.mjs     the release model from GoReleaser's metadata.json and 
 scripts/installer.sh      the installer template: POSIX sh, placeholders __LIKE_THIS__
 scripts/installer.mjs     rendering, catalog names, the header of a published installer
 scripts/github.mjs        REST, GraphQL and release assets on fetch
-scripts/publish.mjs       the publication through the GitHub API: the gate, the installer, the record, the tag
-scripts/hub-kit.mjs       the contract of the OctoLab hubs, vendored byte for byte: gate, record, trailers, tags
+scripts/publish.mjs       the publication through the GitHub API: the gate, the installer, the record
+scripts/gate.mjs          the gate: PUB_INSTALL, a JSON object of name to repository id
+scripts/record.mjs        the record catalog/<name>/index.json and its canonical bytes
+scripts/cue.mjs           cue at a pinned version, sha256-checked, and the vet of a record
+schema/install.cue        the schema of a record: the contract a catalog pins
 tests/                    unit tests, the installer end to end, the action on a fake GitHub
 tests/fixtures/project/   a Go project whose .goreleaser.yml exercises every archive feature
 tests/fixtures/dist/      GoReleaser's metadata.json and artifacts.json of that project
 tests/fixtures/maintainer/  the same of octomation/maintainer v0.6.1, for ci and the docs
-tests/fixtures/hub-kit/   the fixtures of hub-kit, vendored with it: a card, records, an icon
 tests/proof.sh            the installer of a published release, proven without touching the machine
 docs/                     the site at install-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
@@ -35,9 +37,11 @@ docs/content/changelog/   the release notes, also the bodies of the GitHub relea
 ```
 
 No npm dependencies and no build: the runner runs the sources on its own
-Node.js 24, so there is no `dist/` to keep in step. The site in `docs/` has
-dependencies of its own, in `docs/package.json`; the action never loads
-them. Node 22 or later locally.
+Node.js 24, so there is no `dist/` to keep in step. The one tool it runs is
+`cue`, of the version and sha256 in `scripts/cue.mjs`, downloaded when the
+runner has no such `cue` on `PATH`. The site in `docs/` has dependencies of
+its own, in `docs/package.json`; the action never loads them. Node 22 or
+later locally.
 
 The model reads GoReleaser's output, never its configuration: defaults,
 templates and overrides are already applied in `artifacts.json`, so the
@@ -52,34 +56,51 @@ catalog's own site parses the installers too (octolab/install
 `platform()` are a contract with it, pinned by `tests/installer.test.mjs`,
 and its reserved paths are in `RESERVED` of `scripts/installer.mjs`.
 
-The installer is one of four OctoLab hubs, and the action follows their
-common contract, `scripts/hub-kit.mjs`. Its master copy is shared by every
-hub and every action that publishes into one: this copy and its fixtures
-stay byte for byte the same as the master (the release plan compares their
-sha256), and `tests/hub-kit.test.mjs` differs from the master's test only in
-its import path. A fix goes into the master and every copy at once, never
-into this copy alone. What the action takes from it:
+The catalog's contract follows octomation/changelog-action and its
+changelog, kept in this repository on its own (no shared module):
 
 - the gate: before anything is written, the catalog token reads the
   organization variables shared with the catalog
   (`GET repos/<catalog>/actions/organization-variables`, which needs the
   App's Variables: read; projects mint the token without `permission-*`
-  inputs so that it inherits it); one must hold `<name>=<owner>/<repo>`. A
-  refusal fails the run with `refusal()`, a token that may not read them
-  (`forbidden`, 401/403) fails with its reason; any other API failure is a
-  warning, never a refusal;
-- the record: `catalog/<name>/index.json` in the canonical form, from
-  `.github/card.json` of the tool at its release tag, read with
-  `github-token`, with `icon.svg` and `og.png` when they pass `checkSvg` and
-  `checkPng`; no card or an invalid one is a warning and no record, a file
-  that fails its check is left out with a warning;
+  inputs so that it inherits it). One of them, `PUB_INSTALL`, is a JSON
+  object of installer name to repository id, shared with the catalog alone;
+  the name must map to the id of the repository that runs the release, read
+  from GitHub and checked against `GITHUB_REPOSITORY_ID`. A renamed or moved
+  repository keeps its id and stays admitted, and takes its installer along:
+  its record holds the id, or GitHub serves the installer's old
+  `# source:` as the same repository. Every failure refuses, a
+  failure to read the variable too: nothing unchecked is written, and the
+  job is rerunnable. Messages never show the value of the variable;
+- the record: `catalog/<name>/index.json`, built at run time from the
+  release and the repository (its description on GitHub is the card: an
+  emoji and what the project is; its https homepage the URL), in the
+  canonical bytes of `canonical()`, and checked with `cue vet` against
+  `schema/install.cue` before the commit. It is rewritten with the installer
+  by every publication: one record per name, no history, no tags in the
+  catalog;
+- the schema: `schema/install.cue` is the contract. The npm package ships
+  it (`files` in `package.json`), and a catalog pins
+  `github:octomation/install-action#vX.Y.Z` and vets its records with it,
+  with the checks CUE cannot do: the directory is the name, `dist/<name>`
+  exists, one repository id per name, and `PUB_INSTALL` admits every record
+  not written by hand (`publisher: manual`). A change of the schema is a
+  change of the contract every catalog follows: see Versions;
 - the commit trailers `Source: <owner>/<repo>@<commit>` and
-  `Publisher: octomation/install-action@vX.Y.Z` (`trailers()`), by which
-  the catalog tells a publication from a commit that went around the action;
-- the tag `<name>--vX.Y.Z` (`releaseTag()`), put on the publication commit
-  once GitHub reports it verified, and never moved: a re-render of the same
-  version leaves it on the first publication, and a rerun that finds the
-  installer without its tag tags the commit that wrote it.
+  `Publisher: octomation/install-action@vX.Y.Z`, after `Platforms:`.
+
+The catalog is the caller's: `catalog-repository` is required to publish,
+and it is all a publisher says. The catalog owns its address: the website of
+its repository on GitHub is the site that serves its `dist/`, read at every
+publication (`catalogSite()` of `scripts/publish.mjs`), so a catalog that
+moves takes the next publications along. Without a website, or with one that
+is not a plain https URL, an installer names its raw file on GitHub, with a
+notice or a warning. Nothing in the action names a catalog. An installer's URL is a plain https URL
+(`SCRIPT_URL` of `scripts/installer.mjs`): it lands in the comments and an
+unquoted heredoc of the installer and in the line a user pastes. The
+catalog must belong to an organization, since the gate is an organization
+variable, and publish runs on Linux or macOS, the platforms `cue` is pinned
+for, with access to github.com.
 
 ## Checks
 
@@ -96,7 +117,10 @@ and run it in `sh`, `dash`, `bash --posix` and `busybox sh` (those present)
 against a fake github.com, with a faked `uname` for every platform; without
 GoReleaser they skip. A fresh run is also compared with
 `tests/fixtures/dist`: a GoReleaser release that changes `artifacts.json`
-shows up there first; refresh the fixture from that run then.
+shows up there first; refresh the fixture from that run then. The records
+of the tests go through the real `cue` against `schema/install.cue`: the
+`cue` on `PATH` when it is the pinned version, else the pinned release,
+downloaded once and checked by its sha256.
 
 `tests/proof.sh OWNER/REPO TAG` proves the installer on a published release:
 it clones the tag into a temporary directory, runs GoReleaser there with no
@@ -134,30 +158,36 @@ job that needs it; actions pinned to exact patch versions, Node.js, Go and
 GoReleaser too; `persist-credentials: false` on every checkout; no `${{ }}`
 inside `run:`, values reach the shell through `env:`.
 
-## A hub refused the publication
+## A catalog refused the publication
 
 A project's `install` job fails with
 
 ```text
-octolab/install does not admit <name>=<owner>/<repo>. The owner of octolab admits it: create the variable PUB_<NAME> = "<name>=<owner>/<repo>" with access for selected repositories, if it does not exist (gh api -X POST orgs/octolab/actions/variables -f name=PUB_<NAME> -f value=<name>=<owner>/<repo> -f visibility=selected), then open it to the hub (gh api -X PUT orgs/octolab/actions/variables/PUB_<NAME>/repositories/$(gh api repos/octolab/install -q .id)); a 404 while another edit of the same variable runs: wait and repeat. Then run the failed job again.
+octolab/install does not admit <name> from <owner>/<repo>. The owner of octolab admits it: id="$(gh api repos/<owner>/<repo> -q .id)" && v="$(gh variable get PUB_INSTALL --org octolab)" && v="$(printf '%s' "$v" | jq -ce --arg p <name> --argjson id "$id" '. + {($p): $id}')" && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" && gh variable get PUB_INSTALL --org octolab | jq -e --arg p <name> --argjson id "$id" '.[$p] == $id'. Then run the job again.
 ```
 
-The catalog doesn't admit the repository under that name yet. The two
-commands in the message admit it: the first creates the variable, once per
-publisher, and fails harmlessly when it exists; the second opens it to
-octolab/install and changes nothing else. They need an owner of octolab:
-the owner's own `gh`. Print them, and run them only with the owner's OK in
-the conversation. Then rerun the failed job, nothing else:
+The catalog doesn't admit the name for that repository yet. The command in
+the message admits it: it reads `PUB_INSTALL`, adds the pair, writes the
+value back with `PATCH`, which leaves the repositories the variable is
+shared with as they are, and reads it again to see the pair survived a
+concurrent edit; every step must succeed before the next, so an empty read
+never overwrites the registry. When the catalog has no `PUB_INSTALL` shared
+with it, the message offers two commands: share the organization's
+`PUB_INSTALL` with the catalog too, or, when there is none, create it with
+the first pair, shared with the catalog alone (`POST`, which GitHub refuses
+for a variable that exists, so it never overwrites one). They need an owner
+of the organization: the owner's own `gh`. Print it, and run it only with the
+owner's OK in the conversation. Then rerun the failed job, nothing else:
 
 ```sh
 gh run rerun <run-id> --failed
 ```
 
 A variable edit is not a commit: nothing in the catalog changes until the
-rerun publishes. A name that belongs to another repository is not a gate
-problem: set the `name` input instead. A warning
-`could not check that octolab/install admits …` is not a refusal: the run
-published without the check.
+rerun publishes. `admits <name> for another repository` is not a gate
+problem: set the `name` input, or the owner moves the name. A message that
+the variables are not readable or could not be read is about the App or
+GitHub, not the project: it says what to fix, and the rerun is the same.
 
 ## Versions
 
@@ -165,8 +195,9 @@ A release is a signed tag `vX.Y.Z`, never moved or deleted. Consumers pin the
 tag and Dependabot proposes the next one, so tag every change that consumers
 should get, and only those. No floating major tag: nothing pins it.
 
-The version describes the contract for the workflows that call the action:
-its inputs, outputs, the installer it writes and what it accepts. The series
+The version describes the contract for the workflows that call the action
+and for the catalogs that pin its schema: its inputs, outputs, the installer
+and the record it writes, and what it accepts. The series
 starts at `v0.1.0`: the contract is not stable until it has been proven in
 practice, and 1.0.0 is a separate decision.
 
@@ -174,7 +205,7 @@ practice, and 1.0.0 is a separate decision.
 |:-------|:-----------|:----------|:---------|
 | a fix inside; callers change nothing | patch | patch | retry logic, an error message, a fix of the installer |
 | something new; existing calls work as before | patch | minor | a new optional input or output, a new archive format |
-| callers must change their workflow, or a release that passed before is now refused | minor | major | an input renamed, removed or made required, a new token permission, a stricter rule |
+| callers must change their workflow, or a release that passed before is now refused | minor | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a catalog must follow |
 
 Before 1.0 this is the OctoLab rule: every `0.Y.*` release is compatible, a
 breaking change is the next minor. A new action version rewrites the
