@@ -99,22 +99,3 @@ test('a release name that spells a placeholder stays a name', () => {
   m.platforms[0].file = 'hello__OWNER____X__.tar.gz'
   assert.match(render(m, { repository: SOURCE, name: 'hello' }), /FILE="hello__OWNER____X__\.tar\.gz"/)
 })
-
-// octolab/install reads the installers it serves: docs/catalog.mjs,
-// parseInstallAction, matches these lines. Changing one breaks its build.
-test('the lines the catalog of octolab/install parses', () => {
-  const s = script()
-  assert.match(s, /^# generator: octomation\/install-action(?:@\S+)?$/m)
-  assert.match(s, /^# version: v1\.2\.3$/m)
-  assert.match(s, /^# source: octomation\/hello$/m)
-  assert.match(s, /^OWNER='octomation'$/m)
-  assert.match(s, /^REPO='hello'$/m)
-  assert.match(s, /^CHECKSUM_ALGORITHM='sha256'$/m)
-  assert.match(s, /^\s*verify "\$\{tmpdir\}\/\$\{FILE\}"/m)
-  assert.match(s, /^\s*CHECKSUM="hello_\$\{VERSION\}_checksums\.txt"$/m)
-  const body = /^platform\(\) \{\n([\s\S]*?)\n\}$/m.exec(s)[1]
-  const arms = [...body.matchAll(/^\s*([a-z0-9]+)\/([a-z0-9]+)\)\s*\n([\s\S]*?);;/gm)]
-  assert.equal(arms.length, 7)
-  assert.match(arms[0][3], /^\s*FILE="hello-\$\{TAG\}-darwin-amd64\.tar\.gz"$/m)
-  assert.match(arms[0][3], /^\s*BINARIES="hello hello-helper"$/m)
-})

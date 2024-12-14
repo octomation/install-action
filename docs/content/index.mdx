@@ -1,6 +1,6 @@
 ---
 title: Ship the release. install.octolab.org installs it.
-description: install-action publishes the installer of a GoReleaser release to install.octolab.org. After the release, one job of the project’s release workflow reads what GoReleaser built and writes one POSIX shell script and its record into a catalog such as octolab/install, in one commit signed by GitHub. Documentation for install-action v0.3.0.
+description: install-action publishes the installer of a GoReleaser project to install.octolab.org. After the release, one job of the project’s release workflow makes one POSIX shell script from the GoReleaser configuration, checks it against what GoReleaser built and writes it with its record into a catalog such as octolab/install, in one commit signed by GitHub. Documentation for install-action v0.3.0.
 ---
 
 import Link from 'next/link'
@@ -11,23 +11,23 @@ import { Reveal } from '../components/reveal'
   <section className="ia-hero">
     <Link className="release-pill" href="/changelog/v0.3.0/">Latest release · v0.3.0 <span aria-hidden="true">↗</span></Link>
     <h1>Ship the release. <em>install.octolab.org installs it.</em></h1>
-    <p className="ia-lead">install-action is the GitHub Action that keeps the installers of <code>install.octolab.org</code> up to date. After GoReleaser has published a release, one job of the project’s own workflow reads what GoReleaser built and writes one POSIX shell script into the octolab/install catalog, with a record built from the release and the repository’s description, checked against the schema the action ships. No hand-made script, no generator to keep building.</p>
+    <p className="ia-lead">install-action is the GitHub Action that keeps the installers of <code>install.octolab.org</code> up to date. After GoReleaser has published a release, one job of the project’s own workflow makes one POSIX shell script from the project’s GoReleaser configuration, as godownloader did, checks it against what GoReleaser built and writes it into the octolab/install catalog, with a record built from the release and the repository’s description, checked against the schema the action ships. No hand-made script, no generator to keep building.</p>
     <div className="ia-hero-actions">
       <Command label="the installer" prompt="$">{'curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin'}</Command>
       <Link className="button-text" href="/quick-start/">Get started <span aria-hidden="true">→</span></Link>
     </div>
-    <p className="hero-note">A node24 action · no checkout, no Go · reads GoReleaser’s artifacts.json · open source, MIT</p>
+    <p className="hero-note">A node24 action · no checkout, no Go · made from .goreleaser.yml · open source, MIT</p>
   </section>
 
   <ReleaseStage />
 
   <section className="ia-principles" aria-label="How install-action works">
     <Reveal className="ia-principles-head">
-      <h2>The project owns its release. <span>The catalog only serves the scripts that curl downloads. install-action turns one into the other, from what GoReleaser built and nothing else.</span></h2>
+      <h2>The project owns its release. <span>The catalog only serves the scripts that curl downloads. install-action turns one into the other, from the project’s GoReleaser configuration, checked against what GoReleaser built.</span></h2>
     </Reveal>
     <div className="ia-principles-grid">
-      <div><p className="eyebrow">FIG 0.1</p><h3>One script per project</h3><p>The catalog holds <code>dist/&lt;name&gt;</code>, served at <code>install.octolab.org/&lt;name&gt;</code>. It installs the latest release, or any tag you name.</p></div>
-      <div><p className="eyebrow">FIG 0.2</p><h3>Built from GoReleaser’s output</h3><p>The action reads <code>artifacts.json</code> and <code>metadata.json</code>, where every default and template is already applied, never <code>.goreleaser.yml</code>.</p></div>
+      <div><p className="eyebrow">FIG 0.1</p><h3>One script per project</h3><p>The catalog holds <code>catalog/&lt;name&gt;/install.sh</code>; octolab/install serves it at <code>install.octolab.org/&lt;name&gt;</code>. It installs the latest release, or any tag from its <code>since</code> on.</p></div>
+      <div><p className="eyebrow">FIG 0.2</p><h3>Made from the configuration</h3><p>The action reads <code>.goreleaser.yml</code> with GoReleaser’s defaults, as godownloader did, and checks its reading against the release’s <code>artifacts.json</code>.</p></div>
       <div><p className="eyebrow">FIG 0.3</p><h3>Verified before installed</h3><p>The script checks every archive against the release’s checksums file. A mismatch installs nothing.</p></div>
     </div>
   </section>
@@ -36,7 +36,7 @@ import { Reveal } from '../components/reveal'
     <Reveal className="ia-feature-copy">
       <p className="eyebrow">01 / ONE JOB</p>
       <h2>Add one job next to your release.</h2>
-      <p>The job runs after GoReleaser: it checks the Releaser credentials, mints a token for the catalog and calls the action. It needs no checkout and no Go: GoReleaser uploads <code>metadata.json</code> and <code>artifacts.json</code> with the release, and the action reads them through the API.</p>
+      <p>The job runs after GoReleaser: it checks the Releaser credentials, mints a token for the catalog and calls the action. It needs no checkout and no Go: the action reads the configuration at the tag, and the <code>metadata.json</code> and <code>artifacts.json</code> GoReleaser uploads with the release, through the API.</p>
       <p>Pin the action to a release tag, and Dependabot proposes the next one.</p>
       <Link className="ia-more" href="/quick-start/">The whole job, step by step <span aria-hidden="true">→</span></Link>
     </Reveal>
@@ -47,8 +47,8 @@ import { Reveal } from '../components/reveal'
     <Reveal className="ia-feature-copy">
       <p className="eyebrow">02 / THE DECISION</p>
       <h2>Run it twice. Nothing breaks.</h2>
-      <p>Before it writes, the action checks that the catalog’s <code>PUB_INSTALL</code> admits the name for the repository, reads <code>dist/&lt;name&gt;</code> on the catalog’s <code>main</code> and decides. A new release is published, the same bytes are left alone, a patch of an older line is a green no-op, and a legacy godownloader script of the same repository is replaced.</p>
-      <p>A name belongs to one repository: a script of another one fails the job, naming the fix, and so does a repository the catalog hasn’t admitted yet. Pick a state of the catalog and see what a run of <code>v0.6.1</code> does with it.</p>
+      <p>Before it writes, the action checks that the catalog’s <code>PUB_INSTALL</code> admits the name for the repository, reads its own directory <code>catalog/&lt;name&gt;/</code> on the catalog’s <code>main</code> and decides from the record there. A new release is published, the same bytes are left alone, a patch of an older line is a green no-op, and a pair that isn’t whole is written again.</p>
+      <p>The gate owns the name: a repository the catalog hasn’t admitted fails the job, naming the fix, and a record of another repository gives way to the one admitted. Pick a state of the catalog and see what a run of <code>v0.6.1</code> does with it.</p>
       <Link className="ia-more" href="/publish/">Every state and its decision <span aria-hidden="true">→</span></Link>
     </Reveal>
     <div className="ia-tile"><DecisionDemo /></div>
@@ -68,9 +68,9 @@ import { Reveal } from '../components/reveal'
   <section className="ia-feature is-flipped">
     <Reveal className="ia-feature-copy">
       <p className="eyebrow">04 / THE HEADER</p>
-      <h2>Three lines the catalog trusts.</h2>
-      <p>Every installer begins with its <code># source:</code>, <code># version:</code> and <code># generator:</code>. They tell the next run who owns the name, which release the script was made from and which action wrote it.</p>
-      <p>The script depends on the release, the name and the action version only, never on the time: the same inputs give the same bytes. Point at a line to read its role.</p>
+      <h2>What it installs, and since when.</h2>
+      <p>Every installer says what it installs and from where, which release it was made from, which action wrote it and the oldest release it installs. It names no address: the catalog serves it where it decides, and reads the record next to it, never the script.</p>
+      <p>The script depends on the release, the name, its range and the action version only, never on the time: the same inputs give the same bytes. Point at a line to read its role.</p>
       <Link className="ia-more" href="/installer/#the-header">The header and the bytes <span aria-hidden="true">→</span></Link>
     </Reveal>
     <div className="ia-tile"><HeaderFigure /></div>
@@ -84,7 +84,7 @@ import { Reveal } from '../components/reveal'
     </Reveal>
     <div className="ia-safe-grid">
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg><b>release</b><span>goreleaser-action builds the archives and publishes the GitHub release, with <code>metadata.json</code> and <code>artifacts.json</code>.</span></div>
-      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11" /><path d="M7 10l5 5 5-5" /><path d="M5 20h14" /></svg><b>install</b><span>install-action writes the installer to octolab/install, served at <code>install.octolab.org</code>.</span></div>
+      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11" /><path d="M7 10l5 5 5-5" /><path d="M5 20h14" /></svg><b>install</b><span>install-action writes the installer to octolab/install, which serves it at <code>install.octolab.org</code>.</span></div>
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h4l3-7 3 14 3-7h3" /></svg><b>vanity</b><span>vanity-action writes the module’s entry to octolab/vanity, so <code>go get go.octolab.org/…</code> resolves.</span></div>
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8M8 13h8M8 17h5" /></svg><b>skill</b><span>skills-action publishes the tool’s agent skill to octolab/skills, for the agents that use the tool.</span></div>
     </div>
@@ -96,15 +96,15 @@ import { Reveal } from '../components/reveal'
     <div>
       <p className="eyebrow">GET STARTED</p>
       <h2>One setting, one job, one tag.</h2>
-      <p>Let GoReleaser upload its metadata, put the job in the release workflow, then release as usual. Maintainers can print any release’s installer without publishing it.</p>
+      <p>Keep the GoReleaser configuration, let GoReleaser upload its metadata, put the job in the release workflow, then release as usual. Maintainers can print the installer of a configuration or of any release without publishing it.</p>
     </div>
     <div className="install">
       <Command label="the action" prompt="">{'uses: octomation/install-action@v0.3.0'}</Command>
       <Command label="the GoReleaser setting" prompt="">{'release: { include_meta: true }'}</Command>
-      <Command label="print an installer">{'npx --yes github:octomation/install-action#v0.3.0 render --dist dist --catalog octolab/install'}</Command>
+      <Command label="print an installer">{'npx --yes github:octomation/install-action#v0.3.0 render --config .goreleaser.yml --tag v1.0.0'}</Command>
     </div>
     <p className="ia-install-note">The <Link href="/quick-start/">quick start</Link> walks through the setting, the secrets and the first release.</p>
   </section>
 
-  <p className="scope-note">install-action publishes stable releases made by GoReleaser, from a repository on GitHub, into the catalog repository the workflow names, such as <a href="https://github.com/octolab/install">octolab/install</a>. It writes there <code>dist/&lt;name&gt;</code> and its record <code>catalog/&lt;name&gt;/index.json</code>, and nothing in your repository. <Link href="/model/">The release model</Link> and <Link href="/publish/">what the action decides</Link> say exactly what it accepts and refuses.</p>
+  <p className="scope-note">install-action publishes stable releases made by GoReleaser, from a repository on GitHub, into the catalog repository the workflow names, such as <a href="https://github.com/octolab/install">octolab/install</a>. It writes there its own directory, <code>catalog/&lt;name&gt;/</code>, with the installer and its record, and nothing in your repository. <Link href="/model/">The release model</Link> and <Link href="/publish/">what the action decides</Link> say exactly what it accepts and refuses.</p>
 </div>

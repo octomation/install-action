@@ -1,6 +1,6 @@
 ---
 title: Get started
-description: Publish the installer of a GoReleaser project to install.octolab.org with its next release, step by step. GoReleaser's include_meta, the Releaser secrets and the catalog's admission in PUB_INSTALL, the catalog's website, the install job and its catalog input, the project's card on GitHub, the first release, a dispatch to publish a tag again, and the action as a step of the release job.
+description: Publish the installer of a GoReleaser project to install.octolab.org with its next release, step by step. The configuration the installer is made from and GoReleaser's include_meta, the Releaser secrets and the catalog's admission in PUB_INSTALL, the install job and its catalog input, the project's card on GitHub, the first release, a dispatch to publish a tag again, and the action as a step of the release job.
 ---
 
 # Get started
@@ -18,28 +18,38 @@ release with [GoReleaser](https://goreleaser.com/) v2. The page publishes to
 octolab/install, the catalog behind `install.octolab.org`; another catalog
 works the same way with its own repository, site and App.
 
-## 1. Let GoReleaser upload its metadata
+## 1. Keep the configuration, and let GoReleaser upload its metadata
 
-The action reads what GoReleaser built from two files GoReleaser writes to
-its `dist` directory: `metadata.json` and `artifacts.json`. With
-`include_meta`, GoReleaser uploads both with the release, in
-`.goreleaser.yml`:
+The action makes the installer from your GoReleaser configuration,
+`.goreleaser.yml` of `version: 2`, as godownloader did: the archives, their
+names, formats and binaries, and the checksums file, with GoReleaser’s
+defaults where the configuration says nothing. Then it checks its reading
+against what GoReleaser built for the release, from two files GoReleaser
+writes to its `dist` directory, `metadata.json` and `artifacts.json`. With
+`include_meta`, GoReleaser uploads both with the release:
 
 ```yaml
 release:
-  # metadata.json and artifacts.json: what install-action reads
+  # metadata.json and artifacts.json: what install-action checks the
+  # installer against
   include_meta: true
 ```
 
-The release must also hold what the installer downloads: an archive or an
+The release must hold what the installer downloads: an archive or an
 uploaded binary per platform, and one checksums file that lists every
-archive, GoReleaser’s defaults.
-[The release model](/model/) has the rules; to see what the action makes of
-your configuration before a release, render the installer of a snapshot:
+archive, GoReleaser’s defaults. Names may use `{{ .Version }}`, `{{ .Tag }}`,
+the platform and a few functions, nothing the release decides; [the release
+model](/model/) has the rules. One installer serves every release that
+keeps the configuration’s archives the same: that is your side of the
+contract.
+
+To see the installer before a release, render it from the configuration,
+or from a snapshot:
 
 ```bash
+npx --yes github:octomation/install-action#v0.3.0 render --config .goreleaser.yml --tag v0.6.1
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.3.0 render --dist dist --catalog octolab/install
+npx --yes github:octomation/install-action#v0.3.0 render --dist dist
 ```
 
 ## 2. Make the Releaser credentials available
@@ -62,21 +72,6 @@ that one repository without `permission-*` inputs, so that it inherits
 both. Without the secrets the job warns and ends green, so a release never
 fails for want of them.
 
-### The catalog names its address
-
-The catalog repository’s website on GitHub (Settings → About → Website) is
-the site that serves its `dist/`, and the installer’s URL is
-`<website><name>`. octolab/install has it set; the owner of a new catalog
-sets it once:
-
-```sh
-gh repo edit octolab/install --homepage https://install.octolab.org/
-```
-
-Without a website, the installer names its raw `dist/<name>` on GitHub,
-with a notice. A new website takes effect with the next publication of
-each installer.
-
 ### The catalog admits the repository
 
 octolab/install publishes only what its owner admits: the organization
@@ -90,8 +85,9 @@ JSON object of installer name to GitHub repository id:
 The name is the installer’s name of [step 3](#3-add-the-job); the id is the
 repository’s, `gh api repos/<owner>/<repo> -q .id`, and survives a rename or
 a transfer, so a moved repository stays admitted. An owner of octolab adds
-the pair once; the command reads the variable, adds the pair and writes the
-value back, leaving the repositories it is shared with as they are:
+the pair once, while no release of the project runs; the command reads the
+variable, adds the pair and writes the value back, leaving the repositories
+it is shared with as they are:
 
 ```sh
 id="$(gh api repos/octomation/maintainer -q .id)" \
@@ -101,8 +97,9 @@ id="$(gh api repos/octomation/maintainer -q .id)" \
   && gh variable get PUB_INSTALL --org octolab | jq -e --arg p maintainer --argjson id "$id" '.[$p] == $id'
 ```
 
-The last step reads the variable again: another edit at the same time
-could have written over the pair. Without the pair the job fails before
+The last step reads the variable again and shows the pair is there; it
+doesn’t make two edits at the same time safe, so one owner edits the
+variable at a time. Without the pair the job fails before
 anything is written, and its error prints this command for your name and
 repository; run it, then rerun the job. A catalog that has no
 `PUB_INSTALL` yet gets the commands that share or create it instead: see
@@ -162,41 +159,54 @@ release job:
           # name: tool # when the repository name is taken or doesn't fit
 ```
 
-The job needs no checkout and no Go: it reads the release, and the two
-files GoReleaser uploaded with it, through the API with the workflow’s own
-token. It is a job of its own for a reason: when publishing fails after the
+The job needs no checkout and no Go: it reads the configuration at the
+tag, the release and the two files GoReleaser uploaded with it through the
+API, with the workflow’s own token. It is a job of its own for a reason: when publishing fails after the
 release is out, rerun this job only. Its `if` keeps prereleases out; the
 action would end a prerelease green anyway, with a notice.
 
 `catalog-repository` names the catalog the installer goes to, and is
-required. The catalog’s website on GitHub is its address: the installer’s
-URL is `<website><name>`, `https://install.octolab.org/<name>`.
+required; it is all the job says about the catalog. The action writes
+`catalog/<name>/install.sh` and its record there; where it is served is the
+catalog’s decision, and octolab/install serves it at
+`https://install.octolab.org/<name>`. A
+configuration at another path than `.goreleaser.yml` is named with the
+`config` input.
 
 In octomation/maintainer, `.github/workflows/cd.yml` has the jobs `skill`
 and `vanity` of the same shape after `release`; `install` is the third.
 
 ## Names the catalog already has
 
-The installer’s name defaults to the repository name. Some scripts of the
-catalog live under other names, and a project that has one must keep it with
-the `name` input, or it publishes a second script under its repository name
-and the old one stays. The scripts of `dist/` in octolab/install today:
+The installer’s name defaults to the repository name. Some installers of
+the catalog live under other names, and a project that has one keeps it
+with the `name` input, or it publishes a second installer under its
+repository name and users of the old address keep the old script. The
+godownloader scripts octolab/install serves today:
 
-| Name | Installs | Kind |
-|:--|:--|:--|
-| `maintainer` | octomation/maintainer | godownloader |
-| `tool` | octomation/go-tool | godownloader: set `name: tool` |
-| `service` | octomation/go-service | godownloader: set `name: service` |
-| `goimports` | kamilsk/go-tools | godownloader: set `name: goimports` |
-| `godownloader` | kamilsk/godownloader | godownloader |
-| `golangci-lint` | kamilsk/golangci-lint | godownloader |
-| `sparkle` | withsparkle/service | godownloader: set `name: sparkle` |
-| `dotfiles` | | a script by hand |
-| `lookup` | | a file of the catalog, reserved |
-| `vendor/` | | third-party tools, reserved |
+| Name | Installs |
+|:--|:--|
+| `maintainer` | octomation/maintainer |
+| `tool` | octomation/go-tool: set `name: tool` |
+| `service` | octomation/go-service: set `name: service` |
+| `goimports` | kamilsk/go-tools: set `name: goimports` |
+| `godownloader` | kamilsk/godownloader |
+| `golangci-lint` | kamilsk/golangci-lint |
+| `sparkle` | withsparkle/service: set `name: sparkle` |
 
-The godownloader script of the same repository is replaced at its URL by the
-first publication; see [What the action does](/publish/#6-the-catalog).
+What a catalog serves under a name that had a script is the catalog’s
+decision, not the action’s: octolab/install serves the installer of the
+first publication at the same address. Which names a catalog serves is its
+owner’s decision too, when the name is admitted in `PUB_INSTALL`.
+
+A godownloader script installed any tag; the first publication of an
+installer starts its range at its own release, so the address would stop
+installing older ones. A project whose old script installed older releases
+publishes the first time with the `since` input set to the oldest release
+of the same layout, through the [dispatch](#publish-a-tag-again); the
+action checks that each release in between has the files the installer
+asks for, and keeps that `since` with every next release of the same
+layout.
 
 ## The card
 
@@ -222,10 +232,10 @@ decision and the platforms:
 
 | Installer | Release | Decision | Platforms |
 |:--|:--|:--|:--|
-| https://install.octolab.org/maintainer | v0.6.1 | publish | darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 |
+| catalog/maintainer/install.sh | v0.6.1 | publish | darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 |
 
 In octolab/install, `main` has a new commit signed by the App, with
-`dist/maintainer` and `catalog/maintainer/index.json`:
+`catalog/maintainer/index.json` and `catalog/maintainer/install.sh`:
 
 ```text
 chore(maintainer): install v0.6.1
@@ -235,17 +245,20 @@ Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
 Publisher: octomation/install-action@v0.3.0
 ```
 
-Once the catalog deploys `dist/` to Pages, a few minutes later, the script
-installs the release:
+Once octolab/install deploys, a few minutes later, the script installs the
+release:
 
 ```bash
 curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
 ```
 
-A name new to the catalog installs from its address at once, and the
-catalog’s page describes it from its record. The script installs any other
-release tag too, `sh -s -- v0.6.0`, as long as that release named its
-archives, platforms and checksums file the same way.
+octolab/install builds its page of the project from the record. The script
+installs any other release tag from `since` on, `sh -s -- v0.6.2`: the
+first publication installs from its own release, and the range grows with
+every next release of the same layout published through the action. To
+vouch for older releases of the same layout, pass the `since` input; the
+action checks that each of them has the files the installer asks for. See
+[since](/publish/#since-how-far-back-an-installer-goes).
 
 ## Publish a tag again
 
@@ -264,6 +277,10 @@ on:
         description: The released tag to publish the installer of, e.g. v1.2.3.
         type: string
         required: true
+      since:
+        description: The oldest release of the same layout the installer installs, e.g. v1.0.0; empty keeps the action's own.
+        type: string
+        required: false
       dry-run:
         description: Decide and log the installer without writing it.
         type: boolean
@@ -313,11 +330,12 @@ jobs:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install
           source-tag: ${{ inputs.tag }}
+          since: ${{ inputs.since }}
           dry-run: ${{ inputs.dry-run }}
 ```
 
 With `dry-run`, the action does everything but write: it reads the release,
-builds the model, renders the installer, reads the catalog, decides and logs
+builds the model, renders the installer, reads its directory in the catalog, decides and logs
 the installer and the record as diffs against the files in the catalog. The step summary says
 `(dry run)`. A rerun is always safe: the same release and action give the
 same bytes, `unchanged`, and an older release than the catalog installs is a
@@ -328,9 +346,10 @@ every case.
 
 To keep `metadata.json` and `artifacts.json` off the release, leave
 `include_meta` out and run the action as a step of the release job, right
-after GoReleaser, with `dist: dist`. The action then reads both files from
-the directory GoReleaser just wrote, and still reads the release through the
-API: it must be published, not a draft, and hold every file the installer
+after GoReleaser, with `dist: dist`. The action then reads `config.yaml`,
+the configuration as GoReleaser ran it, and both files from the directory
+GoReleaser just wrote, and still reads the release through the API: it
+must be published, not a draft, and hold every file the installer
 downloads.
 
 ```yaml
@@ -366,10 +385,17 @@ The price is the rerun: a failure here fails the release job, and a rerun
 of it runs GoReleaser again. The job of its own, with `include_meta`, is the
 recommended way.
 
+A workflow that builds in one job and publishes in another, passing `dist`
+between them as an artifact, uploads `dist/config.yaml` with
+`dist/metadata.json` and `dist/artifacts.json`: with `dist`, the action
+reads all three.
+
 ## Next
 
 - [What the action does](/publish/): the steps of a publication and every
   decision.
+- [The release model](/model/): what the action reads of the
+  configuration, and what it refuses.
 - [What the installer does](/installer/): flags, platforms, checksums and
   formats.
 - [Troubleshooting](/troubleshooting/): what each refusal means and how to fix it.

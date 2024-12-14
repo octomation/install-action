@@ -1,6 +1,6 @@
 ---
 title: Why it works this way
-description: The design decisions behind install-action. GoReleaser's output instead of its configuration, no godownloader fork, one script and one record per project that install the latest release, a gate in GitHub instead of a list in the catalog, a record built from the release and checked against a schema the action owns, the catalog named by the caller, POSIX sh, include_meta, and the legacy godownloader scripts of octolab/install.
+description: The design decisions behind install-action. The installer made from the GoReleaser configuration with GoReleaser's defaults and checked against what GoReleaser built, no godownloader fork, one installer per project with since, a gate in GitHub instead of a list in the catalog, the action's own directory in the catalog, a record and a check the action owns, an installer that names no address, POSIX sh, include_meta, and deterministic bytes.
 ---
 
 # Why it works this way
@@ -10,29 +10,45 @@ godownloader, by hand, one release at a time. install-action replaces that
 step with a job of the project’s own release. Each decision below is the
 answer to a way the old step went wrong, or could have.
 
-## GoReleaser’s output, not its configuration
+## The configuration, as godownloader read it
 
-The action reads `artifacts.json` and `metadata.json`, never
-`.goreleaser.yml`.
+The action makes the installer from the project’s `.goreleaser.yml`, the
+way godownloader did: GoReleaser builds the archives from the
+configuration, and the action turns the same configuration into the script
+that installs them, with GoReleaser’s defaults where the configuration says
+nothing.
 
-- **Defaults and templates are already applied.** A configuration says
-  `name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}-{{ .Arch }}"`,
-  default archive formats, overrides per OS, `ignore` lists. To know the
-  names of the archives from it, a tool has to be GoReleaser, of the same
-  version. `artifacts.json` lists the archives GoReleaser actually built, by
-  name, with their platform, format, binaries, wrapping directory and
-  checksum.
-- **No YAML parser, no Go dependency.** The action is plain Node.js with no
-  npm dependencies and no build: the runner runs its sources. It reads two
-  JSON files.
-- **It follows GoReleaser.** A new GoReleaser release that changes its
-  configuration changes nothing here as long as `artifacts.json` keeps its
-  shape. The tests build a fixture project with a pinned GoReleaser and
-  compare its `artifacts.json` with the checked-in one, so a change of shape
-  shows up in this repository first.
+- **The configuration is the project’s side of the contract.** It is what
+  the project keeps from release to release, and what makes one installer
+  serve them all: the same archives, formats, binaries and checksums in
+  every release. A file GoReleaser writes for one run says what that run
+  built, not what the project promises.
+- **The defaults are GoReleaser’s.** The action carries a table of the
+  defaults of GoReleaser v2.20.3, the version its `ci` pins, taken from
+  GoReleaser’s sources: the targets, the variants, the archive names, the
+  formats, the checksums file. On the path with `dist`, GoReleaser’s own
+  `config.yaml` has every default applied already.
+- **A misreading is a refusal.** Every publication compares the model made
+  from the configuration with `artifacts.json` of the release, whole and
+  both ways. A GoReleaser whose defaults differ from the table, a key the
+  action reads wrong, a template it evaluates otherwise: each fails the
+  run with the difference named, and never publishes a wrong installer.
+- **The release decides nothing.** Names may use the tag and the version,
+  which the installer writes as `${TAG}` and `${VERSION}`, but nothing may
+  branch on them, and no other key may be a template. So the model of one
+  release is the model of every release with the same configuration, and
+  the witness of one release speaks for the others.
+- **No YAML parser of its own, no Go dependency.** The action reads the
+  YAML with `cue`, the tool it already runs for the record, and its
+  templates with a closed subset of Go’s `text/template` it implements
+  itself. It stays plain Node.js with no npm dependencies and no build.
 
-The price is that the action needs a GoReleaser run: the files of the
-release, or the `dist` directory of the job that made it.
+The price is the table: a new GoReleaser release that changes a default is
+a refusal until the table follows it, and the action promises nothing more
+across GoReleaser v2. The tests keep the table honest: real GoReleaser runs
+of the defaults, universal binaries and every format are fixtures, and the
+action’s model of each bare configuration must equal the one of
+GoReleaser’s own `config.yaml`.
 
 ## Not the godownloader fork
 
@@ -49,28 +65,37 @@ It can’t go on:
 - it no longer builds with Go 1.27: it pins an old `golang.org/x/tools`,
   which doesn’t compile with the current toolchain.
 
-Keeping it alive would mean porting a fork of a tool that GoReleaser itself
-gave up, to read a configuration format that GoReleaser already exports as
-data. The installer’s shell functions still follow
-[client9/shlib](https://github.com/client9/shlib), as godownloader’s did.
+install-action keeps godownloader’s approach and none of its code: it reads
+the configuration of v2, checks its reading against the release, and runs
+in the project’s own release workflow. The installer’s shell functions
+still follow [client9/shlib](https://github.com/client9/shlib), as
+godownloader’s did.
 
-## One script per project, for the latest release
+## One installer per project, and how far back it goes
 
 `install.octolab.org/<name>` installs the latest release, or the tag given
-after the directory. There is one script per project, not one per version:
+after the directory. There is one installer per project, not one per
+version:
 
 - the URL in a README, a Dockerfile or a CI job never goes stale;
-- names in the script are templates, `${TAG}` and `${VERSION}`, so one
-  script installs every release that names its files the same way;
-- a release that changes its names, formats or platforms publishes its own
-  script, and the old releases that named files the old way are still a tag
-  away in their archives on GitHub.
+- names in the installer are templates, `${TAG}` and `${VERSION}`, so one
+  installer installs every release of the same configuration;
+- the installer is regenerated by every stable release, so it always
+  describes the newest one, and its record is rewritten with it: the
+  catalog keeps no directory per release and no tag per version.
 
-The script is regenerated by every stable release, so it always describes
-the newest one. Its record, `catalog/<name>/index.json`, is rewritten with
-it: the catalog keeps no directory per release and no tag per version. The
-history of a project is its releases on GitHub; the catalog says what its
-installer installs now.
+How far back one installer reaches is known and said: `since`, in the
+record and in the installer. The only evidence of a release’s layout is
+GoReleaser’s metadata, and a project has it for the release it is making,
+not for the past. So the range is built forward and never guessed
+backward: the action keeps `since` while every stable release in between
+was published through it with the same layout, the project vouches for
+more with the input `since`, which the action checks against the releases,
+and a late release the range is wrong about fails with the way to repair
+it. An installer asked for a tag before `since` says where the older
+releases are, instead of failing a download. An installer that carries
+every earlier layout with the tags it serves is possible later, on top of
+`layout` and `since`.
 
 ## A gate in GitHub, not a list in the catalog
 
@@ -89,8 +114,9 @@ catalog never fails because of a new tool.
   the one the workflow runs in.
 - **One variable per catalog.** The whole gate of a catalog is one value
   its owner reads at a glance. Admitting a name is a read, an edit and a
-  write, then a read that checks the pair survived an edit at the same
-  time; the command in the refusal does all four. The form is the one of
+  write, then a read that shows the pair is there; the command in the
+  refusal does all four. One owner edits it at a time, while the
+  publications of the names it changes are idle. The form is the one of
   `PUB_CHANGELOG` of
   [octomation/changelog-action](https://github.com/octomation/changelog-action).
 - **One permission more.** The catalog token reads the variables shared
@@ -100,57 +126,70 @@ catalog never fails because of a new tool.
   missing or broken, an API that doesn’t answer: every one refuses. The
   job is a job of its own and is rerun once the cause is fixed; nothing
   unchecked reaches the catalog.
+- **The gate owns the name.** A record of another repository in the
+  name’s directory is replaced by the repository the gate admits: the
+  owner gave the name to it.
 
 The gate states the owner’s intent and stops mistakes. It is not a
-boundary: whoever can mint a token for the catalog can write past it. The
-ownership of a published name stays with the file too: the `# source:`
-line of the installer and the record’s `repository_id` keep another
-repository from taking a name.
+boundary: whoever can mint a token for the catalog can write past it.
+
+## The action’s own directory
+
+The action writes in one place of the catalog, `catalog/<name>/`, and
+holds exactly two files there: the record, `index.json`, and the
+installer, `install.sh`. A publication writes both and deletes anything
+else in the directory, in one commit. It reads the catalog in that
+directory only, and the gate; it reads no other file and no property of the
+catalog, and holds no constant of a particular catalog.
+
+The catalog, in turn, stays out of the action: it reads a record by the
+schema and serves `install.sh` as an opaque file. It never parses what the
+action generated. Earlier versions let the catalog read lines of the
+installer to build its page, which tied every change of the installer to a
+change of the catalog’s parser; the record now carries what a card shows,
+the checksum algorithm too.
 
 ## The record is built from the release
 
 What the catalog’s page says about a project used to be written by hand in
 the catalog after its first release. Now the action builds the record from
 what GitHub already knows: the release, its tag, commit, time, platforms
-and binaries, and the repository, its id, its description and its
-homepage. The description is the project’s card, `<emoji> <text>`: there
-is no file to add to the repository, and a new description reaches the
-catalog with the next publication. A project without a description is
-published all the same, with `null` in its record.
+and binaries, the layout and `since`, and the repository, its id, its
+description and its homepage. The description is the project’s card,
+`<emoji> <text>`: there is no file to add to the repository, and a new
+description reaches the catalog with the next publication. A project
+without a description is published all the same, with `null` in its
+record.
 
 The record goes in the same commit as the installer, so the two never
-disagree, and a record that is missing or of another shape is written
-again by the next run, even when the installer hasn’t changed.
+disagree, and a pair that is not whole is written again by the next run.
 
-## The action owns the schema
+## The action owns the schema and the check
 
-`schema/install.cue` is the contract of a record. The action checks every
-record it writes against it with `cue` itself, not a port of its rules,
-before anything is written: a record the schema refuses fails the run. A
-catalog pins the same file, the action’s npm package at a release tag, and
-checks its records with it when it builds; it adds only what CUE can’t
-see, across files: the directory is the name, the installer exists, one
-repository id holds a name, and `PUB_INSTALL` admits every record the
-action published. A new field is a new release of the action, and each
-catalog takes it when it moves its pin.
+`schema/install.cue` is the contract of a record, and `install-action check`
+is the check of a catalog: both ship in the action’s npm package, versioned
+by its tag. The action checks every record it writes against the schema
+with `cue` itself, not a port of its rules, and runs the check on its
+directory as the commit would leave it, before anything is written. A
+catalog pins the same package and runs the same check before its deploy:
+what a catalog would refuse, the action has refused before its push, and a
+catalog writes none of the rules itself. Its own rules, its pages and its
+paths, apply when its owner admits a name, never at a publication.
 
-## The caller names the catalog, the catalog names its address
+A rule that a writer a catalog still admits could break comes with a new
+`schema` number, never in place: a workflow pinned to an old version can
+run again years later. [Versions](/reference/#versions) has the rules.
 
-`catalog-repository` has no default: the workflow says where to publish.
-Where the catalog is served is the catalog’s own business, so the action
-reads it from the website of the catalog repository on GitHub at every
-publication, and no workflow names it. The installer prints its URL in its
-usage, so the URL is fixed when the script is rendered; if every project
-passed it, a catalog that moves its site would depend on every project to
-change its workflow, and a typo in one would publish an installer that
-names a wrong address. With the website in one place, the owner changes
-it once, and each installer follows with its next publication. A catalog
-without a website still works: the installer names its raw file on GitHub.
+## The installer names no address
 
-The action publishes into any catalog of the same shape: a repository with
-`dist/` and `catalog/`, a gate in its owner’s `PUB_INSTALL`, and a website,
-or none. octolab/install, behind `install.octolab.org`, is one such
-catalog.
+`catalog-repository` has no default: the workflow says where to publish,
+and that is all it says about the catalog. Where the catalog serves the
+installer is the catalog’s business, so the installer doesn’t know its own
+address: its header says what it installs and from where, and its usage
+says `curl -sSf URL | sh -s -- …`. A catalog that moves its site needs no
+publication, no workflow names its address, and no typo in one can publish
+an installer that names a wrong one. Showing the address is the catalog’s
+business: octolab/install shows it on its page.
 
 ## POSIX sh
 
@@ -171,49 +210,24 @@ exercises it.
 ## include_meta
 
 With `release.include_meta: true`, GoReleaser uploads `metadata.json` and
-`artifacts.json` with the release. The action then needs no checkout, no Go
-and no GoReleaser: it reads the release through the API. That makes the
-`install` job a job of its own:
+`artifacts.json` with the release: the witness of what it built. The action
+then needs no checkout, no Go and no GoReleaser: it reads the configuration
+at the tag and the release through the API. That makes the `install` job a
+job of its own:
 
 - it fails alone, and is rerun alone, without building the release again;
 - it can run any time later, from a dispatch, for any published tag;
-- the installer is generated from what was published, not from a build that
-  may differ from it.
+- the installer is checked against what was published, not against a build
+  that may differ from it.
 
 A project that doesn’t want two extra files on its releases runs the action
 as a step of the release job with `dist: dist`, at the price of the rerun.
 
-## Legacy scripts are adopted
-
-The catalog still serves the godownloader scripts it had. A godownloader
-script names the repository it installs from, `OWNER=` and `REPO=`; when a
-release of that same repository publishes its installer under that name, the
-action replaces the script, at the same URL. Users of the old script notice
-nothing but the new one.
-
-A script of another repository, or a file the action can’t read as an
-installer, is never overwritten: the run fails, and a catalog maintainer, or
-the `name` input, resolves it.
-
-## Lines the catalog reads
-
-octolab/install doesn’t only serve the installers; its page reads them
-(`parseInstallAction` in its `docs/catalog.mjs`): the `# source:`,
-`# version:` and `# generator:` lines, `OWNER` and `REPO`,
-`CHECKSUM_ALGORITHM`, the `CHECKSUM=` and `verify "${tmpdir}/${FILE}"`
-lines, and the arms of `platform()`. The page can say what a script
-installs, from which release and for which platforms, from the script
-alone, as for the godownloader scripts that have no record, and it refuses
-a script that doesn’t verify its archive. Those lines are a
-contract with the catalog: `tests/installer.test.mjs` checks them, and
-[Inputs and outputs](/reference/#the-installers-contract-with-the-catalog)
-lists them.
-
 ## Deterministic bytes
 
-The installer depends on the release, the repository, the name, its URL
-and the action version, never on the time: godownloader wrote the generation date
-into its scripts, and every regeneration was a diff. Here the same inputs
-give the same bytes, so a rerun is `unchanged` and writes nothing, and a
-diff in the catalog is always a real change: a new release, or a new
-action.
+The installer depends on the release model, the repository, the name,
+`since` and the action version, never on the time: godownloader wrote the
+generation date into its scripts, and every regeneration was a diff. Here
+the same inputs give the same bytes, so a rerun is `unchanged` and writes
+nothing, and a diff in the catalog is always a real change: a new release,
+a new range, or a new action.

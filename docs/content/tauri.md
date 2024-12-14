@@ -1,18 +1,21 @@
 ---
 title: "Beyond GoReleaser: Tauri apps"
-description: A design note, not implemented yet. How a Tauri app such as octopot/sushi could get an installer at install.octolab.org, by writing GoReleaser's metadata.json and artifacts.json itself and teaching the installer to install a macOS app bundle.
+description: A design note, not implemented, and open again since v0.3.0 makes the installer from the GoReleaser configuration. How a Tauri app such as octopot/sushi could get an installer at install.octolab.org, by writing GoReleaser's metadata.json and artifacts.json itself and teaching the installer to install a macOS app bundle.
 ---
 
 # Beyond GoReleaser: Tauri apps
 
-> **Status: a plan.** Nothing on this page is implemented in v0.3.0. The
-> action and the installer work as the rest of this site describes; a Tauri
-> release has no installer at `install.octolab.org` yet.
+> **Status: a plan, open again.** Nothing on this page is implemented in
+> v0.3.0, and its first step no longer suffices: since v0.3.0 the action
+> makes the installer from the project’s GoReleaser configuration of Go
+> builds and only checks it against `metadata.json` and `artifacts.json`
+> (see [the release model](/model/)). A release without a GoReleaser
+> configuration has no model. The plan below was written when the action
+> read GoReleaser’s output; it needs a new first step before anything else.
 
-install-action reads GoReleaser’s output, not GoReleaser. Any release that
-carries `metadata.json` and `artifacts.json` in GoReleaser’s shape, with the
-archives and the checksums file they list, can have an installer. This page
-plans that for a project that doesn’t release with GoReleaser:
+This page planned an installer from `metadata.json` and `artifacts.json` in
+GoReleaser’s shape, written by a project that doesn’t release with
+GoReleaser:
 [octopot/sushi](https://github.com/octopot/sushi), a macOS app built with
 Tauri.
 
@@ -81,8 +84,9 @@ publishes them with the release, as `release.include_meta` does:
 name and its sha256. It writes `metadata.json` and `artifacts.json` next to
 `checksums.txt`, and `gh release create` uploads the four files.
 
-On the model side the action needs no change: [the release model](/model/)
-reads one `Archive` for `darwin/arm64`, `sushi_${VERSION}_darwin-arm64.zip`,
+The model side is what v0.3.0 changed: the action reads these two files as
+the witness of a configuration, not as the model. Before v0.3.0 they gave
+one `Archive` for `darwin/arm64`, `sushi_${VERSION}_darwin-arm64.zip`,
 format `zip`, the binary `Sushi.app`, and `checksums.txt` with `sha256`.
 Sushi’s `cd.yml` gets the `install` job of [Get started](/quick-start/#3-add-the-job),
 after `release`, next to `tap`.
@@ -122,8 +126,8 @@ neither is built by Sushi today.
   downloads `sushi_${VERSION}_darwin-arm64.zip` of that release.
 - **Platforms.** An Intel Mac fails before downloading:
   `darwin/amd64 is not supported by octopot/sushi v0.3.1; supported: darwin/arm64`.
-- **The catalog.** One script, `dist/sushi`, at `install.octolab.org/sushi`,
-  with its `# source:`, `# version:` and `# generator:` header.
+- **The catalog.** One installer, `catalog/sushi/install.sh`, with its
+  record, served at `install.octolab.org/sushi`.
 - **The decisions.** Publish, unchanged, backport, skip, and the refusals,
   exactly as for a GoReleaser release.
 

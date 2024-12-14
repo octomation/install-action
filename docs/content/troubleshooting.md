@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: What each warning, notice and error of the action, the render command and the installer means, and how to fix it. Credentials, inputs, the release and its metadata, the release model, the repository, the gate in PUB_INSTALL, the record and its schema, the catalog, and the installer on the user's machine.
+description: What each warning, notice and error of the action, the render and check commands and the installer means, and how to fix it. Credentials, inputs, the release and its configuration, the release model and its witness, the repository, the gate in PUB_INSTALL, the record and its schema, since, the action's directory in the catalog, and the installer on the user's machine.
 ---
 
 # Troubleshooting
@@ -34,50 +34,32 @@ again, if it is meant to be stable.
 A `backport`: the catalog installs a newer release, and this older one
 doesn’t take its place. Nothing to fix.
 
-**`dist/<name> already holds this installer, and catalog/<name>/index.json its record`**
+**`catalog/<name> already holds this installer and its record`**
 
 `unchanged`: a rerun of a release the catalog already installs, by the same
-action version, with the same description and homepage of the repository.
-Nothing to fix. A run that logs only the record’s diff is a `publish` of the
-record alone.
+action version, with the same description and homepage of the repository
+and the same `since`. Nothing to fix. A run that logs only the record’s
+diff is a `publish` of the record alone.
 
-**`<catalog> names no website: the installer names its raw file on GitHub, <url>; the owner of <catalog> sets its website to the site that serves dist/`**
-
-A notice: the catalog repository has no website on GitHub, and the run
-publishes an installer that names
-`https://raw.githubusercontent.com/<catalog>/main/dist/<name>` as its URL.
-When the catalog has a site, its owner sets it in Settings → About →
-Website, such as
-`gh repo edit octolab/install --homepage https://install.octolab.org/`;
-the next publication, or a rerun, writes the installer again with that URL.
-
-**`<catalog>: its website "<homepage>" is not a plain https URL; the installer names its raw file on GitHub, <url>`**
-
-A warning: the catalog’s website is not https, or holds a character
-outside letters, digits and `._~:/%+-`. The installer names its raw file on
-GitHub. The owner of the catalog fixes the website, and the next
-publication follows.
-
-**`dist/<name> holds the installer of <tag> by octomation/install-action@<newer>, newer than octomation/install-action@<older>; nothing to do`**
+**`catalog/<name> holds the installer of <tag> by octomation/install-action@<newer>, newer than octomation/install-action@<older>; nothing to do`**
 
 `unchanged`: a rerun of the release with an older pin of the action, after a
 newer one published it. The newer installer and its record stay. Nothing to
-fix; update the pin.
+fix; update the pin. With the input `since`, the message adds that the
+claim is not applied: publish with the newer version to apply it.
 
 ## The inputs
 
-**`publish needs the input(s): token, catalog-repository, source-tag`**
+**`publish needs the input(s): token, catalog-repository, source-tag`**, **`catalog-repository is required: the catalog the installer is published to, owner/name`**
 
 `token` is the catalog token: pass `${{ steps.catalog.outputs.token }}` of
 the mint step. `catalog-repository` names the catalog, such as
 `octolab/install`: there is no default. `source-tag` is empty only when
 `github.ref_name` is, so pass it explicitly.
 
-**`the installer names the URL it is served from: set catalog-repository`**, **`catalog-repository <repo> is not owner/name`**
+**`catalog-repository <repo> is not owner/name`**
 
-`command: render` got no catalog, or one that is not `owner/name`. The
-installer names its own URL in its header and its usage, and the URL comes
-from the catalog’s website: pass `catalog-repository`.
+Pass the catalog as `owner/name`, such as `octolab/install`.
 
 **`source-tag <tag>: release tags look like vX.Y.Z`**
 
@@ -85,16 +67,18 @@ The tag is not a stable version, or the job runs on a branch, where
 `github.ref_name` is the branch name: pass `source-tag`, as the
 [dispatch](/quick-start/#publish-a-tag-again) does.
 
+**`since <since>: release tags look like vX.Y.Z`**, **`since <since> is later than <tag>: an installer installs from a release up to its own`**
+
+The `since` input is a release tag no later than `source-tag`, or empty.
+
 **`name "<name>": kebab-case, at most 64 characters, e.g. maintainer`**
 
 The `name` input, or the repository name it defaults to, is not a catalog
 name. Set `name` to lowercase letters and digits joined by `-`.
 
-**`name <name> is reserved by the catalog`**
+**`config names the configuration in the repository, for a publication without dist; with dist the action reads the config.yaml GoReleaser wrote there`**
 
-The name is one of the catalog’s own paths: `index`, `vendor`, `lookup`,
-`404` or `icons`. Set another `name`; [the catalog](/reference/#the-catalog)
-says why.
+Pass `config` or `dist`, not both.
 
 **`dry-run must be true or false, not <value>`**
 
@@ -118,6 +102,16 @@ than `owner/name`.
 The `dist` input points at a directory without GoReleaser’s output. It is
 relative to the workspace: `dist`, after a GoReleaser step in the same job.
 In a job of its own, leave `dist` out and let GoReleaser upload the files.
+
+**`<dir>/config.yaml: not found; GoReleaser v2 writes it beside metadata.json`**
+
+The `dist` directory has the metadata but not the configuration GoReleaser
+ran with. Most often a workflow that builds in one job and publishes in
+another passes only `dist/metadata.json` and `dist/artifacts.json` between
+them as an artifact: add `dist/config.yaml` to the upload. Otherwise it is
+a directory of an older GoReleaser, or files copied by hand: run
+GoReleaser v2, or leave `dist` out and let the action read the
+configuration at the tag.
 
 ## The release
 
@@ -144,6 +138,17 @@ tag with `dist: dist`.
 The asset is gone or is not GoReleaser’s file. Look at the release’s assets;
 another tool may have uploaded a file of the same name.
 
+**`<owner>/<repo> <tag>: no GoReleaser configuration (.goreleaser.yml, .goreleaser.yaml, goreleaser.yml, goreleaser.yaml); set the input config to its path, or pass the dist input`**, **`<owner>/<repo> <tag>: no <path>; set the input config to the path of the GoReleaser configuration`**
+
+The repository at the tag has no configuration where GoReleaser looks for
+it, or at the path of `config`. Set `config` to the path GoReleaser runs
+with (`goreleaser release --config <path>`).
+
+**`<owner>/<repo> <tag>: <path> is not a file`**, **`<owner>/<repo> <tag>: <path> is too large to read through the API`**
+
+The path is a directory, or a file over the 1 MB the contents API returns.
+Name the file with `config`, or publish from `dist`.
+
 **`metadata.json is of <tag>, not <source-tag>: the dist of another release`**
 
 The `dist` directory, or the release’s `metadata.json`, belongs to another
@@ -151,113 +156,174 @@ tag. Run GoReleaser for `source-tag`, or pass the tag the files are of.
 
 **`<owner>/<repo> <tag>: the release has no <file>, …; the installer would download nothing`**
 
-`artifacts.json` lists a file the release doesn’t have: an asset deleted
-after the release, a `dist` from another run, or a release made with
+The model names a file the release doesn’t have: an asset deleted after
+the release, a `dist` from another run, or a release made with
 `--skip=publish` and uploaded by hand. Upload the missing files to the
 release, or publish the next release.
 
 ## The release model
 
-**`metadata.json: version <version> is not the version of <tag>: a snapshot run, not a release`**
+`<configuration>` is `.goreleaser.yml`, the path of `config`, or
+`dist/config.yaml`. [The release model](/model/) has the rules behind each
+message.
 
-The metadata is of `goreleaser release --snapshot`. Publish from a real
-release; the render command accepts a snapshot.
+**`<configuration> does not describe <tag>: <os/arch>: the configuration gives <X>, GoReleaser built <Y>`**
 
-**`metadata.json: project_name "<name>" is not a plain name`**, and the same of `tag` and `version`
+The witness: the action’s reading of the configuration differs from what
+GoReleaser built for the release. On the path without `dist`, the
+configuration at the tag is not the one GoReleaser ran with (another path,
+a `--config` flag of the release job: set `config`), or GoReleaser applied
+a default other than v2.20.3’s: publish from `dist`, whose `config.yaml`
+has GoReleaser’s own defaults. Otherwise it is a reading the action gets
+wrong: report it with the message.
+
+**`<configuration>: version <n>; the action reads GoReleaser configurations of version: 2`**
+
+Add `version: 2` and keep the configuration valid for GoReleaser v2
+(`goreleaser check`).
+
+**`<configuration>: not YAML cue reads: <reason>`**, **`<configuration>: not a mapping`**
+
+The file doesn’t parse. `goreleaser check` names the line.
+
+**`<configuration>: no project_name; GoReleaser guesses it from Cargo.toml, go.mod or the git remote, which the action does not read: set project_name`**
+
+Set `project_name`. A publication with a witness takes the one of
+`metadata.json`; a preview can’t.
+
+**`<configuration>: project_name "<name>" is not a plain name`**
 
 The installer quotes nothing but letters, digits and `._+-`. Rename the
-project in `.goreleaser.yml`, `project_name`.
+project.
 
-**`metadata.json: not an object`**, **`artifacts.json: not a list`**, **`<file>: not JSON: <reason>`**
+**`<configuration>: <key>: "<value>" is a template; the action reads a plain value here, so that a release decides nothing`**
 
-The file is not GoReleaser’s. Use the files GoReleaser wrote, unchanged.
+A key the model reads, other than a name, is a template, such as
+`skip: '{{ eq .Version "1.2.3" }}'` or a templated `checksum.disable`.
+Write the value: a release must not decide what is built.
 
-**`artifacts.json: no archive or uploaded binary; GoReleaser built nothing to install`**
+**`<configuration>: <key> "<template>": <action>: <field or function>, which the action does not read: the templates of an installer use …`**
 
-The release has no archives: `archives` is disabled, or the project builds
-nothing. Archives of files only, `meta: true`, don’t count: they are
-skipped.
+A name uses a field or a function outside the [list](/model/#templates):
+`.Env`, `.Date`, `.Commit`, `.Major`, a variable, `printf` and the rest.
+Write the name with the fields of the list.
 
-**`artifacts.json: no archive with the id(s) <ids>; the ids are <known ids>`**
+**`<configuration>: <key> "<template>": <action>: <function> takes .Version, which differs per release; a release must not decide a name, so it may only be written out`**, and the same of a condition over `.Version` or `.Tag`
 
-The `ids` input names an archive the release doesn’t have. Use one of the ids
-the message lists: the `id` of an entry of `archives`, `default` unless set.
+The name branches on the release, or transforms its version. Write
+`{{ .Version }}` or `{{ .Tag }}` as they are.
 
-**`artifacts.json: <name> has no goos or goarch; leave it out with the ids input`**, **`artifacts.json: <name>: platform <os/arch> is not a plain os/arch`**
+**`<configuration>: <key> "<template>": <action>: title takes "<value>"; the action title-cases a single word of ASCII letters and digits`**
 
-An archive of no platform that still lists binaries. Set `ids` to the
-archives the installer should download.
+`title` of a value with punctuation, `_` or spaces: GoReleaser breaks it
+into words by Unicode rules the action doesn’t follow. Title-case one word
+of letters and digits, or write the name as it should be.
 
-**`artifacts.json: <os/arch> has the archives <name> (id <id>) and <name> (id <id>); choose one with the ids input`**
+**`<configuration>: <key> "<template>": <action>: .<Field> is not set in <key>`**
+
+GoReleaser doesn’t set that field there, such as `.Os` in
+`checksum.name_template`, or `.Binary` in `builds[].binary`.
+
+**`<configuration>: builds[<i>].builder: <builder>; the action reads the builds of Go`**, **`<configuration>: builds[<i>].buildmode: <mode> builds a library, not a program an installer installs`**
+
+Only Go builds of programs are installed. Leave the other builds out of the
+archives the installer takes, with `ids`.
+
+**`<configuration>: <key>: its platforms hold different numbers of binaries, which GoReleaser refuses without allow_different_binary_count`**
+
+Make the builds of the archive cover the same platforms, or set
+`allow_different_binary_count`.
+
+**`<configuration>: checksum.disable: the installer verifies every download; keep checksum enabled`**
+
+Remove `checksum.disable`: the installer verifies every archive.
+
+**`<configuration>: checksum.split: split checksum files; the installer reads one combined file`**
+
+Remove `checksum.split`: the installer reads one checksums file.
+
+**`<configuration>: no archive or uploaded binary; GoReleaser builds nothing to install`**
+
+The configuration archives nothing: every build skipped, or every archive
+`meta: true`.
+
+**`<configuration>: no archive with the id(s) <ids>; the ids are <known ids>`**
+
+The `ids` input names an archive the configuration doesn’t have. Use one of
+the ids the message lists: the `id` of an entry of `archives`, `default`
+unless set.
+
+**`<configuration>: <os/arch> has the archives <name> (id <id>) and <name> (id <id>); choose one with the ids input`**
 
 Two entries of `archives` build for the same platform. Set `ids` to the one
 the installer should download; see
 [one build per platform](/model/#one-build-per-platform).
 
-**`artifacts.json: <os/arch> has <n> uploaded binaries (<name>, …); the installer downloads one file per platform, put the binaries in an archive`**
+**`<configuration>: <os/arch> has <n> uploaded binaries (<name>, …); the installer downloads one file per platform, put the binaries in an archive`**
 
 `formats: [ binary ]` with several builds uploads a file per build, and the
 installer downloads one file per platform, whatever the builds’ CPU levels.
 Put the builds in one archive, or choose one archive with `ids`.
 
-**`artifacts.json: "<name>" is not a plain file name`**
+**`<configuration>: "<name>" is not a plain file name`**
 
 An archive name holds a space or another character the installer doesn’t
 quote. Change `name_template`.
 
-**`artifacts.json: <name>: format "<format>" is not one the installer unpacks (…)`**
+**`<configuration>: <name>: format "<format>" is not one the installer unpacks (…)`**
 
 A format such as plain `xz` or `7z`, and the only format of that archive: a
-second, supported format in `archives.formats` would have been taken
-instead. Use `tar.gz`, the default, or another of the list.
+second, supported format in `formats` would have been taken instead. Use
+`tar.gz`, the default, or another of the list.
 
-**`artifacts.json: <name> holds no binary; an archive of files only is nothing to install`**
-
-An archive of one platform with no builds in it. Leave it out with `ids`.
-
-**`artifacts.json: <name>: a gz holds one binary, not <n>`**
+**`<configuration>: <name>: a gz holds one binary, not <n>`**
 
 A `gz` archive of several builds. Use an archive format such as `tar.gz`.
 
-**`artifacts.json: <name>: binary "<path>" is not a plain path`**, **`artifacts.json: <name>: wrap_in_directory "<path>" is not a plain path`**
+**`<configuration>: <name>: binary "<path>" is not a plain path`**, **`<configuration>: <name>: wrap_in_directory "<path>" is not a plain path`**
 
 A binary or the wrapping directory holds `.`, `..` or a character the
 installer doesn’t quote. Change the `binary` of the build, or
 `wrap_in_directory`.
 
-**`artifacts.json: <name> is not in the checksums file; add its id to checksum.ids, or leave it out with the ids input`**
+**`<configuration>: <name>: the binaries <path> and <path> both install as <base name>, one over the other; give the builds different binary names`**
+
+Two builds in one archive have binaries of the same file name in different
+directories. The installer puts every binary into one directory under its
+base name, so the second would overwrite the first. Give the builds
+different `binary` names.
+
+**`<configuration>: <name> is not in the checksums file; add its id to checksum.ids, or leave it out with the ids input`**
 
 `checksum.ids` leaves this archive out of the checksums file, so the
 installer could never verify it. Add the archive’s id to `checksum.ids`, or
 remove `checksum.ids`; or choose other archives with `ids`.
 
-**`artifacts.json: the <archive|binary|directory|checksums file> <name> holds <version> inside a longer number; the installer cannot tell the version in it`**
-
-The version touches other digits in the name, as `1.2.3` in
-`tool_11.2.30_linux.tar.gz` or `tool-1.2.3` followed by a build number. Put a
-separator around `{{ .Version }}` in the name template, such as `_` or `-`.
-
-**`artifacts.json: no checksum file; the installer verifies every download, keep checksum enabled`**
-
-`checksum.disable: true`. Remove it: the installer verifies every archive.
-
-**`artifacts.json: split checksum files (checksum.split); the installer reads one combined file`**, **`artifacts.json: <n> checksum files (checksum.split); the installer reads one combined file`**
-
-Remove `checksum.split`: the installer reads one checksums file.
-
-**`artifacts.json: checksum file "<name>" is not a plain file name`**
+**`<configuration>: checksum file "<name>" is not a plain file name`**
 
 Change `checksum.name_template`.
 
-**`artifacts.json: archives checksummed with <algorithm> and <algorithm>`**, **`artifacts.json: checksum algorithm <algorithm> is not one the installer verifies (sha256, sha512)`**
+**`<configuration>: checksum algorithm <algorithm> is not one the installer verifies (sha256, sha512)`**
 
 Set `checksum.algorithm` to `sha256`, the default, or `sha512`; `sha3-256`,
 `blake2b` and the others are not verified by the installer.
 
-**`artifacts.json: two platforms share a file name`**
+**`<configuration>: two platforms share a file name`**
 
 `name_template` doesn’t name the platform. Put `{{ .Os }}` and `{{ .Arch }}`
 in it, and `{{ .Arm }}` for arm.
+
+**`metadata.json: version <version> is not the version of <tag>: a snapshot run, a prefixed tag or a version template, not a release whose installer computes its version from its tag`**
+
+The metadata is of `goreleaser release --snapshot`, of a tag with a prefix,
+or of a release whose `version_template` changes the version. Publish from
+a `vX.Y.Z` tag whose version is the tag without its `v`; the render command
+accepts a snapshot.
+
+**`metadata.json: project_name "<name>" is not a plain name`**, and the same of `tag` and `version`; **`metadata.json: not an object`**, **`artifacts.json: not a list`**, **`<file>: not JSON: <reason>`**
+
+The files are not GoReleaser’s, or name the project with characters the
+installer doesn’t quote. Use the files GoReleaser wrote, unchanged.
 
 **`<value>: not a plain name`**
 
@@ -302,9 +368,11 @@ id="$(gh api repos/octomation/maintainer -q .id)" \
 It reads the repository’s id and the variable, adds the pair, writes the
 value back with `PATCH`, which keeps the repositories the variable is
 shared with, and reads it again. Each step runs only when the one before
-succeeded, so a failed read never overwrites the variable. When the last
-step fails, another edit ran at the same time: run the command again. When
-the name is not yours, the gate is not the problem: set another `name`.
+succeeded, so a failed read never overwrites the variable. The last step
+shows the pair is there; it doesn’t make two edits at the same time safe,
+so one owner edits the variable at a time, while no publication of the name
+runs (see [administering the registry](/reference/#administering-the-registry)).
+When the name is not yours, the gate is not the problem: set another `name`.
 
 **`<catalog> has no PUB_INSTALL shared with it, so it admits no installer. If <org> has PUB_INSTALL, its owner shares it with the catalog: …. If it has none, the owner creates it with the first installer: …. Then run the job again.`**
 
@@ -379,10 +447,10 @@ points, or one with an ASCII character, a letter or a digit in it. The record ha
 `"emoji": null`, and the installer is published. Start the description
 with a single emoji to show one.
 
-**`<owner>/<repo>: the homepage "<url>" is not a plain https URL; the record goes without one`**
+**`<owner>/<repo>: the homepage "<url>" is not an https URL with a host and plain characters; the record goes without one`**
 
-A warning: the repository’s homepage is not https, or holds a space or
-another character the schema doesn’t take. The record has `"url": null`,
+A warning: the repository’s homepage is not https, has no host, or holds a
+space or another character the schema doesn’t take. The record has `"url": null`,
 and the installer is published. Set an https homepage in **About** on the
 repository’s page.
 
@@ -405,29 +473,73 @@ Linux or macOS, amd64 or arm64; rerun after a failed download; a sha256
 that differs is an archive that is not the pinned one, and nothing was
 written.
 
+## Since
+
+**`<tag> installs from <tag>, no longer from <since>: <why>; set the input since to …`**
+
+A warning, and the run publishes: the range of the installer starts again
+at this release, because a stable release in between was never published
+through the action, the layout changed, or the pair in the catalog was not
+whole. If the releases in between keep the layout of this one, publish it
+again with the input `since` set to the oldest of them; the action checks
+their files.
+
+**`<catalog>: the installer of <tag> says it installs from <since>, and <this tag> is of another layout: set the input since to <tag>, or to a release after <this tag> that you vouch for, and publish <tag> again`**
+
+A late publication of an older release shows that the catalog’s installer
+claims a range it is wrong about. Nothing is written. Dispatch the
+publication of `<tag>` with `since` set as the message says, from a
+workflow that has the input (see the
+[dispatch](/quick-start/#publish-a-tag-again)); a rerun of the old run
+keeps the old input.
+
+**`since <since>: <owner>/<repo> has no published stable release <since>`**
+
+The claim names no release. Pass the tag of a published stable release.
+
+**`since <since>: <owner>/<repo> <release> has no <files>, which the installer of <tag> would ask for; set since to a release after <release>`**
+
+A release in the claimed range has another layout. Claim a later release.
+
+**`since <since>: the installer of <older> in catalog/<name> is of another layout than <tag>, and <older> is not older than <since>; set since to a release after <older>`**
+
+The record the run replaces shows a release of another layout inside the
+claimed range. Claim a release after it.
+
+**`<owner>/<repo>: the releases are not readable with the github-token`**
+
+The action reads the project’s releases to keep or check `since`. Keep
+`github-token` the workflow’s token, or one that reads the repository.
+
 ## The catalog
 
-**`<catalog>: dist/<name> installs <other>, not <owner>/<repo>; set the name input, or a maintainer moves it`**
+**`catalog/<name> holds the installer of <other> (repository <id>); <catalog> admits <name> for <owner>/<repo> now, so this run replaces it`**, **`catalog/<name> holds no readable record; this run replaces what is there`**
 
-The name belongs to another repository. Set `name` to a name of your own;
-if the other repository is a former home of the project, ask a catalog
-maintainer to move it. A repository renamed or moved on GitHub keeps its
-name in the catalog without this message: its record holds the same
-repository id, or GitHub serves the installer’s old `# source:` as the same
-repository.
+Notices: the gate gave the name to this repository, and the run replaces
+what another repository, or a hand, left there.
 
-**`<catalog>: dist/<name> was not generated for <owner>/<repo>; a maintainer has to look at it`**
+**`catalog/<name> is not a whole pair: <problems>. This run writes it again`**
 
-The file is neither an installer of the action nor a godownloader script:
-a hand-written script under the same name. Choose another `name`, or ask a
-catalog maintainer.
+A warning: the directory has a stray file, misses the installer, or holds
+an installer that disagrees with the record. The run writes the pair again
+and deletes the rest.
 
-**`<catalog>: dist/<name> is not a file; a maintainer has to look at it`**, **`<catalog>: catalog/<name>/index.json is not a file; a maintainer has to look at it`**
+**`catalog/<name> holds the record of <newer>, newer than <tag>, and the pair is not whole: <problems>. This run cannot make the installer of <newer>: rerun the release of <newer>`**
 
-A directory has the name, such as `vendor`, or stands where the record
-goes. Choose another `name`, or ask a catalog maintainer.
+Nothing is written: the installer of the newer release is the one to
+repair. Rerun the `install` job of that release, or dispatch it.
 
-**`<catalog>: no main branch, or the token can't read it`**, **`<catalog>: blob <sha> of dist/<name> not found`**
+**`catalog/<name> would not pass install-action check after this commit: <problems>`**
+
+The directory the commit would leave fails the catalog’s check. Nothing was
+written; it is a bug of the action: report it with the lines.
+
+**`<catalog>: catalog/<name> is not a directory; a maintainer has to look at it`**, **`<catalog>: catalog/<name>/<path> is nested too deep; a maintainer has to look at it`**
+
+A file stands where the directory goes, or the directory holds a deep
+tree. A catalog maintainer removes it.
+
+**`<catalog>: no main branch, or the token can't read it`**
 
 The token can’t read the catalog. Mint it with the catalog’s `owner` and
 `repositories`, such as `owner: octolab` and `repositories: install`, and
@@ -449,46 +561,84 @@ job.
 `metadata.json` has no full commit hash, and GitHub has no commit for the
 tag. Check that the tag exists on GitHub.
 
-## The render command
+## The render and check commands
 
 **`--repository: unknown is not owner/name`**
 
 The command found no repository: no `--repository`, no `GITHUB_REPOSITORY`,
 no `origin` remote on GitHub. Pass `--repository OWNER/NAME`.
 
-**`--dist and --release exclude each other`**
+**`--dist and --release exclude each other`**, **`--config FILE makes a preview; --dist reads the config.yaml GoReleaser wrote there`**
 
-Pass one of them.
+Pass one source.
 
-**`the installer names the URL it is served from: set --catalog-url, or --catalog`**, **`--catalog <value> is not owner/name`**, **`--catalog-url "<url>" is not a plain https URL: letters, digits and . _ ~ : / % + - only`**
+**`--config FILE needs --tag TAG: the release the preview names its files after`**, **`--tag goes with --config FILE; --dist and --release take the tag of the release`**
 
-The installer prints its own URL, so the command needs the catalog: pass
-`--catalog OWNER/NAME`, whose website on GitHub names the site, or
-`--catalog-url https://install.octolab.org/` to preview another site, or
-without GitHub. `note: <catalog> names no website: …` on stderr is the
-notice of the action: the installer names its raw file on GitHub.
+A preview names its files after a tag you give; the other sources have
+their own.
 
-**`<catalog>: the catalog is not readable on GitHub; set GITHUB_TOKEN for a private one`**, **`… with the token`**
+**`<file>: not found`**
 
-`render` reads the website of `--catalog` from GitHub, and GitHub does not
-show the repository: a typo in the name, or a private catalog read without
-a token that may read it. Exit code 1. The action's `render` says the same
-of `catalog-repository` with its `github-token`.
+The `--config` file doesn’t exist.
 
-**`unknown command <command>`**, **`Unknown option '<flag>'`**
+**`--since <since> is later than <tag>`**
 
-The usage follows the message. The only command is `render`.
+`--since` is no later than the tag of the release.
+
+**`unknown command <command>`**, **`Unknown option '<flag>'`**, **`--gate takes required, not <value>`**
+
+The usage follows the message. The commands are `render` and `check`.
+
+**`preview: the installer of <tag> made from <file> with the defaults of GoReleaser v2.20.3; nothing GoReleaser built is compared with it`**
+
+Not an error: `--config FILE --tag TAG` previews a configuration.
 
 **`note: <version> is a snapshot of <tag>; the installer names files by the version of the release it installs`**
 
 Not an error: the dist directory is of a snapshot, and the installer is
 printed anyway.
 
+**`PUB_INSTALL is not set: --gate required checks every record against it`**
+
+`check --gate required` runs without the variable, or with an empty one:
+pass it in the environment, from `vars` in a workflow.
+
+**`<n> record(s): each a whole pair; their admission is not checked: PUB_INSTALL is not set, and --gate required makes that a failure`**
+
+Not an error: the check passed without the gate, as on a pull request from
+a fork, and says what it left out. A deploy runs with `--gate required`.
+
+**`catalog/<name>/<file>: a file the contract does not name; the directory holds index.json and install.sh only`**, **`catalog/<name>: no install.sh`**, **`catalog/<name>: no index.json`**
+
+A stray or missing file. The next publication of the name writes the pair
+and deletes the rest; a catalog maintainer can do the same by hand.
+
+**`catalog/<name>/index.json does not pass schema/install.cue: …`**, **`catalog/<name>/index.json: the record of <other> in the directory of <name>`**, **`catalog/<name>/index.json: since <since> is later than tag <tag>`**, **`catalog/<name>/index.json: project.url "<url>" is not an https URL with a host`**
+
+A record the contract refuses: written by hand, or by a writer of another
+schema. Fix it, or publish the name again.
+
+**`catalog/<name>/install.sh does not agree with index.json: <key> is <value> in index.json, <value> in install.sh; …`**, **`install.sh is not an installer of install-action`**
+
+The pair was edited apart. Publish the name again.
+
+**`catalog/<name>: PUB_INSTALL does not admit <name>`**, **`catalog/<name>: PUB_INSTALL admits <name> for another repository; the record is of <owner>/<repo> (repository <id>)`**
+
+A record the gate doesn’t admit: a name removed from the variable before
+its record was taken over, or given to another repository. Follow the
+[administration](/reference/#administering-the-registry) of the registry.
+
 ## The installer
 
 The installer prints its messages to stderr, prefixed with the project’s
 name: `maintainer: error: …`. `-d` logs each download and the checksum, `-x`
 traces every command.
+
+**`this installer installs <name> from <since>; older releases are at https://github.com/<owner>/<repo>/releases`**
+
+The tag is older than the oldest release this installer installs: an older
+release may name its archives another way. Download it from the release
+page, or ask the project to vouch for it with `since`.
 
 **`neither curl nor wget is installed`**
 
@@ -521,9 +671,10 @@ for the platform.
 **`cannot download <url>`**
 
 The archive or the checksums file is missing from the release, or the
-network failed. A tag of a release that named its files another way than the
-release the script was generated from fails here: install that tag from its
-archive by hand.
+network failed. A release that named its files another way than the
+release the script was generated from, inside the range it claims, fails
+here: install that tag from its archive by hand, and tell the project, whose
+range is wrong about it.
 
 **`<checksums> has no sha256 for <file>`**, **`<file>: sha256 is <got>, <checksums> expects <want>`**
 
@@ -559,9 +710,9 @@ file with exactly one name; tell the project.
 
 **`<file>: <path> is a symbolic link`**, **`<file> has no <path>`**
 
-The archive doesn’t hold the binary where the release’s `artifacts.json` said
-it would. The release’s archives changed after the script was generated:
-tell the project, whose next release publishes a matching installer.
+The archive doesn’t hold the binary where the configuration said it would.
+The release’s archives changed after the script was generated: tell the
+project, whose next release publishes a matching installer.
 
 **`install: cannot create regular file '<bindir>/<binary>': Permission denied`**
 

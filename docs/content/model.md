@@ -1,66 +1,183 @@
 ---
 title: The release model
-description: What the action reads from GoReleaser's metadata.json and artifacts.json, and the model it builds. Which artifacts count, the platform key, the most compatible build, the ids input, ${TAG} and ${VERSION} in names, the checksums file, and every refusal.
+description: How the action makes the installer from a project's GoReleaser configuration, with the defaults of GoReleaser v2.20.3. Where the configuration comes from, the keys it reads, the templates it understands, the witness of what GoReleaser built, the project's side of the contract, the platform key, the most compatible build, the ids input, ${TAG} and ${VERSION}, the checksums file, and every refusal.
 ---
 
 # The release model
 
-The action never reads `.goreleaser.yml`. It reads the two files GoReleaser
-writes to its `dist` directory for every run: `metadata.json`, the release,
-and `artifacts.json`, everything the run built. In them every default,
-template and override of the configuration is already applied, so the
-installer installs what GoReleaser built and nothing else.
+The action makes the installer from the project’s GoReleaser configuration,
+`.goreleaser.yml`, as godownloader did before it: GoReleaser builds the
+archives from the configuration, and the action turns the same configuration
+into the script that installs them, with GoReleaser’s defaults where the
+configuration says nothing. Then it checks its reading against what
+GoReleaser built for the release at hand, `metadata.json` and
+`artifacts.json`: the witness. A configuration the action reads one way and
+GoReleaser another is a refusal, never a wrong installer.
 
-From the two files the action builds the release model: what an installer
-needs to know about one release. This page is its contract;
-`scripts/artifacts.mjs` implements it.
+What the action makes of a configuration is the release model: what an
+installer needs to know about the releases of a project. This page is its
+contract; `scripts/config.mjs`, `scripts/template.mjs` and
+`scripts/artifacts.mjs` implement it.
 
-## metadata.json
+## The project’s side
 
-| Key | Used as |
+One installer serves a project’s releases from the first to the current
+one, because the project keeps its configuration, and so its inventory,
+uniform: the same archives, formats, binaries, wrapping directory and
+checksums file in every release, up to the version in the names. That is
+the project’s side of the contract, and a requirement on every project that
+connects install-action. The action makes the installer of one release and
+names it after that release; it can’t know what earlier releases held.
+
+- **The installer’s range is `since`.** The record and the installer hold
+  `since`, the oldest release the installer is said to install. The action
+  keeps it while the next releases have the same layout and every stable
+  release in between was published through it; otherwise it starts again
+  at the release at hand. The input `since` is the project’s word for the
+  range, which the action checks against the releases on GitHub.
+  [What the action does](/publish/#since-how-far-back-an-installer-goes)
+  has every rule.
+- **A change of layout is noticed.** A release whose layout differs from
+  the record’s starts its own range, with a warning; a late publication of
+  an older release that the range is wrong about fails and says how to
+  repair it. The installer answers a tag before `since` with where the
+  older releases are, instead of a failed download.
+
+## Where the configuration comes from
+
+| Path | The configuration | Defaults | The witness |
+|:--|:--|:--|:--|
+| `publish` with `dist`, `render --dist DIR` | `DIR/config.yaml`, which GoReleaser writes with every default applied | those of the GoReleaser that built the release | `DIR/metadata.json` and `DIR/artifacts.json` |
+| `publish` without `dist`, `render --release TAG` | the configuration of the repository at the tag: the first of `.goreleaser.yml`, `.goreleaser.yaml`, `goreleaser.yml`, `goreleaser.yaml`, or the path of the input `config` (`--config`) | the action’s table, of GoReleaser v2.20.3 | `metadata.json` and `artifacts.json` among the release’s assets, `release.include_meta: true` |
+| `render --config FILE --tag TAG` | the file | the action’s table | none: a preview |
+
+Every publication has the full witness. A preview says so on stderr,
+`preview: the installer of <tag> made from <file> with the defaults of GoReleaser v2.20.3; nothing GoReleaser built is compared with it`.
+
+The configuration must be of `version: 2`; any other is refused. The action
+reads YAML with the pinned `cue` (`cue export --out json`), the tool it
+already runs for the record: anchors and merge keys work, and no npm
+dependency is added.
+
+## What is read
+
+| Key | |
 |:--|:--|
-| `project_name` | the project’s name in the installer’s messages |
-| `tag` | the release tag, `vX.Y.Z`; must be `source-tag` when publishing |
-| `version` | the version; must be the tag without its `v` |
-| `commit` | the released commit, in the catalog commit’s message; kept only when it is a hex hash of 7 to 64 digits, else left out |
+| `project_name` | the project’s name; required, since GoReleaser guesses it from files the action doesn’t read. With a witness, the `project_name` of `metadata.json` stands in when the configuration has none |
+| `builds[]` | `id`, `binary`, `builder` (only `go`), `buildmode` (not `c-shared` or `c-archive`), `skip`, `targets`, else `goos`, `goarch`, the variants `goamd64` `go386` `goarm` `goarm64` `gomips` `goppc64` `goriscv64`, and `ignore` |
+| `universal_binaries[]` | `id`, `ids`, `name_template`, `replace` |
+| `archives[]` | `id`, `ids` (and the deprecated `builds`), `formats` (and `format`), `format_overrides`, `name_template`, `wrap_in_directory`, `strip_binary_directory`, `allow_different_binary_count`, `meta` |
+| `checksum` | `name_template`, `algorithm`, `ids`, `disable`, `split` |
 
-`project_name`, `tag` and `version` must be plain names: letters, digits and
-`._+-`. A version that is not the tag’s is a snapshot run
-(`goreleaser release --snapshot`): publishing refuses it, the render command
-accepts it with a note.
+Nothing else of the configuration counts: `release`, `brews`, `nfpms`,
+`signs`, hooks and the rest are GoReleaser’s business.
 
-## Which artifacts count
+### The defaults
 
-An artifact of `artifacts.json` is installable when it is:
+Where the configuration leaves a key out, the action uses the default of
+GoReleaser v2.20.3, the version this repository’s `ci` pins, from its
+sources:
 
-- an `Archive`: what `archives` builds, in any format the installer unpacks;
-- an uploaded binary: a `Binary` whose `extra.Format` is `binary`, which is
-  how GoReleaser v2 lists an archive with `formats: [ binary ]`, or an
-  `UploadableBinary` of older releases.
+| Key | Default |
+|:--|:--|
+| `builds` | one build, of id `project_name` and binary `project_name` |
+| `goos`, `goarch` | `linux darwin windows`, `amd64 arm64 386`, without the pairs Go doesn’t build |
+| the variants | `goamd64: v1`, `go386: sse2`, `goarm: 6`, `goarm64: v8.0`, `gomips: hardfloat`, `goppc64: power8`, `goriscv64: rva20u64` |
+| the binary of windows | with `.exe`; of `wasm`, with `.wasm` |
+| `archives` | one archive, of id `default`, `formats: [ tar.gz ]`, every build |
+| `archives[].name_template` | `{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}{{ with .Mips }}_{{ . }}{{ end }}{{ if not (eq .Amd64 "v1") }}{{ .Amd64 }}{{ end }}`; with `binary` among the formats, `{{ .Binary }}_…` |
+| `universal_binaries[]` | id `project_name`, `ids` its id, `name_template: '{{ .ProjectName }}'` |
+| `checksum` | `algorithm: sha256`, `name_template: '{{ .ProjectName }}_{{ .Version }}_checksums.txt'`, every archive |
 
-A `Binary` without `extra.Format` is a build output, not an asset of the
-release, and doesn’t count. Neither do the checksums file, the metadata,
-Homebrew formulas, packages, signatures, SBOMs or anything else: the
-installer installs binaries from archives.
+GoReleaser of another version may differ. On the path with `dist`, the
+defaults are those of the GoReleaser that ran; on the path without, the
+witness turns a difference into a refusal that names it. Nothing more is
+promised across GoReleaser v2.
 
-An archive of files only, `meta: true` in `archives`, has no platform and no
-binaries: it is skipped, not refused.
+## Templates
 
-The `ids` input narrows the installable artifacts to the archives with those
-ids, `extra.ID` in `artifacts.json`, the `id` of an entry of `archives`. An
-id that no archive or uploaded binary has is refused, and the refusal lists
-the ids the release has.
+GoReleaser’s names are Go templates. The action evaluates them itself, in a
+closed subset, so that every name it writes into the installer is the same
+for every release, but for the tag and the version:
+
+- **Fields**: `.ProjectName`, `.Binary`, `.Os`, `.Arch`, `.Arm`, `.Arm64`,
+  `.Amd64`, `.I386`, `.Mips`, `.Ppc64`, `.Riscv64`, `.Version`, `.Tag`.
+- **Functions**: `eq`, `ne`, `and`, `or`, `not`, `title`, `tolower`,
+  `toupper`, `replace`, `trimprefix`, `trimsuffix`, `trim`; pipes, `if`,
+  `else if`, `with`, comments and trim markers. `title` takes one word of
+  ASCII letters and digits and gives what GoReleaser gives: its first
+  letter up, every other letter down (`linux` is `Linux`, `macOS` is
+  `Macos`, `386sx` is `386Sx`); anything else, `a.b` or `x86_64`, is
+  refused, since GoReleaser breaks such words by Unicode rules the action
+  doesn’t follow.
+- **The release is written out, never decided on.** `.Version` becomes
+  `${VERSION}` in the installer, `.Tag` becomes `${TAG}`. They, and every
+  value made from them, such as a `binary` that holds `.Version`, may only
+  be written into a name: a condition over them, or a function of them, is
+  refused, in every branch, taken or not, since another release would take
+  another branch.
+- **Anything else is refused by name**: `.Env`, `.Date`, `.Commit`,
+  `.Major`, `.RawVersion`, `.Var`, variables, numbers, `printf`,
+  `envOrDefault`, `range`, `template`, and a field GoReleaser does not set
+  where it is used, such as `.Os` in `checksum.name_template`. A name with
+  `$` is refused too: the installer could not write it.
+- **Every other key is plain.** A template in a key the model reads that is
+  not a name, `skip: '{{ eq .Version "1.2.3" }}'` or
+  `checksum.disable: '{{ … }}'`, is refused with the key named: a release
+  must decide nothing about what is built.
+
+A literal version in a name, `tool_1.2.3_{{ .Version }}`, stays a literal.
+
+## The witness
+
+On every path but the preview, the model of the configuration, its names
+expanded for the release’s tag and version, is compared with the model read
+from `artifacts.json`, whole and in both directions, for the chosen archive
+ids:
+
+- the same set of platforms;
+- for each platform, the file name, the format, the binaries and the
+  wrapping directory;
+- the checksums file and its algorithm, and every chosen file in it.
+
+The first difference refuses:
+`<configuration> does not describe <tag>: <os/arch>: the configuration gives <X>, GoReleaser built <Y>`.
+`metadata.json` gives the tag, the version and the commit; its version must
+be the tag without its `v`. What this proves: the configuration, as the
+action reads it, describes this release; for another release it holds as
+far as nothing in the model depends on the release, which the template rules
+make true.
+
+## Which archives count
+
+From the builds and the archives, the model takes what the installer can
+download:
+
+- an archive: an entry of `archives` in a format the installer unpacks;
+- an uploaded binary: an entry with `formats: [ binary ]`, one file per
+  build;
+- a universal binary of `universal_binaries`, `darwin/all`; with
+  `replace: true` it replaces the darwin builds it is made of.
+
+An archive of files only, `meta: true`, is left out. A build with `skip`
+is left out, and an archive that takes no build has nothing for that
+platform. `format_overrides` apply to a `goos` by prefix, as in GoReleaser,
+and the format `none` leaves the platform out.
+
+The `ids` input narrows the archives to those with these ids, the `id` of
+an entry of `archives`, `default` unless set. An id that no archive has is
+refused, and the refusal lists the ids there are.
 
 ## The platform
 
-Each installable artifact has a platform, its `goos` and `goarch`:
+Each archive has a platform, its `goos` and `goarch`:
 
-| Artifact | Platform |
+| Build | Platform |
 |:--|:--|
 | `goos: linux`, `goarch: amd64` | `linux/amd64` |
 | `goos: linux`, `goarch: arm`, `goarm: 7` | `linux/armv7` |
 | `goos: linux`, `goarch: arm`, no `goarm` | `linux/armv6`, GoReleaser’s default |
-| `goos: darwin`, `goarch: all` | `darwin/all`: a universal binary |
+| a universal binary | `darwin/all` |
 | `goos: windows`, `goarch: amd64` | `windows/amd64` |
 
 A platform is lowercase letters and digits on both sides of the slash; the
@@ -77,10 +194,10 @@ one: it runs on every machine of that architecture. The same holds for
 numbers, `power8` before `power10`, and a software floating point comes
 before a hardware one.
 
-An archive in several formats, `archives.formats: [ tar.gz, zip ]`, is one
-archive per format on the same platform. Formats the installer unpacks
-win: an unsupported one, plain `xz` for instance, is left aside, and refused
-only when it is the only format. Among the rest the model takes the one most
+An archive in several formats, `formats: [ tar.gz, zip ]`, is one archive
+per format on the same platform. Formats the installer unpacks win: an
+unsupported one, plain `xz` for instance, is left aside, and refused only
+when it is the only format. Among the rest the model takes the one most
 machines unpack without extra tools, in this order: `tar.gz`, `tgz`, `tar`,
 `tar.xz`, `txz`, `zip`, `tar.zst`, `tzst`, `gz`, `binary`.
 
@@ -91,28 +208,31 @@ choose, and refuses; the `ids` input chooses:
 ```yaml
 with:
   token: ${{ steps.catalog.outputs.token }}
+  catalog-repository: octolab/install
   ids: default
 ```
 
-Uploaded binaries of several builds on one platform, distinct
-`extra.Binary`, are refused too, even on different CPU levels: the installer
-downloads one file per platform. Put the binaries in an archive. One build
-uploaded on two levels is one binary: the model takes the most compatible
-level.
+Uploaded binaries of several builds on one platform are refused too, even
+on different CPU levels: the installer downloads one file per platform. Put
+the binaries in an archive.
 
 ## What a platform holds
 
 | Field | From |
 |:--|:--|
-| file | the artifact’s `name`, templated |
-| format | `extra.Format` of an archive; `binary` for an uploaded binary |
-| binaries | `extra.Binaries` of an archive, unique and sorted, templated; for an uploaded binary, `extra.Binary` with `extra.Ext`, as `hello.exe` |
-| wrap | `extra.WrappedIn`, the directory of `wrap_in_directory`, templated |
+| file | the archive’s `name_template` with its format’s extension; for an uploaded binary, the name with the `.exe` of windows |
+| format | the archive’s format, after `format_overrides` |
+| binaries | the `binary` of every build in the archive, with `.exe` on windows, under its path unless `strip_binary_directory`; for an uploaded binary, the binary’s base name |
+| wrap | `wrap_in_directory`: `true` is the archive’s name without its extension, a template is evaluated, `false` or none is no directory |
 
 A file name holds letters, digits and `._+-` only, a binary or the wrapping
 directory may be a path of such names, without `.` or `..`. Every binary of
-an archive is installed; a `gz` or an uploaded binary holds exactly one, and
-is never wrapped in a directory.
+an archive is installed, into one directory under its base name: two
+binaries of one platform with the same base name, `one/tool` and
+`two/tool`, are refused, since one would overwrite the other. A `gz` or an
+uploaded binary holds exactly one, and is never wrapped in a directory. An archive whose platforms hold different
+numbers of binaries is refused unless `allow_different_binary_count`, as
+GoReleaser refuses it.
 
 The formats are those the installer unpacks: `tar.gz`, `tgz`, `tar.xz`,
 `txz`, `tar.zst`, `tzst`, `tar`, `zip`, `gz` and `binary`. Two platforms
@@ -120,52 +240,57 @@ can’t share a file name: the installer would download one file for both.
 
 ## ${TAG} and ${VERSION}
 
-The installer installs the latest release, not only the one it was generated
-from, so the names in it are templates. In every file name, binary and
-wrapping directory, and in the checksums file’s name, each occurrence of the
-tag becomes `${TAG}`, then each occurrence of the version becomes
-`${VERSION}`, but only where no digit touches it:
+The installer installs the latest release, not only the one it was made
+from, so the names in it are templates: `{{ .Version }}` in the
+configuration is `${VERSION}` in the installer, `{{ .Tag }}` is `${TAG}`.
 
-| In v1.2.3 | In the installer |
+| Template | In the installer |
 |:--|:--|
-| `maintainer_1.2.3_linux-amd64.tar.gz` | `maintainer_${VERSION}_linux-amd64.tar.gz` |
-| `hello-v1.2.3-linux-armv7.tar.gz` | `hello-${TAG}-linux-armv7.tar.gz` |
-| `hello_1.2.3_checksums.txt` | `hello_${VERSION}_checksums.txt` |
-| `tool_11.2.30_linux.tar.gz` | refused: `1.2.3` only inside a longer number |
-
-A name that still holds the version inside a longer number, after the
-replacement, is refused: the installer could not tell the version in it, and
-would ask another release for a wrong file.
+| `{{ .ProjectName }}_{{ .Version }}_{{ .Os }}-{{ .Arch }}` | `maintainer_${VERSION}_linux-amd64.tar.gz` |
+| `{{ .ProjectName }}-{{ .Tag }}-{{ .Os }}-{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}` | `hello-${TAG}-linux-armv7.tar.gz` |
+| `{{ .ProjectName }}_{{ .Version }}_checksums.txt` | `hello_${VERSION}_checksums.txt` |
 
 The installer sets `TAG` to the release it resolves and `VERSION` to the tag
-without its `v`. A release that names its files another way than the release
-the installer was made from needs its own installer: its release job
-publishes it.
+without its `v`. A tag with a prefix, or a version template of GoReleaser’s
+own, gives a version that is not the tag’s, and is refused: the installer
+computes the version from the tag.
 
 ## The checksums file
 
 The installer verifies every download, so the release needs GoReleaser’s
 checksums file, and exactly one:
 
-- no `Checksum` artifact is refused: keep `checksum` enabled, it is by
-  default;
+- `checksum.disable` is refused: keep `checksum` enabled, it is by default;
 - `checksum.split` is refused: it writes a digest file per artifact, and
-  the installer reads one combined file; so are two checksums files of any
-  other origin;
-- every archive the installer downloads must be in that file: GoReleaser
-  records it as `extra.Checksum`, `algorithm:hex`, on exactly the artifacts
-  it checksums. An archive without it is refused: add its id to
-  `checksum.ids`, or leave it out with `ids`;
-- the algorithm is the one of `extra.Checksum`, the part before the colon,
-  `sha3-256` too; all archives must agree,
-  and it must be `sha256`, GoReleaser’s default, or `sha512`. There is no
-  fallback: an algorithm the release doesn’t record is never assumed.
+  the installer reads one combined file;
+- every archive the installer downloads must be in that file: an archive
+  that `checksum.ids` leaves out is refused; add its id to `checksum.ids`,
+  or leave it out with the `ids` input;
+- the algorithm is `checksum.algorithm`, and must be `sha256`, GoReleaser’s
+  default, or `sha512`.
 
-The file’s name is templated like the archives’.
+The file’s name is `checksum.name_template`, written with `${VERSION}` and
+`${TAG}` like the archives’.
 
 ## The model of a release
 
-For octomation/maintainer v0.6.1, `tests/fixtures/maintainer`:
+octomation/maintainer, `tests/fixtures/maintainer`, has one build for
+darwin and linux, amd64 and arm64, one archive and a checksums file:
+
+```yaml
+version: 2
+project_name: maintainer
+builds:
+  - id: maintainer
+    binary: maintainer
+    goos: [ darwin, linux ]
+    goarch: [ amd64, arm64 ]
+archives:
+  - id: maintainer
+    formats: [ tar.gz ]
+    name_template: "{{.ProjectName}}_{{.Version}}_{{.Os}}-{{.Arch}}"
+checksum: { name_template: checksums.txt }
+```
 
 | Platform | File | Format | Binaries | Wrap |
 |:--|:--|:--|:--|:--|
@@ -177,7 +302,10 @@ For octomation/maintainer v0.6.1, `tests/fixtures/maintainer`:
 with `checksums.txt`, `sha256`. The fixture of the tests,
 `tests/fixtures/project`, exercises the rest: two binaries per archive, `v1`
 and `v3` amd64 builds, armv6 and armv7, a zip for Windows, wrapped archives,
-and a second archive of uploaded binaries that needs `ids`.
+and a second archive of uploaded binaries that needs `ids`;
+`tests/fixtures/matrix` holds real GoReleaser runs of the defaults,
+universal binaries and the formats, each compared with the action’s own
+table.
 
 ## Before publishing
 
@@ -189,34 +317,36 @@ is written.
 
 ## Refusals
 
-Every refusal exits 1 and names the reason; `<…>` are the release’s values.
-[Troubleshooting](/troubleshooting/#the-release-model) has the fix of each.
+Every refusal exits 1 and names the reason; `<…>` are the project’s values,
+and `<configuration>` is `.goreleaser.yml`, the path of `config`, or
+`dist/config.yaml`. [Troubleshooting](/troubleshooting/#the-release-model)
+has the fix of each.
 
-- `metadata.json: not an object`
-- `artifacts.json: not a list`
-- `<file>: not JSON: <reason>`
-- `metadata.json: project_name "<name>" is not a plain name`
-- `metadata.json: tag "<tag>" is not a plain tag`
-- `metadata.json: version "<version>" is not a plain version`
-- `metadata.json: version <version> is not the version of <tag>: a snapshot run, not a release`
-- `artifacts.json: no archive or uploaded binary; GoReleaser built nothing to install`
-- `artifacts.json: no archive with the id(s) <ids>; the ids are <known ids>`
-- `artifacts.json: <name> has no goos or goarch; leave it out with the ids input`
-- `artifacts.json: <name>: platform <os/arch> is not a plain os/arch`
-- `artifacts.json: <os/arch> has the archives <name> (id <id>) and <name> (id <id>); choose one with the ids input`
-- `artifacts.json: <os/arch> has <n> uploaded binaries (<name>, <name>); the installer downloads one file per platform, put the binaries in an archive`
-- `artifacts.json: "<name>" is not a plain file name`
-- `artifacts.json: <name>: format "<format>" is not one the installer unpacks (tar.gz, tgz, tar.xz, txz, tar.zst, tzst, tar, zip, gz, binary)`
-- `artifacts.json: <name> holds no binary; an archive of files only is nothing to install`
-- `artifacts.json: <name>: a gz holds one binary, not <n>`
-- `artifacts.json: <name>: binary "<path>" is not a plain path`
-- `artifacts.json: <name>: wrap_in_directory "<path>" is not a plain path`
-- `artifacts.json: <name> is not in the checksums file; add its id to checksum.ids, or leave it out with the ids input`
-- `artifacts.json: the <archive|binary|directory|checksums file> <name> holds <version> inside a longer number; the installer cannot tell the version in it`
-- `artifacts.json: no checksum file; the installer verifies every download, keep checksum enabled`
-- `artifacts.json: split checksum files (checksum.split); the installer reads one combined file`
-- `artifacts.json: <n> checksum files (checksum.split); the installer reads one combined file`
-- `artifacts.json: checksum file "<name>" is not a plain file name`
-- `artifacts.json: archives checksummed with <algorithm> and <algorithm>`
-- `artifacts.json: checksum algorithm <algorithm> is not one the installer verifies (sha256, sha512)`
-- `artifacts.json: two platforms share a file name`
+- `<configuration>: version <n>; the action reads GoReleaser configurations of version: 2`
+- `<configuration>: not YAML cue reads: <reason>`, `<configuration>: not a mapping`
+- `<configuration>: no project_name; … set project_name`
+- `<configuration>: project_name "<name>" is not a plain name`
+- `<configuration>: builds[<i>].builder: <builder>; the action reads the builds of Go`
+- `<configuration>: builds[<i>].buildmode: <mode> builds a library, not a program an installer installs`
+- `<configuration>: <key>: "<value>" is a template; the action reads a plain value here, so that a release decides nothing`
+- `<configuration>: <key> "<template>": <action>: <field or function>, which the action does not read: …`
+- `<configuration>: <key> "<template>": <action>: <function> takes .Version, which differs per release; …`, and the same of a condition over `.Version` or `.Tag`
+- `<configuration>: <key> "<template>": <action>: title takes "<value>"; the action title-cases a single word of ASCII letters and digits`
+- `<configuration>: <key>: its platforms hold different numbers of binaries, which GoReleaser refuses without allow_different_binary_count`
+- `<configuration>: checksum.disable: the installer verifies every download; keep checksum enabled`
+- `<configuration>: checksum.split: split checksum files; the installer reads one combined file`
+- `<configuration> does not describe <tag>: <os/arch>: the configuration gives <X>, GoReleaser built <Y>`
+- `<configuration>: no archive or uploaded binary; GoReleaser builds nothing to install`
+- `<configuration>: no archive with the id(s) <ids>; the ids are <known ids>`
+- `<configuration>: <os/arch> has the archives <name> (id <id>) and <name> (id <id>); choose one with the ids input`
+- `<configuration>: <os/arch> has <n> uploaded binaries (<name>, …); the installer downloads one file per platform, put the binaries in an archive`
+- `<configuration>: "<name>" is not a plain file name`
+- `<configuration>: <name>: format "<format>" is not one the installer unpacks (tar.gz, tgz, tar.xz, txz, tar.zst, tzst, tar, zip, gz, binary)`
+- `<configuration>: <name>: a gz holds one binary, not <n>`
+- `<configuration>: <name>: binary "<path>" is not a plain path`, and the same of `wrap_in_directory`
+- `<configuration>: <name>: the binaries <path> and <path> both install as <base name>, one over the other; give the builds different binary names`
+- `<configuration>: <name> is not in the checksums file; add its id to checksum.ids, or leave it out with the ids input`
+- `<configuration>: checksum algorithm <algorithm> is not one the installer verifies (sha256, sha512)`
+- `<configuration>: two platforms share a file name`
+- `metadata.json: version <version> is not the version of <tag>: a snapshot run, a prefixed tag or a version template, …`
+- `metadata.json: not an object`, `artifacts.json: not a list`, `<file>: not JSON: <reason>`

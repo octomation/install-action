@@ -20,8 +20,8 @@ state: OPEN
 stateReason: null
 duplicateOf: null
 createdAt: 2026-12-04T12:36:21Z
-updatedAt: 2026-12-04T13:12:49Z
-lastEditedAt: 2026-12-04T13:12:48Z
+updatedAt: 2026-12-04T18:48:19Z
+lastEditedAt: 2026-12-04T18:48:19Z
 closedAt: null
 ---
 
@@ -60,11 +60,11 @@ $ cue vet -c -d '#Record' node_modules/install-action/schema/install.cue catalog
 ## Acceptance criteria
 
 - [ ] The gate is `PUB_INSTALL`, a JSON object of installer name to repository id shared with the catalog alone; the id comes from GitHub and must match `GITHUB_REPOSITORY_ID`; a renamed repository stays admitted. Every failure refuses, a failure to read the variable too, and no message shows its value. A refusal prints the one command that admits the name and the rerun.
-- [ ] The record `catalog/<name>/index.json` is built from the release and the repository (its description is the card, its https homepage the URL), passes `cue vet` against `schema/install.cue` before anything is written, and goes into the same commit as `dist/<name>`. No `.github/card.json`, no icon or preview files, no catalog tags; `catalog-tag` is gone.
-- [ ] The npm package ships `schema/`; a catalog can pin `github:octomation/install-action#v0.3.0` and vet its records with it.
-- [ ] `catalog-repository` is required to publish and is all a publisher names: the catalog owns its address, the website of its repository on GitHub, read at every publication; without one the installer names its raw file on GitHub. Nothing in the action names a catalog, and `render` reads the same website.
+- [ ] The record `catalog/<name>/index.json` is built from the release and the repository (its description is the card, its https homepage the URL), passes `cue vet` against `schema/install.cue` before anything is written, and goes into the same commit as the installer, `catalog/<name>/install.sh`: the action's own directory holds exactly these two files, and a publication reads and writes nothing else of the catalog. No `.github/card.json`, no icon or preview files, no catalog tags; `catalog-tag` is gone.
+- [ ] The npm package ships `schema/`, `install-action check` and `examples/catalog/`; a catalog pins `github:octomation/install-action#v0.3.0` and runs the check before it deploys, and `publish` runs the same check on its directory before the commit.
+- [ ] `catalog-repository` is required to publish and is all a publisher names. The installer names no address: the catalog serves it where it decides, and never parses it. Nothing in the action names a catalog or reserves a name.
 - [ ] `scripts/hub-kit.mjs`, its fixtures and its test are removed; AGENTS.md, README.md and the site describe the new contract.
-- [ ] The installer still installs any release tag whose archives keep their names.
+- [ ] The installer is made from the project's GoReleaser configuration with the defaults of the GoReleaser `ci` pins, checked against `metadata.json` and `artifacts.json` of the release; it installs every release from `since` on, which the record holds and the action keeps or the project claims, and answers an older tag with where the older releases are.
 
 ## Out of scope
 

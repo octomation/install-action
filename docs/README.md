@@ -33,15 +33,15 @@ For a production server: `npm run build`, then `npm start`.
 | `content/index.mdx` | The landing page: the hero, the release stage, one section per idea, the release workflow, the release band, the install band |
 | `components/release.jsx` | The landing’s illustrations: the release stage, the job, the decision, the platform and the header. The maintainer release is `tests/fixtures/maintainer`, the hashes and the platform demo’s tool are made up; the decisions, messages, header lines and platform rules are the action’s own |
 | `components/reveal.jsx` | Fades a block in when it scrolls into view |
-| `content/quick-start.md` | Get started: include_meta, the secrets, the catalog’s website and its admission in `PUB_INSTALL`, the job and its catalog input, the names the catalog already has, the card on GitHub, the first release, a dispatch to publish a tag again, the step of the release job |
-| `content/publish.md` | The steps of a publication, the gate in `PUB_INSTALL`, the record and its check with `cue`, the decision table, the commit, a race on main, a dry run, the log |
-| `content/installer.md` | The installer: flags, platforms, downloads, checksums, formats, exit codes, the header |
-| `content/model.md` | The release model read from `artifacts.json` and `metadata.json`, and every refusal; `scripts/artifacts.mjs` names it as its contract |
-| `content/decisions.md` | Why it works this way: GoReleaser’s output, no godownloader fork, one script and one record per project, the gate in GitHub, the record built from the release, the schema the action owns, the catalog the caller names and the address the catalog names, POSIX sh, include_meta, the lines the catalog reads |
-| `content/tauri.md` | A design note, not implemented: installers of Tauri apps such as octopot/sushi |
-| `content/reference.md` | Inputs, outputs, requirements, the step summary, the exit codes, the catalog, its website and its gate, the commit, the record, how a catalog pins its schema, and the installer’s contract with the catalog |
-| `content/render-command.md` | The `render` command for maintainers |
-| `content/troubleshooting.md` | Every notice, warning and refusal of the action, the render command and the installer, quoted, with its fix |
+| `content/quick-start.md` | Get started: the configuration and include_meta, the secrets, the catalog’s admission in `PUB_INSTALL`, the job and its catalog input, the names the catalog already has, the card on GitHub, the first release and `since`, a dispatch to publish a tag again, the step of the release job |
+| `content/publish.md` | The steps of a publication, the configuration and its witness, the record and its check with `cue`, the gate in `PUB_INSTALL`, the action’s directory and the decision table, `since`, the check and the commit, a race on main, a dry run, the log |
+| `content/installer.md` | The installer: flags, `since`, platforms, downloads, checksums, formats, exit codes, the header |
+| `content/model.md` | The release model made from the GoReleaser configuration: the project’s side, where the configuration comes from, the keys, the defaults of GoReleaser v2.20.3, the templates, the witness, and every refusal; `scripts/config.mjs` and `scripts/template.mjs` name it as their contract |
+| `content/decisions.md` | Why it works this way: the configuration as godownloader read it, no godownloader fork, one installer per project and its `since`, the gate in GitHub, the action’s own directory, the record built from the release, the schema and the check the action owns, an installer that names no address, POSIX sh, include_meta, deterministic bytes |
+| `content/tauri.md` | A design note, not implemented and open again since v0.3.0: installers of Tauri apps such as octopot/sushi |
+| `content/reference.md` | Inputs, outputs, requirements, the step summary, the exit codes, the catalog’s directory, names and gate, the administration of the registry, the commit, the record, `install-action check` and the example catalog, and the versions of writers and catalogs |
+| `content/render-command.md` | The `render` and `check` commands for maintainers |
+| `content/troubleshooting.md` | Every notice, warning and refusal of the action, the render and check commands and the installer, quoted, with its fix |
 | `content/changelog/index.mdx` | Release overview |
 | `content/changelog/v*.md` | The release notes, also the GitHub release bodies and the changelog’s announcements: a heading `# vX.Y.Z — Slogan.`, and an optional front matter `description` (see below) |
 | `content/**/_meta.js` | Navigation order and labels |
@@ -57,14 +57,14 @@ For a production server: `npm run build`, then `npm start`.
 
 The public origin in metadata comes from `SITE_URL` (see `site.mjs`). Internal links use Next.js/Nextra and keep the configured base path. Get started lives at `/quick-start/`; the guides stay at the top level, such as `/publish/` and `/model/`. The changelog is a section of the same sidebar, with All releases first; `navigation.mjs` groups release pages into `v0.1.x` and later branches, newest first. Add each release note and its label to `content/changelog/_meta.js`; keep the notes at `content/changelog/{tag}.md`, so published links and `cd.yml` stay valid.
 
-A release note starts with the heading `# vX.Y.Z — Slogan.`, the slogan at most 48 characters; a front matter with one key, `description`, one line of at most 400 characters, may precede it. `cd.yml` reads the title and the body with the parser of octomation/changelog-action, at the version its `changelog` job pins (`.github/scripts/release-note.mjs`), and checks the note and `public/thumb.png` with that action’s own code, in a job of its own that may only read, before it publishes the release; for a tag that is already released, the check is skipped. The `changelog` job then announces the release on the changelog.
+A release note starts with the heading `# vX.Y.Z — Slogan.`, the slogan at most 48 characters; a front matter with one key, `description`, one line of at most 400 characters, may precede it. Before it publishes the release, `cd.yml` runs octomation/changelog-action with `command: check`, at the version of its `changelog` job, in a job of its own that may only read: the action checks the note and `public/thumb.png` as the announcement will, and gives the title and the body of the release; for a tag that is already released, the check is skipped. The `changelog` job then announces the release on the changelog.
 
 The newest release's changelog card says `LATEST`, the landing’s pill “Latest release” and its release band “THE LATEST RELEASE”; the release commit of the next version moves them to it, as AGENTS.md describes for every release.
 
 The guides restate the action’s contract: when an input, an output, a decision or a message changes in `action.yml` or `scripts/`, change the page that quotes it, and the illustrations in `components/release.jsx` that show it. `content/installer.md` quotes the rendered installer of `tests/fixtures/maintainer`; render it again when `scripts/installer.sh` changes:
 
 ```sh
-node bin/install-action.mjs render --dist tests/fixtures/maintainer --repository octomation/maintainer --catalog-url https://install.octolab.org/
+node bin/install-action.mjs render --dist tests/fixtures/maintainer --repository octomation/maintainer
 ```
 
 ## Social preview image

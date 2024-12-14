@@ -1,14 +1,15 @@
 ---
 title: What the installer does
-description: The POSIX shell script the action publishes to a catalog, such as install.octolab.org/<name>. Its flags and BINDIR, platform detection with the armv7 and darwin/all fallbacks, curl or wget, sha256 and sha512 verification, the archive formats, wrap_in_directory, root, a mirror of github.com, exit codes, and the header that makes its bytes deterministic.
+description: The POSIX shell script the action publishes to a catalog, such as install.octolab.org/<name>. Its flags and BINDIR, the releases it installs from since on, platform detection with the armv7 and darwin/all fallbacks, curl or wget, sha256 and sha512 verification, the archive formats, wrap_in_directory, root, a mirror of github.com, exit codes, and the header that makes its bytes deterministic.
 ---
 
 # What the installer does
 
-The installer is one POSIX shell script per project, `dist/<name>` in the
-catalog, served at `<website><name>`, the website of the catalog
-repository: `https://install.octolab.org/<name>` for octolab/install. It installs the latest stable release of the project,
-or the tag you give it:
+The installer is one POSIX shell script per project,
+`catalog/<name>/install.sh` in the catalog, served wherever the catalog
+serves it: `https://install.octolab.org/<name>` for octolab/install. The
+script itself names no address. It installs the latest stable release of
+the project, or the tag you give it:
 
 ```bash
 curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
@@ -22,20 +23,21 @@ and needs nothing beyond a POSIX system: `uname`, `tar`, `install`, `mktemp`,
 ## Usage
 
 ```text
-https://install.octolab.org/maintainer installs maintainer from https://github.com/octomation/maintainer/releases
+Installs maintainer from https://github.com/octomation/maintainer/releases
 
-Usage: curl -sSf https://install.octolab.org/maintainer | sh -s -- [-b bindir] [-d] [-x] [tag]
+Usage: curl -sSf URL | sh -s -- [-b bindir] [-d] [-x] [tag]
+  URL the address this script is served at
   -b  installation directory, ${BINDIR} or ./bin by default
   -d  debug logging
   -x  trace every command
   -h  this help
-  tag a release tag, or latest: the latest release by default
+  tag a release tag from v0.6.1 on, or latest: the latest release by default
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 ```
 
-`-h` prints the usage and the platforms of the release the script was
-generated from. Piped into `sh`, the flags follow `sh -s --`, and go before
+`-h` prints the usage, the oldest release it installs and the platforms of
+the release the script was generated from. Piped into `sh`, the flags follow `sh -s --`, and go before
 the tag: an argument after the tag is refused with
 `flags go before the tag: <arguments>` and exit code 2.
 
@@ -51,19 +53,22 @@ with mode 0755, replacing a file of the same name.
 
 ## Step by step
 
-1. **The platform.** `uname -s` and `uname -m` name the machine as GoReleaser
+1. **The range.** A tag before `SINCE`, the oldest release this installer
+   installs, fails at once with
+   `this installer installs <name> from <since>; older releases are at https://github.com/<owner>/<repo>/releases`.
+2. **The platform.** `uname -s` and `uname -m` name the machine as GoReleaser
    names its targets, `os/arch`.
-2. **The release.** The script asks github.com for the latest release, or
+3. **The release.** The script asks github.com for the latest release, or
    for the given tag, and fails when there is none. `latest` is the same as
    no tag; a tag may hold letters, digits and `._+-` only.
-3. **The build.** The script looks the platform up in the `case` written
+4. **The build.** The script looks the platform up in the `case` written
    from the release, with the fallbacks below. A platform the release
    doesn’t have fails here, before any download, and names the ones it has.
-4. **The download.** The archive and the checksums file of the release go
+5. **The download.** The archive and the checksums file of the release go
    into a temporary directory, removed when the script exits.
-5. **The checksum.** The archive’s line in the checksums file must match its
+6. **The checksum.** The archive’s line in the checksums file must match its
    hash, or nothing is installed.
-6. **The install.** The archive is listed, then unpacked in the temporary
+7. **The install.** The archive is listed, then unpacked in the temporary
    directory, and every binary of the release is installed into the
    directory.
 
@@ -182,36 +187,40 @@ lists them.
 
 ## The header
 
-The action renders the installer from a template, filling in the names of
+The action renders the installer from a template, filling in the model of
 one release. Here are the header and the platform function of
 octomation/maintainer v0.6.1, as the render command prints them:
 
 ```bash
 npx --yes github:octomation/install-action#v0.3.0 render \
-  --dist tests/fixtures/maintainer --repository octomation/maintainer \
-  --catalog octolab/install
+  --dist tests/fixtures/maintainer --repository octomation/maintainer
 ```
 
 ```sh
 #!/bin/sh
-# https://install.octolab.org/maintainer: installs maintainer from the GitHub releases of octomation/maintainer.
+# Installs maintainer from the GitHub releases of octomation/maintainer.
+# Piped to sh from the URL it is served at, it takes its options after --:
 #
-#   curl -sSf https://install.octolab.org/maintainer | sh -s -- [-b bindir] [-d] [-x] [tag]
-#   wget -qO- https://install.octolab.org/maintainer | sh -s -- [-b bindir] [-d] [-x] [tag]
+#   curl -sSf URL | sh -s -- [-b bindir] [-d] [-x] [tag]
+#   wget -qO- URL | sh -s -- [-b bindir] [-d] [-x] [tag]
 #
 # source: octomation/maintainer
 # version: v0.6.1
 # generator: octomation/install-action
 #
-# Generated by octomation/install-action from the GoReleaser artifacts of
+# Generated by octomation/install-action from the GoReleaser configuration of
 # octomation/maintainer v0.6.1. DO NOT EDIT: the next release replaces it.
 # Shell functions after https://github.com/client9/shlib, public domain.
 set -eu
 
+NAME='maintainer'
 OWNER='octomation'
 REPO='maintainer'
 PROJECT='maintainer'
 CHECKSUM_ALGORITHM='sha256'
+# the oldest release this installer installs: from it to v0.6.1 the
+# project keeps the layout of v0.6.1
+SINCE='v0.6.1'
 # INSTALLER_GITHUB_URL points the script at a mirror of github.com
 GITHUB="${INSTALLER_GITHUB_URL:-https://github.com}"
 GITHUB="${GITHUB%/}"
@@ -249,31 +258,35 @@ platform() {
 }
 ```
 
-Three lines of the header say who owns the name and what the script
-installs, for the next run of the action and for the catalog’s own page:
+The header says what the script installs and from where; the lines below
+it say from which release, and which action wrote it:
 
 | Line | |
 |:--|:--|
-| `# source:` | the repository whose releases it installs: the owner of the name |
-| `# version:` | the release it was generated from: an older release never replaces it |
+| `# source:` | the repository whose releases it installs |
+| `# version:` | the release it was generated from |
 | `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.0` |
+| `SINCE=` | the oldest release it installs |
 
-The first line and the usage name the installer’s own URL: the catalog’s
-website followed by the name, or the raw file of the catalog on GitHub
-when the catalog names no website.
+The record next to it, `catalog/<name>/index.json`, says the same for the
+catalog, and `install-action check` keeps the two in agreement. A catalog
+reads the record, never the script. The script names no address: the
+usage says `URL`, the address it is served at, which is the catalog’s to
+decide.
 
-The names are those of the release it was generated from, with the tag and
-the version left as `${TAG}` and `${VERSION}`: the same script installs
-`v0.6.0` or `v0.7.0` as long as the release names its archives, its
-platforms and its checksums file the same way. A release that changes them
-needs its own installer, and its release job publishes it.
+The names are those of the configuration, with the tag and the version
+left as `${TAG}` and `${VERSION}`: the same script installs every release
+from `SINCE` on, as long as the project keeps its configuration, and so
+its archives, platforms and checksums file, the same. A release that
+changes them starts a new range, and its release job publishes its own
+installer; see [the release model](/model/#the-projects-side).
 
 ### Why the bytes are deterministic
 
-The script depends on the release model, the repository, the name, its URL
-and the action version only: no date, no run number, platforms and binaries in a
-fixed order. The same inputs give the same bytes, so a rerun of a release is
-`unchanged` and writes nothing, and a diff in the catalog shows exactly what
-a release changed. The last line of the script is `{ main "$@"; }`: a
-download cut short anywhere defines functions and runs nothing, not even
-`main` without its arguments.
+The script depends on the release model, the repository, the name,
+`since` and the action version only: no date, no run number, platforms and
+binaries in a fixed order. The same inputs give the same bytes, so a rerun
+of a release is `unchanged` and writes nothing, and a diff in the catalog
+shows exactly what a release changed. The last line of the script is
+`{ main "$@"; }`: a download cut short anywhere defines functions and runs
+nothing, not even `main` without its arguments.
