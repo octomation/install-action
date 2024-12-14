@@ -5,12 +5,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { layoutOf, readDist, releaseModel } from '../scripts/artifacts.mjs'
+import { layoutOf } from '../scripts/artifacts.mjs'
 import { ensureCue, SCHEMA, vet } from '../scripts/cue.mjs'
 import { decide, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
 import { render } from '../scripts/installer.mjs'
 import { canonical, cardOf, commands, installRecord, pairProblems, recordPath, scriptPath, urlFits } from '../scripts/record.mjs'
-import { DIST } from './fake.mjs'
+import { fixtureModel } from './fake.mjs'
+
+const HELLO = await fixtureModel(['hello'])
 
 const cue = await ensureCue()
 
@@ -149,7 +151,7 @@ test('urlFits: a URL of the schema that the URL parser reads with a host', () =>
 
 // a whole pair of the fixture, as publish writes it
 function pair(o = {}) {
-  const m = releaseModel(readDist(DIST), { ids: ['hello'] })
+  const m = HELLO
   const rec = installRecord({
     name: 'hello',
     repository: 'octomation/hello',

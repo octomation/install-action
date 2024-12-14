@@ -71,6 +71,7 @@ export async function main(env = process.env, deps = {}) {
             name: input('name', env),
             since: input('since', env),
             dist: at(input('dist', env)),
+            config: input('config', env),
             ids: splitIds(input('ids', env)),
             dryRun,
             publisher,
@@ -90,6 +91,7 @@ export async function main(env = process.env, deps = {}) {
           {
             dist: at(dist),
             release: dist ? '' : tag,
+            config: dist ? '' : input('config', env),
             repository: input('repository', env) || env.GITHUB_REPOSITORY,
             name: input('name', env),
             ids: splitIds(input('ids', env)),

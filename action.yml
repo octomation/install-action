@@ -2,8 +2,9 @@ name: OctoLab install
 description: >-
   Publishes the installer of a GoReleaser release to a catalog repository:
   the action's own directory catalog/<name>/ with exactly the POSIX shell
-  script install.sh, generated from the release's artifacts.json and
-  metadata.json, and its record index.json, checked against the schema the
+  script install.sh, made from the project's GoReleaser configuration and
+  checked against the release's metadata.json and artifacts.json, and its
+  record index.json, checked against the schema the
   action ships, once the catalog's PUB_INSTALL admits the name for the
   repository. Run publish from the release workflow after GoReleaser has
   published the release.
@@ -31,9 +32,16 @@ inputs:
     required: false
   dist:
     description: >-
-      GoReleaser's dist directory with metadata.json and artifacts.json, relative
-      to the workspace. Empty: download both from the release, which needs
-      release.include_meta: true in .goreleaser.yml.
+      GoReleaser's dist directory with config.yaml, metadata.json and
+      artifacts.json, relative to the workspace. Empty: read the configuration
+      of the repository at source-tag and download metadata.json and
+      artifacts.json from the release, which needs release.include_meta: true.
+    required: false
+  config:
+    description: >-
+      Without dist: the path of the GoReleaser configuration in the repository,
+      when it is not one of the names GoReleaser looks for (.goreleaser.yml,
+      .goreleaser.yaml, goreleaser.yml, goreleaser.yaml).
     required: false
   ids:
     description: >-

@@ -12,11 +12,11 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, after, beforeEach, test } from 'node:test'
 
-import { layoutOf, readDist, RefusedError, releaseModel, UsageError } from '../scripts/artifacts.mjs'
+import { layoutOf, RefusedError, UsageError } from '../scripts/artifacts.mjs'
 import { readInstaller, render } from '../scripts/installer.mjs'
 import { compareVersions, diff, parseVersion, publish } from '../scripts/publish.mjs'
 import { canonical } from '../scripts/record.mjs'
-import { CATALOG, DIST, FakeGitHub, registry, scratch, sha1, SOURCE, SOURCE_ID, TAG } from './fake.mjs'
+import { CATALOG, CONFIG, cue as realCue, DIST, FakeGitHub, fixtureModel, modelOf, registry, scratch, sha1, SOURCE, SOURCE_ID, TAG } from './fake.mjs'
 
 // the release as GoReleaser publishes it with include_meta: the metadata,
 // and empty files under the names of the archives and the checksums
@@ -67,24 +67,34 @@ const retagged = (tag) => {
 }
 
 // variant is a release of the fixture under another tag and of another
-// layout: another checksum algorithm, or another wrapping directory
+// layout: another checksum algorithm, or another wrapping directory, in
+// its configuration (files.config, which the fake serves at the tag) and
+// in what GoReleaser built
 const variant = (tag, { algorithm, wrap } = {}) => {
   const files = retagged(tag)
   const a = JSON.parse(files.get('artifacts.json'))
+  let config = CONFIG
   for (const x of a) {
     if (algorithm && x.extra?.Checksum) x.extra.Checksum = x.extra.Checksum.replace(/^sha256:/, `${algorithm}:`)
     if (wrap !== undefined && x.type === 'Archive') x.extra.WrappedIn = wrap
   }
+  if (algorithm) config = config.replace('checksum:\n', `checksum:\n  algorithm: ${algorithm}\n`)
+  if (wrap !== undefined) config = config.replace('wrap_in_directory: true', `wrap_in_directory: ${wrap ? JSON.stringify(wrap) : 'false'}`)
+  assert.notEqual(config, CONFIG)
   files.set('artifacts.json', Buffer.from(JSON.stringify(a)))
+  files.config = config
   return files
 }
+// the model publish makes of release files
+const modelOfFiles = (f) =>
+  modelOf({ metadata: JSON.parse(f.get('metadata.json')), artifacts: JSON.parse(f.get('artifacts.json')), config: { text: f.config ?? CONFIG, file: '.goreleaser.yml' } })
 
 beforeEach(() => {
   gh.releases.clear()
+  gh.trees.clear()
   gh.release(SOURCE, TAG, releaseFiles())
   gh.repos.clear()
   gh.repo(SOURCE)
-  gh.trees.clear()
   gh.commits.splice(1)
   gh.commits[0].files = new Map([['dist/index.html', '<html></html>\n']])
   gh.variables = [registry()]
@@ -216,6 +226,114 @@ test('the dist input reads the metadata from a directory instead of the release'
   gh.release(SOURCE, TAG, releaseFiles({ 'metadata.json': null, 'artifacts.json': null }))
   const out = await run({ dist: DIST })
   assert.equal(out.decision, 'publish')
+})
+
+// --- D8: the configuration, on both publication paths --------------------------------
+
+// distOf writes a dist directory of release files: their metadata.json and
+// artifacts.json, and config.yaml, the fixture's as GoReleaser wrote it
+// unless given
+const DIST_CONFIG = readFileSync(join(DIST, 'config.yaml'), 'utf8')
+function distOf(files, config = DIST_CONFIG) {
+  const dir = scratch('dist-')
+  for (const f of ['metadata.json', 'artifacts.json']) writeFileSync(join(dir, f), files.get(f))
+  if (config !== null) writeFileSync(join(dir, 'config.yaml'), config)
+  return dir
+}
+const configReads = () => gh.requests.filter((r) => r.url.startsWith(`/repos/${SOURCE}/contents/`)).map((r) => decodeURIComponent(r.url))
+
+test('D8: without dist the configuration is read at the tag, the first of the names GoReleaser looks for, or the config input', async () => {
+  await run({ dryRun: true })
+  assert.deepEqual(configReads(), [`/repos/${SOURCE}/contents/.goreleaser.yml?ref=v1.2.3`])
+  gh.requests.length = 0
+  gh.tree(SOURCE, TAG, { 'goreleaser.yaml': CONFIG })
+  await run({ dryRun: true })
+  assert.deepEqual(configReads().map((u) => u.split('/contents/')[1]), ['.goreleaser.yml?ref=v1.2.3', '.goreleaser.yaml?ref=v1.2.3', 'goreleaser.yml?ref=v1.2.3', 'goreleaser.yaml?ref=v1.2.3'])
+  gh.tree(SOURCE, TAG, { 'build/release.yml': CONFIG })
+  assert.equal((await run({ dryRun: true, config: 'build/release.yml' })).decision, 'publish')
+  await assert.rejects(run(), /octomation\/hello v1\.2\.3: no GoReleaser configuration \(\.goreleaser\.yml, \.goreleaser\.yaml, goreleaser\.yml, goreleaser\.yaml\); set the input config to its path, or pass the dist input/)
+  await assert.rejects(run({ config: 'nope.yml' }), /octomation\/hello v1\.2\.3: no nope\.yml; set the input config/)
+  await assert.rejects(run({ config: 'x.yml', dist: DIST }), (err) => err instanceof UsageError && /with dist the action reads the config\.yaml GoReleaser wrote there/.test(err.message))
+  assert.equal(gh.commits.length, 1)
+})
+
+test('D8: with dist, config.yaml of the dist; the repository is not read', async () => {
+  const out = await run({ dist: distOf(releaseFiles()) })
+  assert.equal(out.decision, 'publish')
+  assert.deepEqual(configReads(), [])
+  await assert.rejects(run({ dist: distOf(releaseFiles(), null) }), /config\.yaml: not found; GoReleaser v2 writes it beside metadata\.json/)
+})
+
+test('D8: with dist, the D4 cases: unchanged, repair, backport, retry', async () => {
+  const dist = distOf(releaseFiles())
+  assert.equal((await run({ dist })).decision, 'publish')
+  const pair = [gh.file(RECORD), gh.file(SCRIPT)]
+  assert.equal((await run({ dist })).decision, 'unchanged')
+  // repair: the installer went missing
+  gh.push({ [SCRIPT]: null }, 'lost')
+  assert.equal((await run({ dist })).decision, 'publish')
+  assert.deepEqual([gh.file(RECORD), gh.file(SCRIPT)], pair)
+  // backport: an older release, published late
+  gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
+  const commits = gh.commits.length
+  assert.equal((await run({ dist: distOf(retagged('v1.2.2')), sourceTag: 'v1.2.2' })).decision, 'backport')
+  assert.equal(gh.commits.length, commits)
+  // retry: main moves before the commit of a newer action
+  gh.moveBeforeCommit = 2
+  assert.equal((await run({ dist, publisher: 'octomation/install-action@v0.1.1' })).decision, 'publish')
+  assert.equal(installer().generator, 'octomation/install-action@v0.1.1')
+  assert.deepEqual(configReads(), [])
+})
+
+test('D8: without dist, the same: the configuration is read again on each run', async () => {
+  assert.equal((await run()).decision, 'publish')
+  assert.equal((await run()).decision, 'unchanged')
+  gh.push({ [SCRIPT]: null }, 'lost')
+  assert.equal((await run()).decision, 'publish')
+  gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
+  assert.equal((await run({ sourceTag: 'v1.2.2' })).decision, 'backport')
+  gh.moveBeforeCommit = 2
+  assert.equal((await run({ publisher: 'octomation/install-action@v0.1.1' })).decision, 'publish')
+  assert.equal(configReads().length, 5)
+})
+
+test('D8: a release decides nothing: a template in skip or checksum.disable is refused at either tag, on both paths', async () => {
+  const skip = CONFIG.replace('    id: helper\n', `    id: helper\n    skip: '{{ eq .Version "1.2.3" }}'\n`)
+  const disable = CONFIG.replace('checksum:\n', `checksum:\n  disable: '{{ eq .Version "9.9.9" }}'\n`)
+  assert.notEqual(skip, CONFIG)
+  assert.notEqual(disable, CONFIG)
+  for (const [config, re] of [
+    [skip, /builds\[1\]\.skip: .* is a template; the action reads a plain value here, so that a release decides nothing/],
+    [disable, /checksum\.disable: .* is a template/],
+  ]) {
+    // at v1.3.0 the helper is built, and the witness of the release matches
+    for (const tag of ['v1.2.3', 'v1.3.0']) {
+      const files = retagged(tag)
+      files.config = config
+      gh.release(SOURCE, tag, files)
+      await assert.rejects(run({ sourceTag: tag }), re, `${tag} without dist`)
+      await assert.rejects(run({ sourceTag: tag, dist: distOf(files, config) }), re, `${tag} with dist`)
+    }
+  }
+  assert.equal(gh.commits.length, 1)
+})
+
+test('D8: the witness of the release refuses a configuration GoReleaser did not run with', async () => {
+  const files = releaseFiles()
+  files.config = CONFIG.replace('wrap_in_directory: true', 'wrap_in_directory: false')
+  gh.release(SOURCE, TAG, files)
+  await assert.rejects(run(), /\.goreleaser\.yml does not describe v1\.2\.3: darwin\/amd64: the configuration gives no directory, GoReleaser built the directory hello-v1\.2\.3-darwin-amd64$/)
+  assert.equal(gh.commits.length, 1)
+})
+
+test('D8: the version is the tag\'s: a snapshot, a prefixed tag and another version are refused on both paths', async () => {
+  for (const meta of [{ version: '1.2.4-SNAPSHOT-abc1234' }, { tag: 'hello-v1.2.3', version: '1.2.3' }, { version: '1.2.0' }]) {
+    const files = releaseFiles({ 'metadata.json': JSON.stringify({ ...META, ...meta }) })
+    gh.release(SOURCE, TAG, files)
+    await assert.rejects(run(), /is not the version of/, JSON.stringify(meta))
+    await assert.rejects(run({ dist: distOf(files) }), /is not the version of/, JSON.stringify(meta))
+  }
+  assert.equal(gh.commits.length, 1)
 })
 
 test('a dry run decides and logs the diff, and writes nothing', async () => {
@@ -351,7 +469,7 @@ test('the record: the card of the repository, the release, its platforms and com
     platforms: out.platforms.split(' ').sort(),
     binaries,
     checksum: 'sha256',
-    layout: layoutOf(releaseModel(readDist(DIST), { ids: ['hello'] })),
+    layout: layoutOf(await fixtureModel()),
     script: 'install.sh',
     links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3' },
     publisher: 'octomation/install-action@v0.1.0',
@@ -424,7 +542,8 @@ test('a dry run logs the record and writes nothing', async () => {
 test('a record the schema refuses is never written', async () => {
   // a cue that refuses every record, as the schema would refuse a bug
   const cue = join(scratch('cue-'), 'cue')
-  writeFileSync(cue, '#!/bin/sh\necho "#Record.publisher: invalid value" >&2\nexit 1\n', { mode: 0o755 })
+  // it reads the configuration as the real one does
+  writeFileSync(cue, `#!/bin/sh\n[ "$1" = export ] && exec '${await realCue()}' "$@"\necho "#Record.publisher: invalid value" >&2\nexit 1\n`, { mode: 0o755 })
   const out = publish(opts(), { ...deps(), cue: async () => cue })
   await assert.rejects(out, (err) => err instanceof RefusedError && err.message === 'the record of hello does not pass schema/install.cue:\n#Record.publisher: invalid value')
   assert.equal(gh.commits.length, 1)
@@ -436,7 +555,7 @@ test('the installer names no address: its bytes are the same whatever the catalo
   await run()
   const here = gh.file(SCRIPT)
   assert.doesNotMatch(here, /install\.octolab\.org|raw\.githubusercontent|octolab\/install/)
-  assert.equal(here, render(releaseModel(readDist(DIST), { ids: ['hello'] }), { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.1.0' }), 'what render prints')
+  assert.equal(here, render(await fixtureModel(), { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.1.0' }), 'what render prints')
   // another catalog, of another organization
   const other = new FakeGitHub({ catalog: 'example/tools' })
   await other.listen()
@@ -609,14 +728,13 @@ async function release(tag, files, o = {}) {
 }
 
 test('D7: another checksum algorithm, or another wrapping directory, is another layout', async () => {
-  const base = layoutOf(releaseModel({ metadata: JSON.parse(retagged('v1.3.0').get('metadata.json')), artifacts: JSON.parse(retagged('v1.3.0').get('artifacts.json')) }, { ids: ['hello'] }))
-  for (const o of [{ algorithm: 'sha512' }, { wrap: 'hello' }]) {
-    const f = variant('v1.3.0', o)
-    const l = layoutOf(releaseModel({ metadata: JSON.parse(f.get('metadata.json')), artifacts: JSON.parse(f.get('artifacts.json')) }, { ids: ['hello'] }))
+  const base = layoutOf(await modelOfFiles(retagged('v1.3.0')))
+  for (const o of [{ algorithm: 'sha512' }, { wrap: 'hello' }, { wrap: '' }]) {
+    const l = layoutOf(await modelOfFiles(variant('v1.3.0', o)))
     assert.notEqual(l, base, JSON.stringify(o))
   }
   // the version is not in the layout
-  assert.equal(layoutOf(releaseModel(readDist(DIST), { ids: ['hello'] })), base)
+  assert.equal(layoutOf(await fixtureModel()), base)
 })
 
 test('D7: the next release of the same layout keeps since; one of another layout starts it again, with a warning', async () => {

@@ -88,8 +88,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7.1.0
         with: { node-version: 24.22.3 }
-      # GoReleaser's metadata.json and artifacts.json of octomation/maintainer
-      # v0.6.1, kept by tests/proof.sh
+      # GoReleaser's config.yaml, metadata.json and artifacts.json of
+      # octomation/maintainer v0.6.1, kept by tests/proof.sh
       - name: Make the fixture the dist directory
         run: cp -R action/tests/fixtures/maintainer dist
 

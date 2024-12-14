@@ -1,0 +1,52 @@
+# The formats and the wrapping of the archives of one build, each archive
+# chosen with the ids input: uploaded binaries, gz, a wrapping template with
+# the binary's directory stripped, no wrapping, and an archive left out of
+# the checksums. A second build no archive takes.
+version: 2
+
+project_name: tool
+
+builds:
+  - id: tool
+    binary: bin/tool
+    env: [ CGO_ENABLED=0 ]
+    goos: [ linux, windows ]
+    goarch: [ amd64 ]
+  - id: extra
+    binary: extra
+    env: [ CGO_ENABLED=0 ]
+    goos: [ linux ]
+    goarch: [ amd64 ]
+
+archives:
+  - id: raw
+    ids: [ tool ]
+    formats: [ binary ]
+  - id: gz
+    ids: [ tool ]
+    formats: [ gz ]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}_gz"
+    # gzip holds one file: no README beside the binary
+    files: [ none* ]
+    format_overrides:
+      - { goos: windows, formats: [ zip ] }
+  - id: wrapped
+    ids: [ tool ]
+    name_template: "{{ .ProjectName }}-{{ .Tag }}-{{ .Os }}-{{ .Arch }}"
+    wrap_in_directory: "{{ .ProjectName }}-{{ .Os }}"
+    strip_binary_directory: true
+    format_overrides:
+      - { goos: windows, formats: [ zip ] }
+  - id: flat
+    ids: [ tool ]
+    formats: [ tar.xz ]
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}_flat_{{ .Version }}"
+    wrap_in_directory: false
+  - id: unsummed
+    ids: [ tool ]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}_unsummed"
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha512
+  ids: [ raw, gz, wrapped, flat ]

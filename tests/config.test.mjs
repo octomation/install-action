@@ -1,0 +1,274 @@
+// The model made from the GoReleaser configuration: the expected models of
+// the fixture and of maintainer v0.6.1, written by hand; the matrix of real
+// GoReleaser runs, each read from its config.yaml and from the bare
+// configuration with the action's defaults; the witness; the keys that may
+// not be templates; the version of a release.
+
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { layoutOf, readDist, RefusedError } from '../scripts/artifacts.mjs'
+import { configModel, CONFIG_NAMES, DEFAULTS, GORELEASER, makeModel, parseConfig } from '../scripts/config.mjs'
+import { readInstaller, render } from '../scripts/installer.mjs'
+import { buildProject, CONFIG, cue, DIST, fixtureModel, modelOf } from './fake.mjs'
+
+const FIXTURES = fileURLToPath(new URL('./fixtures/', import.meta.url))
+const MAINTAINER = join(FIXTURES, 'maintainer')
+const MATRIX = join(FIXTURES, 'matrix')
+const bare = (text, file = '.goreleaser.yml') => ({ text, file })
+const withConfig = (dir, text) => ({ ...readDist(dir), config: bare(text) })
+const refused = async (promise, re) => assert.rejects(promise, (err) => err instanceof RefusedError && re.test(err.message), String(re))
+
+// the platforms of the fixture: one archive of hello and hello-helper each,
+// tar.gz in a directory of the archive's name, zip on windows
+const archive = (platform, os, arch, format = 'tar.gz', binaries = ['hello', 'hello-helper']) => ({
+  platform,
+  file: `hello-\${TAG}-${os}-${arch}.${format}`,
+  format,
+  binaries,
+  wrap: `hello-\${TAG}-${os}-${arch}`,
+  id: 'hello',
+})
+const HELLO = {
+  project: 'hello',
+  checksum: 'hello_${VERSION}_checksums.txt',
+  algorithm: 'sha256',
+  platforms: [
+    archive('darwin/amd64', 'darwin', 'amd64'),
+    archive('darwin/arm64', 'darwin', 'arm64'),
+    archive('linux/amd64', 'linux', 'amd64'),
+    archive('linux/arm64', 'linux', 'arm64'),
+    archive('linux/armv6', 'linux', 'armv6'),
+    archive('linux/armv7', 'linux', 'armv7'),
+    archive('windows/amd64', 'windows', 'amd64', 'zip', ['hello-helper.exe', 'hello.exe']),
+  ],
+}
+const raw = (platform, name, bin = 'hello') => ({ platform, file: `hello_\${VERSION}_${name}`, format: 'binary', binaries: [bin], wrap: '', id: 'raw' })
+const RAW = {
+  ...HELLO,
+  platforms: [
+    raw('darwin/amd64', 'darwin_amd64'),
+    raw('darwin/arm64', 'darwin_arm64'),
+    raw('linux/amd64', 'linux_amd64'),
+    raw('linux/arm64', 'linux_arm64'),
+    raw('linux/armv6', 'linux_armv6'),
+    raw('linux/armv7', 'linux_armv7'),
+    raw('windows/amd64', 'windows_amd64.exe', 'hello.exe'),
+  ],
+}
+const tarball = (platform, name) => ({ platform, file: `maintainer_\${VERSION}_${name}.tar.gz`, format: 'tar.gz', binaries: ['maintainer'], wrap: '', id: 'maintainer' })
+const MAINTAINER_MODEL = {
+  project: 'maintainer',
+  checksum: 'checksums.txt',
+  algorithm: 'sha256',
+  platforms: [tarball('darwin/amd64', 'darwin-amd64'), tarball('darwin/arm64', 'darwin-arm64'), tarball('linux/amd64', 'linux-amd64'), tarball('linux/arm64', 'linux-arm64')],
+}
+const pick = ({ project, checksum, algorithm, platforms }) => ({ project, checksum, algorithm, platforms })
+
+test('the fixture and maintainer v0.6.1: the models written by hand, from config.yaml and from the bare configuration', async () => {
+  for (const [dir, text, ids, want] of [
+    [DIST, CONFIG, ['hello'], HELLO],
+    [DIST, CONFIG, ['raw'], RAW],
+    [MAINTAINER, readFileSync(join(MAINTAINER, 'goreleaser.yml'), 'utf8'), [], MAINTAINER_MODEL],
+  ]) {
+    assert.deepEqual(pick(await fixtureModel(ids, dir)), want, `${dir} ${ids}: config.yaml`)
+    assert.deepEqual(pick(await modelOf(withConfig(dir, text), ids)), want, `${dir} ${ids}: the bare configuration`)
+  }
+  const m = await fixtureModel(['hello'])
+  assert.equal(m.tag, 'v1.2.3')
+  assert.equal(m.version, '1.2.3')
+  assert.equal(m.commit, JSON.parse(readFileSync(join(DIST, 'metadata.json'))).commit)
+})
+
+// the regression assertion of D8, for these two fixtures only: the
+// installers of stage 3, made from artifacts.json, and of the
+// configuration differ in the comment that says what they are made from
+test('the installers of the fixture and of maintainer are those made from artifacts.json, but the line that says so', async () => {
+  for (const [file, dir, ids, repository] of [
+    ['hello.sh', DIST, ['hello'], 'octomation/hello'],
+    ['hello-raw.sh', DIST, ['raw'], 'octomation/hello'],
+    ['maintainer.sh', MAINTAINER, [], 'octomation/maintainer'],
+  ]) {
+    const before = readFileSync(join(FIXTURES, 'installers', file), 'utf8').split('\n')
+    const m = await fixtureModel(ids, dir)
+    const now = render(m, { repository, name: repository.split('/')[1], generator: 'octomation/install-action@v0.3.0' }).split('\n')
+    assert.equal(before[11], '# Generated by octomation/install-action from the GoReleaser artifacts of')
+    assert.equal(now[11], '# Generated by octomation/install-action from the GoReleaser configuration of')
+    before[11] = now[11]
+    assert.deepEqual(now, before, file)
+    assert.equal(layoutOf(m), layoutOf(readInstaller(before.join('\n'))), `${file}: the layout`)
+  }
+})
+
+// the matrix: each case a real GoReleaser run kept as a fixture; the ids
+// pick its archives
+const CASES = [
+  ['defaults', [], { project: 'hello', checksum: 'hello_${VERSION}_checksums.txt', platforms: 8, file: 'hello_${VERSION}_windows_386.tar.gz' }],
+  ['universal', ['replaced'], { project: 'tool', platforms: ['darwin/all', 'linux/amd64', 'linux/arm64'], file: 'tool_${VERSION}_darwin_all.tar.gz', binaries: ['tool'] }],
+  ['universal', ['kept'], { platforms: ['darwin/all', 'darwin/amd64', 'darwin/arm64', 'linux/amd64', 'linux/arm64'], file: 'kit_${VERSION}_darwin_all.tar.gz', binaries: ['kit'] }],
+  ['formats', ['raw'], { checksum: 'checksums.txt', algorithm: 'sha512', file: 'tool_${VERSION}_linux_amd64', format: 'binary', binaries: ['tool'], windows: ['tool_${VERSION}_windows_amd64.exe', ['tool.exe']] }],
+  ['formats', ['gz'], { file: 'tool_${VERSION}_linux_amd64_gz.gz', format: 'gz', binaries: ['tool'], windows: ['tool_${VERSION}_windows_amd64_gz.zip', ['bin/tool.exe']] }],
+  ['formats', ['wrapped'], { file: 'tool-${TAG}-linux-amd64.tar.gz', binaries: ['tool'], wrap: 'tool-linux', windows: ['tool-${TAG}-windows-amd64.zip', ['tool.exe']] }],
+  ['formats', ['flat'], { file: 'tool_linux_amd64_flat_${VERSION}.tar.xz', format: 'tar.xz', binaries: ['bin/tool'], wrap: '' }],
+]
+
+test('the matrix: config.yaml passes the witness, and the defaults give the same model from the bare configuration', async () => {
+  for (const [name, ids, want] of CASES) {
+    const dir = join(MATRIX, name, 'dist')
+    const what = `${name} ${ids}`
+    const m = await fixtureModel(ids, dir)
+    assert.deepEqual(await modelOf(withConfig(dir, readFileSync(join(MATRIX, name, 'goreleaser.yml'), 'utf8')), ids), m, what)
+    if (want.project) assert.equal(m.project, want.project, what)
+    if (want.checksum) assert.equal(m.checksum, want.checksum, what)
+    if (want.algorithm) assert.equal(m.algorithm, want.algorithm, what)
+    if (typeof want.platforms === 'number') assert.equal(m.platforms.length, want.platforms, what)
+    else if (want.platforms) assert.deepEqual(m.platforms.map((p) => p.platform), want.platforms, what)
+    const first = m.platforms.find((p) => p.file === want.file)
+    assert.ok(first, `${what}: ${want.file} in ${m.platforms.map((p) => p.file)}`)
+    if (want.format) assert.equal(first.format, want.format, what)
+    if (want.binaries) assert.deepEqual(first.binaries, want.binaries, what)
+    if ('wrap' in want) assert.equal(first.wrap, want.wrap, what)
+    if (want.windows) assert.deepEqual([m.platforms.at(-1).file, m.platforms.at(-1).binaries], want.windows, what)
+  }
+  // a build no archive takes is in no archive; checksum.ids leaves one out
+  const formats = join(MATRIX, 'formats', 'dist')
+  assert.ok(!(await fixtureModel(['wrapped'], formats)).platforms.some((p) => p.binaries.includes('extra')))
+  await refused(fixtureModel(['unsummed'], formats), /tool_\$\{VERSION\}_linux_amd64_unsummed\.tar\.gz is not in the checksums file; add its id to checksum\.ids/)
+  await refused(fixtureModel([], join(MATRIX, 'universal', 'dist')), /linux\/amd64 has the archives .* \(id replaced\) and .* \(id kept\); choose one with the ids input/)
+})
+
+test('a fresh GoReleaser run of each case gives the model of its fixture', { skip: !buildProject() && 'goreleaser, go or git not on PATH' }, async () => {
+  for (const [name, ids] of [...CASES, ['fixture', ['hello']], ['fixture', ['raw']]]) {
+    const fixture = name === 'fixture' ? DIST : join(MATRIX, name, 'dist')
+    const dist = buildProject(name === 'fixture' ? CONFIG : readFileSync(join(MATRIX, name, 'goreleaser.yml'), 'utf8'))
+    const { commit: _a, ...fresh } = await fixtureModel(ids, dist)
+    const { commit: _b, ...kept } = await fixtureModel(ids, fixture)
+    assert.deepEqual(fresh, kept, `${name} ${ids}`)
+  }
+})
+
+// --- the witness ----------------------------------------------------------------------
+
+// the fixture's witness, changed by fn(artifacts)
+const witnessed = (fn) => {
+  const d = readDist(DIST)
+  fn(d.artifacts)
+  return modelOf(d, ['hello'])
+}
+const linux = (a) => a.find((x) => x.type === 'Archive' && x.name === 'hello-v1.2.3-linux-amd64.tar.gz')
+
+test('the witness refuses each difference, both ways, with what each side gives', async () => {
+  const cases = [
+    [(a) => (linux(a).name = 'hello-v1.2.3-linux-x86_64.tar.gz'), /does not describe v1\.2\.3: linux\/amd64: the configuration gives hello-v1\.2\.3-linux-amd64\.tar\.gz, GoReleaser built hello-v1\.2\.3-linux-x86_64\.tar\.gz$/],
+    [(a) => (linux(a).extra.Format = 'tar.xz'), /linux\/amd64: the configuration gives the format tar\.gz, GoReleaser built tar\.xz$/],
+    [(a) => (linux(a).extra.Binaries = ['hello']), /linux\/amd64: the configuration gives the binaries hello, hello-helper, GoReleaser built hello$/],
+    [(a) => (linux(a).extra.WrappedIn = 'hello'), /linux\/amd64: the configuration gives the directory hello-v1\.2\.3-linux-amd64, GoReleaser built the directory hello$/],
+    [(a) => a.forEach((x) => x.extra?.Checksum && (x.extra.Checksum = x.extra.Checksum.replace('sha256:', 'sha512:'))), /the configuration gives sha256 checksums, GoReleaser built sha512 ones$/],
+    [(a) => a.splice(0, a.length, ...a.filter((x) => !(x.type === 'Archive' && x.goos === 'linux' && x.goarch === 'amd64'))), /linux\/amd64: the configuration gives hello-v1\.2\.3-linux-amd64\.tar\.gz, GoReleaser built nothing for it$/],
+    [(a) => a.push({ ...linux(a), name: 'hello-v1.2.3-linux-386.tar.gz', goarch: '386', goamd64: undefined, go386: 'sse2' }), /linux\/386: the configuration gives nothing for it, GoReleaser built hello-v1\.2\.3-linux-386\.tar\.gz$/],
+    [(a) => delete linux(a).extra.Checksum, /linux\/amd64: the configuration gives hello-v1\.2\.3-linux-amd64\.tar\.gz in the checksums file, GoReleaser built it outside$/],
+    [(a) => (a.find((x) => x.type === 'Checksum').name = 'checksums.txt'), /the configuration gives the checksums file hello_1\.2\.3_checksums\.txt, GoReleaser built checksums\.txt$/],
+  ]
+  for (const [fn, re] of cases) await refused(witnessed(fn), re)
+  // and a configuration that GoReleaser did not run with
+  await refused(modelOf(withConfig(DIST, CONFIG.replace('wrap_in_directory: true', 'wrap_in_directory: false'))), /darwin\/amd64: the configuration gives no directory, GoReleaser built the directory hello-v1\.2\.3-darwin-amd64$/)
+})
+
+// --- the configuration ---------------------------------------------------------------
+
+const preview = (text, tag = 'v1.2.3', ids = ['hello']) => makeModel({ config: bare(text), tag }, { ids, cue })
+
+test('two builds of one base name in one archive are refused from the configuration', async () => {
+  const two = `version: 2
+project_name: tool
+builds:
+  - { id: one, binary: one/tool, goos: [linux], goarch: [amd64] }
+  - { id: two, binary: two/tool, goos: [linux], goarch: [amd64] }
+`
+  await refused(preview(two, 'v1.2.3', []), /^\.goreleaser\.yml: tool_\$\{VERSION\}_linux_amd64\.tar\.gz: the binaries one\/tool and two\/tool both install as tool, one over the other; give the builds different binary names$/)
+})
+
+test('a configuration of another version is refused', async () => {
+  await refused(preview(CONFIG.replace('version: 2', 'version: 1')), /\.goreleaser\.yml: version 1; the action reads GoReleaser configurations of version: 2/)
+  await refused(preview(CONFIG.replace('version: 2\n', '')), /version null/)
+  await refused(preview('version: 2\nbuilds: [\n'), /\.goreleaser\.yml: not YAML cue reads/)
+})
+
+test('a preview is the model of the configuration for the tag, with the defaults of GORELEASER', async () => {
+  assert.equal(GORELEASER, 'v2.20.3')
+  assert.deepEqual(CONFIG_NAMES, ['.goreleaser.yml', '.goreleaser.yaml', 'goreleaser.yml', 'goreleaser.yaml'])
+  const m = await preview(CONFIG, 'v2.0.0')
+  assert.equal(m.preview, true)
+  assert.equal(m.tag, 'v2.0.0')
+  assert.equal(m.version, '2.0.0')
+  assert.deepEqual(pick(m), HELLO)
+  // a preview reads no go.mod: without project_name it is refused
+  await refused(preview(readFileSync(join(MATRIX, 'defaults', 'goreleaser.yml'), 'utf8'), 'v1.0.0', []), /no project_name; GoReleaser guesses it .* set project_name/)
+  assert.equal(DEFAULTS.archiveName.startsWith('{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'), true)
+})
+
+test('a literal equal to the version stays a literal; .Tag is ${TAG} where the tag is the version', async () => {
+  const cfg = parseConfig(await cue(), CONFIG.replace('{{ .ProjectName }}-{{ .Tag }}-', '{{ .ProjectName }}-1.2.3-{{ .Tag }}-'), 'x')
+  const m = configModel(cfg, { tag: '1.2.3', version: '1.2.3', ids: ['hello'], where: 'x' })
+  assert.equal(m.platforms[0].file, 'hello-1.2.3-${TAG}-darwin-amd64.tar.gz')
+  assert.equal(m.checksum, 'hello_${VERSION}_checksums.txt')
+})
+
+test('a release decides nothing outside the names: templates in the other keys are refused by key, at any tag', async () => {
+  const helper = (skip) => CONFIG.replace('    id: helper\n', `    id: helper\n    skip: '${skip}'\n`)
+  for (const tag of ['v1.2.3', 'v1.3.0']) {
+    await refused(preview(helper('{{ eq .Version "1.2.3" }}'), tag), /^\.goreleaser\.yml: builds\[1\]\.skip: "\{\{ eq \.Version \\"1\.2\.3\\" \}\}" is a template; the action reads a plain value here/)
+    await refused(preview(CONFIG.replace('checksum:\n', `checksum:\n  disable: '{{ eq .Version "9.9.9" }}'\n`), tag), /checksum\.disable: .* is a template/)
+  }
+  // a literal skip leaves the build out
+  const m = await preview(helper('true'))
+  assert.deepEqual(m.platforms[0].binaries, ['hello'])
+  for (const [from, to, re] of [
+    ['formats: [ tar.gz ]', "formats: [ '{{ if true }}tar.gz{{ end }}' ]", /archives\[0\]\.formats\[0\]: .* is a template/],
+    ['ids: [ hello, helper ]', "ids: [ hello, '{{ .Env.X }}' ]", /archives\[0\]\.ids\[1\]: .* is a template/],
+    ['wrap_in_directory: true', "wrap_in_directory: true\n    strip_binary_directory: '{{ true }}'", /strip_binary_directory: .* is a template/],
+    ['wrap_in_directory: true', "wrap_in_directory: true\n    meta: '{{ true }}'", /archives\[0\]\.meta: .* is a template/],
+    ["goarm: [ '6', '7' ]", "goarm: [ '6', '{{ .Env.ARM }}' ]", /builds\[0\]\.goarm\[1\]: .* is a template/],
+  ]) {
+    assert.notEqual(CONFIG.replace(from, to), CONFIG, from)
+    await refused(preview(CONFIG.replace(from, to)), re)
+  }
+  await refused(preview(`${CONFIG}\nuniversal_binaries:\n  - ids: [ hello ]\n    replace: '{{ true }}'\n`), /universal_binaries\[0\]\.replace: .* is a template/)
+  await refused(preview(CONFIG.replace('checksum:\n', 'checksum:\n  split: true\n')), /checksum\.split: split checksum files/)
+  await refused(preview(CONFIG.replace('checksum:\n', 'checksum:\n  disable: true\n')), /checksum\.disable: the installer verifies every download/)
+  await refused(preview(CONFIG.replace('    binary: hello\n', '    binary: hello\n    builder: rust\n')), /^\.goreleaser\.yml: builds\[0\]\.builder: rust; the action reads the builds of Go/)
+})
+
+test('the templates of the five keys: a refused construct names the key, the template and the construct', async () => {
+  const at = (from, to) => {
+    assert.notEqual(CONFIG.replace(from, to), CONFIG, from)
+    return preview(CONFIG.replace(from, to))
+  }
+  await refused(at('binary: hello\n', 'binary: hello-{{ .Env.USER }}\n'), /builds\[0\]\.binary "hello-\{\{ \.Env\.USER \}\}": \{\{ \.Env\.USER \}\}: \.Env\.USER, which the action does not read/)
+  await refused(at('"{{ .ProjectName }}_{{ .Version }}_checksums.txt"', '"{{ .ProjectName }}_{{ .RawVersion }}.txt"'), /checksum\.name_template .*\.RawVersion/)
+  await refused(at('wrap_in_directory: true', 'wrap_in_directory: "{{ if eq .Tag \\"v1.2.3\\" }}a{{ end }}"'), /archives\[0\]\.wrap_in_directory .*: eq takes \.Tag, which differs per release/)
+  // the indirect one: the binary named after the version, compared by name
+  const indirect = CONFIG.replace('    binary: hello\n', '    binary: tool-{{ .Version }}\n').replace('id: raw\n    ids: [ hello ]', 'id: raw\n    ids: [ hello ]').replace('"{{ .Binary }}_{{ .Version }}', '"{{ if eq .Binary \\"tool-1.2.3\\" }}x{{ end }}{{ .Binary }}_{{ .Version }}')
+  await refused(preview(indirect, 'v1.2.3', ['raw']), /archives\[1\]\.name_template .*eq takes \.Binary \(builds\[0\]\.binary holds \.Version\), which differs per release/)
+  // written out, a binary named after the version is fine
+  const named = await preview(CONFIG.replace('    binary: hello\n', '    binary: tool-{{ .Version }}\n'), 'v1.2.3', ['raw'])
+  assert.equal(named.platforms[2].file, 'tool-${VERSION}_${VERSION}_linux_amd64')
+  assert.deepEqual(named.platforms[2].binaries, ['tool-${VERSION}'])
+  // .Binary of an archive of two builds is one of them, in no fixed order
+  await refused(at('{{ .ProjectName }}-{{ .Tag }}-{{ .Os }}', '{{ .Binary }}-{{ .Tag }}-{{ .Os }}'), /archives\[0\]\.name_template: .* gives hello-\$\{TAG\}-darwin-amd64 and hello-helper-\$\{TAG\}-darwin-amd64 for one archive of 2 binaries/)
+})
+
+test('the version: a prefixed tag, a snapshot and another version are refused by publish', async () => {
+  const meta = (m) => {
+    const d = readDist(DIST)
+    Object.assign(d.metadata, m)
+    return makeModel(d, { ids: ['hello'], cue })
+  }
+  await refused(meta({ version: '1.2.4-SNAPSHOT-abc1234' }), /version 1\.2\.4-SNAPSHOT-abc1234 is not the version of v1\.2\.3: a snapshot run/)
+  await refused(meta({ tag: 'hello-v1.2.3' }), /version 1\.2\.3 is not the version of hello-v1\.2\.3/)
+  await refused(meta({ version: '1.2.0' }), /version 1\.2\.0 is not the version of v1\.2\.3/)
+  await refused(meta({ tag: 'hello/v1.2.3' }), /tag "hello\/v1\.2\.3" is not a plain tag/)
+})

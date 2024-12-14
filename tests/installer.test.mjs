@@ -7,13 +7,13 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { layoutOf, readDist, releaseModel } from '../scripts/artifacts.mjs'
+import { layoutOf } from '../scripts/artifacts.mjs'
 import { checkName, defaultName, readInstaller, render } from '../scripts/installer.mjs'
 import { scriptPath } from '../scripts/record.mjs'
-import { DIST, HAS, SOURCE, scratch } from './fake.mjs'
+import { DIST, fixtureModel, HAS, SOURCE, scratch } from './fake.mjs'
 
-const model = () => releaseModel(readDist(DIST), { ids: ['hello'] })
-const script = (opts = {}) => render(model(), { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.1.0', ...opts })
+const MODEL = await fixtureModel(['hello'])
+const script = (opts = {}) => render(MODEL, { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.1.0', ...opts })
 
 test('the installer names its source, release and generator in its header', () => {
   const s = script()
@@ -41,9 +41,9 @@ test('the bytes depend on the release, never on the time', () => {
   assert.notEqual(script(), script({ since: 'v1.0.0' }))
 })
 
-test('readInstaller reads back what render wrote, the layout of the model too', () => {
+test('readInstaller reads back what render wrote, the layout of the model too', async () => {
   for (const ids of [['hello'], ['raw']]) {
-    const m = releaseModel(readDist(DIST), { ids })
+    const m = await fixtureModel(ids)
     const i = readInstaller(render(m, { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.3.0', since: 'v1.0.0' }))
     assert.equal(i.since, 'v1.0.0')
     assert.equal(i.owner, 'octomation')
@@ -67,11 +67,11 @@ test('render refuses names that would leave the quotes', () => {
   assert.throws(() => script({ name: 'Hello' }), /kebab-case/)
 })
 
-test('the installer is POSIX sh: it parses, and shellcheck finds nothing', { skip: !HAS.shellcheck && 'shellcheck not on PATH' }, () => {
+test('the installer is POSIX sh: it parses, and shellcheck finds nothing', { skip: !HAS.shellcheck && 'shellcheck not on PATH' }, async () => {
   const dir = scratch('render-')
   for (const ids of [['hello'], ['raw']]) {
     const file = join(dir, `${ids[0]}.sh`)
-    writeFileSync(file, render(releaseModel(readDist(DIST), { ids }), { repository: SOURCE, name: 'hello' }))
+    writeFileSync(file, render(await fixtureModel(ids), { repository: SOURCE, name: 'hello' }))
     execFileSync('sh', ['-n', file])
     execFileSync('shellcheck', ['--shell=sh', '--severity=style', file])
   }
@@ -95,7 +95,7 @@ test('the installer names no address, whatever is asked of it', () => {
 })
 
 test('a release name that spells a placeholder stays a name', () => {
-  const m = model()
+  const m = structuredClone(MODEL)
   m.platforms[0].file = 'hello__OWNER____X__.tar.gz'
   assert.match(render(m, { repository: SOURCE, name: 'hello' }), /FILE="hello__OWNER____X__\.tar\.gz"/)
 })

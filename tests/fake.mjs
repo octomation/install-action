@@ -4,12 +4,15 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { readDist } from '../scripts/artifacts.mjs'
+import { makeModel } from '../scripts/config.mjs'
+import { ensureCue } from '../scripts/cue.mjs'
 import { client } from '../scripts/github.mjs'
 
 // SCRATCH holds everything a test process writes, the Go caches of the
@@ -27,6 +30,8 @@ export const scratch = (prefix) => mkdtempSync(join(SCRATCH, prefix))
 export const PROJECT = fileURLToPath(new URL('./fixtures/project', import.meta.url))
 // the metadata.json and artifacts.json of the fixture as GoReleaser wrote them
 export const DIST = fileURLToPath(new URL('./fixtures/dist', import.meta.url))
+// CONFIG is the GoReleaser configuration of the fixture project
+export const CONFIG = readFileSync(join(PROJECT, '.goreleaser.yml'), 'utf8')
 export const SOURCE = 'octomation/hello'
 export const CATALOG = 'octolab/install'
 export const TAG = 'v1.2.3'
@@ -41,18 +46,28 @@ const has = (cmd) => {
 }
 export const HAS = Object.fromEntries(['goreleaser', 'go', 'git', 'shellcheck', 'dash', 'bash', 'busybox', 'wget', 'curl', 'unzip', 'xz', 'zstd'].map((c) => [c, has(c)]))
 
-let built = null
-// buildFixture runs GoReleaser on a copy of the fixture project tagged TAG,
-// once per process, with no publishing and no user configuration, and
-// returns its dist directory. null without goreleaser, go and git.
-export function buildFixture() {
-  if (built !== null) return built || null
-  if (!HAS.goreleaser || !HAS.go || !HAS.git) {
-    built = false
-    return null
-  }
+// cue is the pinned cue, for the models and records of the tests
+export const cue = () => ensureCue()
+
+// modelOf is the model of a source: { config, metadata, artifacts } as
+// publish reads them, or { config, tag } for a preview.
+export const modelOf = (source, ids = ['hello']) => makeModel(source, { ids, cue, allowSnapshot: true })
+// fixtureModel is the model of a dist directory, the fixture's by default.
+export const fixtureModel = (ids = ['hello'], dir = DIST) => modelOf(readDist(dir), ids)
+
+const builds = new Map()
+// buildProject runs GoReleaser on a copy of the fixture project, with the
+// given configuration (the fixture's by default), tagged tag, with no
+// publishing and no user configuration, and returns its dist directory;
+// once per configuration and tag in a process. null without goreleaser, go
+// and git.
+export function buildProject(config = CONFIG, tag = TAG) {
+  if (!HAS.goreleaser || !HAS.go || !HAS.git) return null
+  const key = `${tag}\u0000${config}`
+  if (builds.has(key)) return builds.get(key)
   const dir = scratch('project-')
   cpSync(PROJECT, dir, { recursive: true })
+  writeFileSync(join(dir, '.goreleaser.yml'), config)
   const env = {
     PATH: process.env.PATH,
     HOME: dir,
@@ -72,12 +87,17 @@ export function buildFixture() {
   run('git', 'init', '-q', '-b', 'main')
   run('git', 'add', '-A')
   run('git', 'commit', '-q', '-m', 'fixture')
-  run('git', 'tag', TAG)
+  run('git', 'tag', tag)
   run('git', 'remote', 'add', 'origin', `https://github.com/${SOURCE}.git`)
   run('goreleaser', 'release', '--clean', '--skip=publish,validate')
-  built = join(dir, 'dist')
-  return built
+  const dist = join(dir, 'dist')
+  builds.set(key, dist)
+  return dist
 }
+
+// buildFixture is the dist directory of the fixture release, built by
+// GoReleaser in this process, or null.
+export const buildFixture = () => buildProject()
 
 // releaseFiles reads the files of a dist directory a release publishes: the
 // archives, the uploaded binaries, the checksums, the metadata.
@@ -134,8 +154,11 @@ export class FakeGitHub {
     return this.commits.at(-1)
   }
 
-  // release adds a release of a repository with the given files.
-  release(repo, tag, files, { draft = false, prerelease = false, latest = true, publishedAt = '2026-12-03T10:20:30.456Z' } = {}) {
+  // release adds a release of a repository with the given files, and the
+  // GoReleaser configuration at its tag: files.config, else the fixture's;
+  // config: null leaves the repository without one.
+  release(repo, tag, files, { draft = false, prerelease = false, latest = true, publishedAt = '2026-12-03T10:20:30.456Z', config = files.config ?? CONFIG } = {}) {
+    if (config !== null) this.tree(repo, tag, { '.goreleaser.yml': config })
     const assets = []
     for (const [name, bytes] of files) {
       const id = this.nextAsset++
@@ -340,8 +363,8 @@ export class FakeGitHub {
 
 // fixtureRelease returns the files of the fixture release: from a real
 // GoReleaser run when there is one, else null.
-export function fixtureRelease() {
-  const dist = buildFixture()
+export function fixtureRelease(tag = TAG) {
+  const dist = buildProject(CONFIG, tag)
   return dist ? { dist, files: releaseFiles(dist) } : null
 }
 

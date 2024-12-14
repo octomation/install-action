@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { escape, VERSION } from '../scripts/action.mjs'
 import { readInstaller } from '../scripts/installer.mjs'
 import { compareVersions } from '../scripts/publish.mjs'
-import { CATALOG, DIST, FakeGitHub, registry, SOURCE, SOURCE_ID, TAG, scratch } from './fake.mjs'
+import { CATALOG, DIST, FakeGitHub, PROJECT, registry, SOURCE, SOURCE_ID, TAG, scratch } from './fake.mjs'
 
 const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
@@ -119,7 +119,7 @@ test('publish reads a dist directory relative to the workspace', async () => {
 test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () => {
   let r = await action({ token: 'catalog-token' })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /^::error::artifacts\.json: linux\/armv7 has the archives .* choose one with the ids input$/m)
+  assert.match(r.stdout, /^::error::\.goreleaser\.yml: darwin\/amd64 has the archives .* choose one with the ids input$/m)
   r = await action({ token: '' })
   assert.equal(r.status, 2)
   assert.match(r.stdout, /::error::publish needs the input\(s\): token/)
@@ -221,4 +221,34 @@ test('bin render prints the installer; usage errors exit 2', async () => {
   r = await spawnNode([BIN, '--help'], env)
   assert.equal(r.status, 0)
   assert.match(r.stdout, /^usage: install-action render/)
+})
+
+test('bin render --config FILE --tag TAG is a preview, and says so; --release reads the configuration at the tag', async () => {
+  const env = { PATH: process.env.PATH, GITHUB_API_URL: api, GITHUB_GRAPHQL_URL: `${api}/graphql` }
+  const config = join(PROJECT, '.goreleaser.yml')
+  let r = await spawnNode([BIN, 'render', '--config', config, '--tag', 'v2.0.0', '--repository', SOURCE, '--ids', 'hello'], env)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, `preview: the installer of v2.0.0 made from ${config} with the defaults of GoReleaser v2.20.3; nothing GoReleaser built is compared with it\n`)
+  const i = readInstaller(r.stdout)
+  assert.deepEqual([i.version, i.since], ['v2.0.0', 'v2.0.0'])
+  // the installer of the fixture, but for the tag and its header
+  const dist = await spawnNode([BIN, 'render', '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
+  assert.equal(r.stdout.replaceAll('v2.0.0', 'v1.2.3'), dist.stdout)
+  for (const [args, re] of [
+    [['--config', config], /^--config FILE needs --tag TAG/m],
+    [['--config', config, '--tag', 'latest'], /^--tag latest: release tags look like vX\.Y\.Z$/m],
+    [['--config', config, '--tag', 'v1.0.0', '--dist', DIST], /^--config FILE makes a preview; --dist reads the config\.yaml GoReleaser wrote there$/m],
+    [['--dist', DIST, '--tag', 'v1.0.0'], /^--tag goes with --config FILE/m],
+    [['--config', '/nonexistent.yml', '--tag', 'v1.0.0'], /^\/nonexistent\.yml: not found$/m],
+  ]) {
+    r = await spawnNode([BIN, 'render', ...args, '--repository', SOURCE, '--ids', 'hello'], env)
+    assert.equal(r.status, 2, args.join(' '))
+    assert.match(r.stderr, re)
+  }
+  // --release with --config: the path of the configuration in the repository
+  gh.tree(SOURCE, TAG, { 'ci/goreleaser.yml': readFileSync(config, 'utf8') })
+  r = await spawnNode([BIN, 'render', '--release', TAG, '--config', 'ci/goreleaser.yml', '--repository', SOURCE, '--ids', 'hello'], env)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  assert.equal(r.stdout, dist.stdout)
 })

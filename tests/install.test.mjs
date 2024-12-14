@@ -12,9 +12,9 @@ import { join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 
-import { readDist, releaseModel } from '../scripts/artifacts.mjs'
+import { readArtifacts } from '../scripts/artifacts.mjs'
 import { render } from '../scripts/installer.mjs'
-import { FakeGitHub, fixtureRelease, HAS, SOURCE, TAG, scratch } from './fake.mjs'
+import { FakeGitHub, fixtureModel, fixtureRelease, HAS, SOURCE, TAG, scratch } from './fake.mjs'
 
 const release = fixtureRelease()
 // ci installs every tool: there a missing one fails instead of skipping
@@ -90,7 +90,7 @@ describe('the installer', { skip }, () => {
     work = scratch('sh-')
     for (const ids of [['hello'], ['raw']]) {
       const file = join(work, `install-${ids[0]}.sh`)
-      writeFileSync(file, render(releaseModel(readDist(release.dist), { ids }), { repository: SOURCE, name: 'hello' }))
+      writeFileSync(file, render(await fixtureModel(ids, release.dist), { repository: SOURCE, name: 'hello' }))
       scripts[ids[0]] = file
     }
   })
@@ -173,6 +173,34 @@ describe('the installer', { skip }, () => {
     }
   })
 
+  // D8: the installer is made from the configuration, so the one made at
+  // v1.2.3 installs v1.3.0, a real release of the same configuration
+  for (const shell of SHELLS) {
+    test(`${shell.join(' ')}: the installer of v1.2.3 installs v1.3.0 and v1.2.3, both built by GoReleaser`, async () => {
+      const next = fixtureRelease('v1.3.0')
+      gh.release(SOURCE, 'v1.3.0', next.files, { latest: false })
+      try {
+        const platform = UNAME[HOST] ? HOST : 'linux/amd64'
+        for (const tag of ['v1.3.0', 'v1.2.3']) {
+          const r = await run({ shell, platform, args: [tag] })
+          assert.equal(r.status, 0, r.stderr)
+          assert.match(r.stderr, new RegExp(`found ${tag.replaceAll('.', '\\.')} for ${platform}`))
+          assert.deepEqual(r.installed, platform.startsWith('windows') ? ['hello-helper.exe', 'hello.exe'] : ['hello', 'hello-helper'])
+          if (!UNAME[HOST]) continue
+          const out = await new Promise((resolve) => {
+            const c = spawn(join(r.bin, 'hello'))
+            let o = ''
+            c.stdout.on('data', (d) => (o += d))
+            c.on('close', () => resolve(o))
+          })
+          assert.equal(out, `hello ${tag.slice(1)}\n`)
+        }
+      } finally {
+        gh.releases.delete(`${SOURCE}@v1.3.0`)
+      }
+    })
+  }
+
   test('-b and BINDIR choose the directory; a tag argument the release', async () => {
     let r = await run({ args: ['-b', 'custom/bin', TAG] })
     assert.equal(r.status, 0, r.stderr)
@@ -194,7 +222,8 @@ describe('the installer', { skip }, () => {
     const repo = 'octomation/tool'
     const name = `tool_2.0.0_linux_amd64${ext === 'binary' ? '' : `.${ext}`}`
     gh.release(repo, 'v2.0.0', new Map([[name, bytes], ['checksums.txt', Buffer.from(`${sha256(bytes)}  ${name}\n`)]]))
-    const model = releaseModel({
+    // a crafted release has no configuration: its model is what it holds
+    const model = readArtifacts({
       metadata: { project_name: 'tool', tag: 'v2.0.0', version: '2.0.0' },
       artifacts: [
         { type: 'Archive', name, goos: 'linux', goarch: 'amd64', extra: { ID: 'tool', Format: format, Binaries: binaries, WrappedIn: wrap, Checksum: `sha256:${sha256(bytes)}` }, ...artifact },
@@ -366,7 +395,7 @@ describe('the installer', { skip }, () => {
   for (const shell of SHELLS) {
     test(`${shell.join(' ')}: a tag before since gets where the older releases are, and nothing is asked of GitHub`, async () => {
       const file = join(work, `install-since-${shell[0]}.sh`)
-      writeFileSync(file, render(releaseModel(readDist(release.dist), { ids: ['hello'] }), { repository: SOURCE, name: 'hello', since: 'v1.2.3' }))
+      writeFileSync(file, render(await fixtureModel(['hello'], release.dist), { repository: SOURCE, name: 'hello', since: 'v1.2.3' }))
       for (const tag of ['v1.2.2', 'v0.9.0', 'v1.2.3-rc.1', 'v1.1.99']) {
         const before = gh.requests.length
         const r = await run({ script: file, shell, args: [tag] })

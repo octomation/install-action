@@ -9,8 +9,9 @@
 // checked against schema/install.cue before anything is written. No clone,
 // no branch. See README.md for the contract.
 
-import { assetsOf, layoutOf, readDist, RefusedError, releaseModel, UsageError } from './artifacts.mjs'
+import { assetsOf, layoutOf, readDist, RefusedError, UsageError } from './artifacts.mjs'
 import { checkDirectory } from './check.mjs'
+import { CONFIG_NAMES, makeModel } from './config.mjs'
 import { ensureCue, vet } from './cue.mjs'
 import { admitted } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
@@ -105,6 +106,23 @@ export async function releaseMeta(src, repository, release) {
     }
   }
   return { metadata: out['metadata.json'], artifacts: out['artifacts.json'] }
+}
+
+// sourceConfig reads the GoReleaser configuration of the repository at the
+// tag: the given path, else the first of the names GoReleaser looks for.
+export async function sourceConfig(rest, repository, tag, path) {
+  for (const name of path ? [path] : CONFIG_NAMES) {
+    const res = await rest('GET', `/repos/${encodePath(repository)}/contents/${encodePath(name)}?ref=${encodeURIComponent(tag)}`)
+    if (!res) continue
+    if (Array.isArray(res) || res.type !== 'file') refuse(`${repository} ${tag}: ${name} is not a file`)
+    if (res.encoding !== 'base64') refuse(`${repository} ${tag}: ${name} is too large to read through the API`)
+    return { text: Buffer.from(res.content, 'base64').toString('utf8'), file: name }
+  }
+  refuse(
+    path
+      ? `${repository} ${tag}: no ${path}; set the input config to the path of the GoReleaser configuration`
+      : `${repository} ${tag}: no GoReleaser configuration (${CONFIG_NAMES.join(', ')}); set the input config to its path, or pass the dist input`,
+  )
 }
 
 // --- the catalog: the action's own directory -----------------------------------------
@@ -260,8 +278,15 @@ export async function load(opts, deps = {}) {
   const tag = opts.sourceTag
   const release = await sourceRelease(src.rest, caller, tag)
   if (release.prerelease) return { skip: `${caller} ${tag} is a prerelease on GitHub: the installer installs stable releases only` }
-  const dist = opts.dist ? readDist(opts.dist) : await releaseMeta(src, caller, release)
-  const model = releaseModel(dist, { ids: opts.ids })
+  if (opts.dist && opts.config) throw new UsageError('config names the configuration in the repository, for a publication without dist; with dist the action reads the config.yaml GoReleaser wrote there')
+  let source
+  if (opts.dist) {
+    source = readDist(opts.dist)
+    if (!source.config) refuse(`${opts.dist}/config.yaml: not found; GoReleaser v2 writes it beside metadata.json`)
+  } else {
+    source = { ...(await releaseMeta(src, caller, release)), config: await sourceConfig(src.rest, caller, tag, opts.config) }
+  }
+  const model = await makeModel(source, { ids: opts.ids, cue: deps.cue || (() => ensureCue()) })
   if (model.tag !== tag) refuse(`metadata.json is of ${model.tag}, not ${tag}: the dist of another release`)
   // every file the installer of this release downloads exists in the release
   const names = new Set(release.assets.map((a) => a.name))
@@ -285,7 +310,7 @@ async function sourceRepository(rest, caller, repositoryId) {
 // --- publish ------------------------------------------------------------------------
 
 // publish runs one publication. opts: sourceTag, callerRepository,
-// repositoryId, catalog, name, since, dist, ids, githubToken, token,
+// repositoryId, catalog, name, since, dist, config, ids, githubToken, token,
 // dryRun, publisher. deps replace the API clients, cue, logging and waiting
 // in tests.
 export async function publish(opts, deps = {}) {

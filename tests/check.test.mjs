@@ -11,12 +11,12 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { readDist, RefusedError, releaseModel } from '../scripts/artifacts.mjs'
+import { RefusedError } from '../scripts/artifacts.mjs'
 import { VERSION } from '../scripts/action.mjs'
 import { checkCatalog } from '../scripts/check.mjs'
 import { render } from '../scripts/installer.mjs'
 import { publish } from '../scripts/publish.mjs'
-import { CATALOG, DIST, FakeGitHub, registry, scratch, SOURCE, SOURCE_ID, TAG } from './fake.mjs'
+import { CATALOG, cue as realCue, DIST, FakeGitHub, fixtureModel, registry, scratch, SOURCE, SOURCE_ID, TAG } from './fake.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
 const EXAMPLE = fileURLToPath(new URL('../examples/catalog', import.meta.url))
@@ -36,12 +36,38 @@ after(() => gh.close())
 const quiet = { log: () => {}, notice: () => {}, warn: () => {}, wait: async () => {} }
 
 // the example: the fixture release, published by this version of the action
+// under three names a catalog meets:
+// - hello: the archives, with the card of the repository;
+// - hello-raw: the uploaded binaries, another layout, from a repository
+//   with no description and no homepage: every project field null;
+// - hello-legacy: a record the catalog took over by hand, publisher
+//   "manual", which needs no entry in PUB_INSTALL, with a title for people
+//   the action never writes
 gh.release(SOURCE, TAG, releaseFiles())
+gh.variables = [registry({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID, 'hello-legacy': SOURCE_ID })]
+// each publication may touch its own directory only
+const publishAs = (name, ids) => ((gh.scope = new Set([name])), publish({ sourceTag: TAG, callerRepository: SOURCE, catalog: CATALOG, name, ids, publisher: PUBLISHER }, { ...gh.clients(), ...quiet }))
 gh.repo(SOURCE)
-gh.variables = [registry()]
-await publish({ sourceTag: TAG, callerRepository: SOURCE, catalog: CATALOG, ids: ['hello'], publisher: PUBLISHER }, { ...gh.clients(), ...quiet })
+await publishAs('hello', ['hello'])
+await publishAs('hello-legacy', ['hello'])
+gh.repo(SOURCE, { description: null, homepage: null })
+await publishAs('hello-raw', ['raw'])
+gh.repo(SOURCE)
+gh.scope = new Set(['hello'])
+assert.deepEqual(gh.violations, [])
 const published = new Map([...gh.head().files].filter(([p]) => p.startsWith('catalog/')).map(([p, b]) => [p, Buffer.from(b)]))
-published.set('PUB_INSTALL.json', Buffer.from(`${JSON.stringify({ hello: SOURCE_ID })}\n`))
+const legacy = 'catalog/hello-legacy/index.json'
+published.set(
+  legacy,
+  Buffer.from(
+    published
+      .get(legacy)
+      .toString('utf8')
+      .replace(`"publisher": "${PUBLISHER}"`, '"publisher": "manual"')
+      .replace('"title": null', '"title": "Hello Legacy"'),
+  ),
+)
+published.set('PUB_INSTALL.json', Buffer.from(`${JSON.stringify({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID })}\n`))
 
 const listTree = (dir, rel = '') =>
   readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? listTree(dir, rel ? `${rel}/${e.name}` : e.name) : [rel ? `${rel}/${e.name}` : e.name])).sort()
@@ -79,15 +105,33 @@ const gate = () => readFileSync(join(EXAMPLE, 'PUB_INSTALL.json'), 'utf8').trim(
 const check = (root, { gate: value = gate(), args = ['--gate', 'required'] } = {}) =>
   spawnNode([BIN, 'check', '--root', root, ...args], { PATH: process.env.PATH, ...(value !== null && { PUB_INSTALL: value }) })
 
+test('the example catalog holds the three cases a catalog meets', () => {
+  const record = (name) => JSON.parse(readFileSync(join(EXAMPLE, 'catalog', name, 'index.json'), 'utf8'))
+  const [hello, raw, legacy] = ['hello', 'hello-raw', 'hello-legacy'].map(record)
+  assert.notEqual(raw.layout, hello.layout)
+  assert.deepEqual(raw.project, { title: null, emoji: null, about: null, url: null })
+  assert.equal(legacy.publisher, 'manual')
+  assert.equal(legacy.project.title, 'Hello Legacy', 'a title written by hand')
+  assert.equal(hello.project.title, null, 'the action writes none')
+  assert.ok(!('hello-legacy' in JSON.parse(gate())))
+})
+
 test('install-action check passes the example catalog', async () => {
   let r = await check(EXAMPLE)
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, '1 record(s): each a whole pair, admitted by PUB_INSTALL\n')
+  assert.equal(r.stdout, '3 record(s): each a whole pair, admitted by PUB_INSTALL\n')
   assert.equal(r.stderr, '')
-  // without the gate, unless it is required
+  // without the gate, unless it is required, the line says what was skipped;
+  // an empty PUB_INSTALL is the same as none
+  const skipped = '3 record(s): each a whole pair; their admission is not checked: PUB_INSTALL is not set, and --gate required makes that a failure\n'
   r = await check(EXAMPLE, { gate: null, args: [] })
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, '1 record(s): each a whole pair\n')
+  assert.equal(r.stdout, skipped)
+  r = await check(EXAMPLE, { gate: '', args: [] })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, skipped)
+  r = await check(EXAMPLE, { gate: '' })
+  assert.equal(r.status, 1)
   r = await check(EXAMPLE, { gate: null })
   assert.equal(r.status, 1)
   assert.equal(r.stderr, 'PUB_INSTALL is not set: --gate required checks every record against it\n')
@@ -106,7 +150,7 @@ function broken(fn) {
 }
 
 test('install-action check fails each broken catalog with one message', async () => {
-  const other = render(releaseModel(readDist(DIST), { ids: ['raw'] }), { repository: SOURCE, name: 'hello', generator: PUBLISHER })
+  const other = render(await fixtureModel(['raw']), { repository: SOURCE, name: 'hello', generator: PUBLISHER })
   const cases = [
     ['a stray file', (d) => writeFileSync(join(d, 'icon.svg'), '<svg/>'), {}, /^catalog\/hello\/icon\.svg: a file the contract does not name; the directory holds index\.json and install\.sh only$/],
     ['a stray directory', (d) => (mkdirSync(join(d, 'og')), writeFileSync(join(d, 'og', 'og.png'), 'x')), {}, /^catalog\/hello\/og\/og\.png: a file the contract does not name/],
@@ -117,10 +161,10 @@ test('install-action check fails each broken catalog with one message', async ()
       writeFileSync(join(d, 'index.json'), readFileSync(join(d, 'index.json'), 'utf8').replace('"since": "v1.2.3"', '"since": "v1.2.4"'))
       writeFileSync(join(d, 'install.sh'), readFileSync(join(d, 'install.sh'), 'utf8').replace("SINCE='v1.2.3'", "SINCE='v1.2.4'"))
     }, {}, /^catalog\/hello\/index\.json: since v1\.2\.4 is later than tag v1\.2\.3$/],
-    ['a record in the directory of another name', (d, root) => cpSync(d, join(root, 'catalog', 'hi'), { recursive: true }), { gate: JSON.stringify({ hello: SOURCE_ID, hi: SOURCE_ID }) }, /^catalog\/hi\/index\.json: the record of hello in the directory of hi$/],
+    ['a record in the directory of another name', (d, root) => cpSync(d, join(root, 'catalog', 'hi'), { recursive: true }), { gate: JSON.stringify({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID, hi: SOURCE_ID }) }, /^catalog\/hi\/index\.json: the record of hello in the directory of hi$/],
     ['a file in catalog/', (d, root) => writeFileSync(join(root, 'catalog', 'README.md'), 'x'), {}, /^catalog\/README\.md: not a directory; catalog\/ holds one directory per name$/],
-    ['a name not admitted', () => {}, { gate: JSON.stringify({ other: 987654321 }) }, /^catalog\/hello: PUB_INSTALL does not admit hello$/],
-    ['a name admitted for another id', () => {}, { gate: JSON.stringify({ hello: 987654321 }) }, new RegExp(`^catalog/hello: PUB_INSTALL admits hello for another repository; the record is of octomation/hello \\(repository ${SOURCE_ID}\\)$`)],
+    ['a name not admitted', () => {}, { gate: JSON.stringify({ 'hello-raw': SOURCE_ID, other: 987654321 }) }, /^catalog\/hello: PUB_INSTALL does not admit hello$/],
+    ['a name admitted for another id', () => {}, { gate: JSON.stringify({ hello: 987654321, 'hello-raw': SOURCE_ID }) }, new RegExp(`^catalog/hello: PUB_INSTALL admits hello for another repository; the record is of octomation/hello \\(repository ${SOURCE_ID}\\)$`)],
     ['a broken PUB_INSTALL', () => {}, { gate: '{' }, /^PUB_INSTALL is not valid JSON$/],
   ]
   for (const [what, fn, o, re] of cases) {
@@ -134,7 +178,7 @@ test('install-action check fails each broken catalog with one message', async ()
   }
   // a record written by hand needs no admission
   const manual = broken((d) => writeFileSync(join(d, 'index.json'), readFileSync(join(d, 'index.json'), 'utf8').replace(`"publisher": "${PUBLISHER}"`, '"publisher": "manual"')))
-  const r = await check(manual, { gate: JSON.stringify({ other: 1 }) })
+  const r = await check(manual, { gate: JSON.stringify({ 'hello-raw': SOURCE_ID, other: 1 }) })
   assert.equal(r.status, 0, r.stderr)
 })
 
@@ -150,7 +194,7 @@ test('install-action check: usage', async () => {
 
 test('checkCatalog is the function the command runs', async () => {
   const { records, problems } = await checkCatalog({ root: EXAMPLE, gate: 'required', env: { PUB_INSTALL: gate() } })
-  assert.equal(records, 1)
+  assert.equal(records, 3)
   assert.deepEqual(problems, [])
 })
 
@@ -159,7 +203,7 @@ test('publish runs the check on the directory as its commit leaves it, and write
   // it after, when the check of the directory vets it again
   const dir = scratch('cue-')
   const cue = join(dir, 'cue')
-  writeFileSync(cue, `#!/bin/sh\nif [ -e "${dir}/once" ]; then echo "#Record.layout: invalid value" >&2; exit 1; fi\n: >"${dir}/once"\n`, { mode: 0o755 })
+  writeFileSync(cue, `#!/bin/sh\n[ "$1" = export ] && exec '${await realCue()}' "$@"\nif [ -e "${dir}/once" ]; then echo "#Record.layout: invalid value" >&2; exit 1; fi\n: >"${dir}/once"\n`, { mode: 0o755 })
   gh.commits.splice(1)
   const commits = gh.commits.length
   await assert.rejects(

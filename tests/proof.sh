@@ -7,8 +7,8 @@
 # 1. clones OWNER/REPO at TAG into WORKDIR (a new temporary directory by
 #    default) and runs GoReleaser there, publishing nothing, with HOME, the
 #    Go caches and TMPDIR inside WORKDIR and no GitHub token;
-# 2. renders the installer from the run's metadata.json and artifacts.json,
-#    and checks that every file it downloads is an asset of the release;
+# 2. renders the installer from the run's config.yaml, checked against its
+#    metadata.json and artifacts.json, and checks that every file it downloads is an asset of the release;
 # 3. runs the installer against github.com with a scrubbed environment, into
 #    WORKDIR/host/bin, and, with docker running, in throwaway containers
 #    (PROOF_IMAGES, debian and alpine by default, PROOF_PLATFORMS);
@@ -70,9 +70,11 @@ say ""
 say "\`install-action render\` → \`$work/install.sh\`, $(wc -l <"$work/install.sh" | tr -d ' ') lines, sh -n and shellcheck clean."
 say ""
 model=$(node --input-type=module -e "
-import { readDist, releaseModel, assetsOf } from '$root/scripts/artifacts.mjs'
+import { assetsOf, readDist } from '$root/scripts/artifacts.mjs'
+import { makeModel } from '$root/scripts/config.mjs'
+import { ensureCue } from '$root/scripts/cue.mjs'
 const ids = (process.env.PROOF_IDS || '').split(',').filter(Boolean)
-console.log(assetsOf(releaseModel(readDist('$work/src/dist'), { ids })).join('\n'))")
+console.log(assetsOf(await makeModel(readDist('$work/src/dist'), { ids, cue: () => ensureCue() })).join('\n'))")
 missing=0
 while read -r f; do
   if grep -qxF "$f" <<<"$assets"; then say "- asset \`$f\`: in the release"; else
@@ -87,9 +89,11 @@ say ""
 reference() { # platform → path of the official binary
   local dir="$work/ref/$1" file archive wrap bin
   file=$(node --input-type=module -e "
-import { readDist, releaseModel, expand } from '$root/scripts/artifacts.mjs'
+import { expand, readDist } from '$root/scripts/artifacts.mjs'
+import { makeModel } from '$root/scripts/config.mjs'
+import { ensureCue } from '$root/scripts/cue.mjs'
 const ids = (process.env.PROOF_IDS || '').split(',').filter(Boolean)
-const m = releaseModel(readDist('$work/src/dist'), { ids })
+const m = await makeModel(readDist('$work/src/dist'), { ids, cue: () => ensureCue() })
 const p = m.platforms.find((x) => x.platform === '$1')
 console.log([expand(p.file, m.tag, m.version), expand(p.wrap, m.tag, m.version), p.binaries[0]].join('|'))")
   IFS='|' read -r archive wrap bin <<<"$file"
@@ -143,4 +147,4 @@ else
   say "- docker: not running, containers skipped"
 fi
 say ""
-say "Proved: the installer generated from GoReleaser's artifacts installs $repo $tag."
+say "Proved: the installer made from GoReleaser's configuration installs $repo $tag."

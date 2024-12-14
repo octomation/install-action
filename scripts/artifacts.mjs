@@ -1,7 +1,9 @@
-// The release model: what an installer needs to know about one GoReleaser
-// release, read from the artifacts.json and metadata.json GoReleaser writes
-// to its dist directory (and uploads to the release with
-// release.include_meta). See docs/content/model.md for the contract.
+// The release model: what an installer needs to know about the releases of
+// a project, and what GoReleaser built for one of them. scripts/config.mjs
+// makes the model from the GoReleaser configuration; the artifacts.json and
+// metadata.json GoReleaser writes to its dist directory (and uploads with
+// release.include_meta) are the witness it is compared with. Both go
+// through choose. See docs/content/model.md for the contract.
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -44,27 +46,8 @@ export function variantKey(a) {
   }).join('')
 }
 
-const TAG_PLACEHOLDER = '\u0000TAG\u0000'
-const VERSION_PLACEHOLDER = '\u0000VERSION\u0000'
-
-// template turns a name of this release into the name of any release: the
-// tag becomes ${TAG}, the version ${VERSION}, each only where no digit
-// touches it (1.2.3 in tool_1.2.3_linux, not in tool_11.2.30_linux).
-export function template(name, tag, version) {
-  const at = (s, needle, mark) => (needle ? s.replace(new RegExp(`(?<![0-9])${needle.replace(/[.+]/g, '\\$&')}(?![0-9])`, 'g'), mark) : s)
-  return at(at(name, tag, TAG_PLACEHOLDER), version, VERSION_PLACEHOLDER).split(TAG_PLACEHOLDER).join('${TAG}').split(VERSION_PLACEHOLDER).join('${VERSION}')
-}
-
-// templated is template that refuses a name whose version it cannot tell
-// from a longer number: such an installer would name another release's
-// file wrongly.
-function templated(name, tag, version, what) {
-  const t = template(name, tag, version)
-  if (version && t.includes(version)) refuse(`artifacts.json: ${what} ${name} holds ${version} inside a longer number; the installer cannot tell the version in it`)
-  return t
-}
-
-// expand is the reverse of template, for one release.
+// expand writes the names of one release: ${TAG} and ${VERSION} of a
+// symbolic name become the tag and its version.
 export const expand = (tpl, tag, version) => tpl.split('${TAG}').join(tag).split('${VERSION}').join(version)
 
 // platformKey is the installer's name of a target: os/arch, os/armvN.
@@ -94,56 +77,76 @@ function readJSON(file) {
   }
 }
 
-// readDist reads metadata.json and artifacts.json of a GoReleaser dist directory.
+// readDist reads what GoReleaser wrote to its dist directory: metadata.json
+// and artifacts.json, the witness of the release, and config.yaml, the
+// configuration it ran with, every default applied (null when missing).
 export function readDist(dir) {
   for (const f of ['metadata.json', 'artifacts.json']) {
     if (!existsSync(join(dir, f))) throw new UsageError(`${join(dir, f)}: not found; is ${dir} the dist directory of a GoReleaser run?`)
   }
-  return { metadata: readJSON(join(dir, 'metadata.json')), artifacts: readJSON(join(dir, 'artifacts.json')) }
+  const file = join(dir, 'config.yaml')
+  return {
+    metadata: readJSON(join(dir, 'metadata.json')),
+    artifacts: readJSON(join(dir, 'artifacts.json')),
+    config: existsSync(file) ? { text: readFileSync(file, 'utf8'), file } : null,
+  }
 }
 
-// releaseModel builds the model of one release. opts.ids narrows the archives
-// to the given archive ids (extra.ID); opts.allowSnapshot accepts a snapshot run,
-// whose version is not its tag's.
-export function releaseModel({ metadata, artifacts }, opts = {}) {
+// releaseOf reads the tag, the version and the commit of metadata.json.
+// opts.allowSnapshot accepts a snapshot run, whose version is not its tag's.
+export function releaseOf(metadata, opts = {}) {
   if (!metadata || typeof metadata !== 'object') refuse('metadata.json: not an object')
-  if (!Array.isArray(artifacts)) refuse('artifacts.json: not a list')
-  const project = metadata.project_name
-  const tag = metadata.tag
-  const version = metadata.version
+  const { project_name: project, tag, version } = metadata
   if (typeof project !== 'string' || !SAFE.test(project)) refuse(`metadata.json: project_name ${JSON.stringify(project)} is not a plain name`)
   if (typeof tag !== 'string' || !SAFE.test(tag)) refuse(`metadata.json: tag ${JSON.stringify(tag)} is not a plain tag`)
   if (typeof version !== 'string' || !SAFE.test(version)) refuse(`metadata.json: version ${JSON.stringify(version)} is not a plain version`)
   const snapshot = version !== tag.replace(/^v/, '')
   if (snapshot && !opts.allowSnapshot) {
-    refuse(`metadata.json: version ${version} is not the version of ${tag}: a snapshot run, not a release`)
+    refuse(`metadata.json: version ${version} is not the version of ${tag}: a snapshot run, a prefixed tag or a version template, not a release whose installer computes its version from its tag`)
   }
+  // the commit goes into the catalog's commit message: a hash or nothing
+  return { project, tag, version, snapshot, commit: /^[0-9a-f]{7,64}$/.test(metadata.commit || '') ? metadata.commit : '' }
+}
 
-  const ids = opts.ids?.length ? new Set(opts.ids) : null
-  const wanted = (a) => !ids || ids.has(a.extra?.ID)
+const plainPath = (p) => SAFE_PATH.test(p) && !p.split('/').some((s) => s === '..' || s === '.')
+
+// choose picks what an installer downloads from a list of artifacts in the
+// shape of artifacts.json: one archive or uploaded binary per platform, the
+// most compatible variant, of the given archive ids. Both models use it: the
+// one made from the configuration, whose names hold ${VERSION} and ${TAG},
+// and the one GoReleaser built, the witness. src names the source in
+// messages; tag and version expand a symbolic name to check it. Returns {
+// platforms, checksums }: per platform the file, format, binaries, wrapping
+// directory, archive id and the algorithm of its checksum (null when it is
+// not in the checksums file); the names of the checksum files.
+export function choose(artifacts, { ids: wanted, src, tag, version }) {
+  if (!Array.isArray(artifacts)) refuse(`${src}: not a list`)
+  const ids = wanted?.length ? new Set(wanted) : null
+  const inIds = (a) => !ids || ids.has(a.extra?.ID)
   if (ids) {
     const known = new Set(artifacts.filter((a) => a.type === 'Archive' || isUploaded(a)).map((a) => a.extra?.ID).filter(Boolean))
     const unknown = [...ids].filter((id) => !known.has(id))
-    if (unknown.length) refuse(`artifacts.json: no archive with the id(s) ${unknown.join(', ')}; the ids are ${[...known].sort().join(', ')}`)
+    if (unknown.length) refuse(`${src}: no archive with the id(s) ${unknown.join(', ')}; the ids are ${[...known].sort().join(', ')}`)
   }
   // an archive of files only (meta: true) has no platform: nothing to install
   const meta = (a) => a.type === 'Archive' && !a.goos && !a.extra?.Binaries?.length
-  const installable = artifacts.filter((a) => (a.type === 'Archive' || isUploaded(a)) && !meta(a) && wanted(a))
+  const installable = artifacts.filter((a) => (a.type === 'Archive' || isUploaded(a)) && !meta(a) && inIds(a))
   if (!installable.length) {
-    refuse(`artifacts.json: no archive or uploaded binary${ids ? ` with the id(s) ${[...ids].join(', ')}` : ''}; GoReleaser built nothing to install`)
+    refuse(`${src}: no archive or uploaded binary${ids ? ` with the id(s) ${[...ids].join(', ')}` : ''}; GoReleaser builds nothing to install`)
   }
+  const plain = (name) => expand(name, tag, version)
 
   // one artifact per platform: the most compatible variant, of one id; two
   // ids on one platform need the ids input
   const byPlatform = new Map()
   for (const a of installable) {
-    if (typeof a.goos !== 'string' || typeof a.goarch !== 'string') refuse(`artifacts.json: ${a.name} has no goos or goarch; leave it out with the ids input`)
+    if (typeof a.goos !== 'string' || typeof a.goarch !== 'string') refuse(`${src}: ${a.name} has no goos or goarch; leave it out with the ids input`)
     const key = platformKey(a)
-    if (!/^[a-z0-9]+\/[a-z0-9]+$/.test(key)) refuse(`artifacts.json: ${a.name}: platform ${key} is not a plain os/arch`)
+    if (!/^[a-z0-9]+\/[a-z0-9]+$/.test(key)) refuse(`${src}: ${a.name}: platform ${key} is not a plain os/arch`)
     if (!byPlatform.has(key)) byPlatform.set(key, [])
     const list = byPlatform.get(key)
     if (list.length && (list[0].extra?.ID || '') !== (a.extra?.ID || '')) {
-      refuse(`artifacts.json: ${key} has the archives ${list[0].name} (id ${list[0].extra?.ID}) and ${a.name} (id ${a.extra?.ID}); choose one with the ids input`)
+      refuse(`${src}: ${key} has the archives ${list[0].name} (id ${list[0].extra?.ID}) and ${a.name} (id ${a.extra?.ID}); choose one with the ids input`)
     }
     list.push(a)
   }
@@ -154,7 +157,7 @@ export function releaseModel({ metadata, artifacts }, opts = {}) {
     const uploaded = all.filter(isUploaded)
     const builds = new Set(uploaded.map((a) => a.extra?.Binary))
     if (builds.size > 1) {
-      refuse(`artifacts.json: ${key} has ${builds.size} uploaded binaries (${uploaded.map((a) => a.name).join(', ')}); the installer downloads one file per platform, put the binaries in an archive`)
+      refuse(`${src}: ${key} has ${builds.size} uploaded binaries (${uploaded.map((a) => a.name).join(', ')}); the installer downloads one file per platform, put the binaries in an archive`)
     }
     // the formats the installer unpacks, unless there is no other
     const usable = all.filter((a) => FORMATS.includes(formatOf(a)))
@@ -165,17 +168,16 @@ export function releaseModel({ metadata, artifacts }, opts = {}) {
     // binary]) is fine: the archive wins below
     const uploads = level.filter(isUploaded)
     if (uploads.length > 1) {
-      refuse(`artifacts.json: ${key} has ${uploads.length} uploaded binaries (${uploads.map((a) => a.name).join(', ')}); the installer downloads one file per platform, put the binaries in an archive`)
+      refuse(`${src}: ${key} has ${uploads.length} uploaded binaries (${uploads.map((a) => a.name).join(', ')}); the installer downloads one file per platform, put the binaries in an archive`)
     }
     // several formats of one archive: the most portable one
     level.sort((x, y) => FORMAT_ORDER.indexOf(formatOf(x)) - FORMAT_ORDER.indexOf(formatOf(y)))
     chosen.set(key, level[0])
   }
 
-  const algorithms = new Set()
   const platforms = []
   for (const [key, a] of [...chosen].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) {
-    if (typeof a.name !== 'string' || !SAFE.test(a.name)) refuse(`artifacts.json: ${JSON.stringify(a.name)} is not a plain file name`)
+    if (typeof a.name !== 'string' || !SAFE.test(plain(a.name))) refuse(`${src}: ${JSON.stringify(a.name)} is not a plain file name`)
     let format
     let binaries
     let wrap = ''
@@ -190,64 +192,73 @@ export function releaseModel({ metadata, artifacts }, opts = {}) {
       wrap = a.extra?.WrappedIn || ''
       // gzip compresses one file: nothing is wrapped in a directory
       if (format === 'gz' && binaries?.length) {
-        if (binaries.length !== 1) refuse(`artifacts.json: ${a.name}: a gz holds one binary, not ${binaries.length}`)
+        if (binaries.length !== 1) refuse(`${src}: ${a.name}: a gz holds one binary, not ${binaries.length}`)
         binaries = [binaries[0].split('/').pop()]
         wrap = ''
       }
     }
-    if (!FORMATS.includes(format)) refuse(`artifacts.json: ${a.name}: format ${JSON.stringify(format)} is not one the installer unpacks (${FORMATS.join(', ')})`)
-    if (!Array.isArray(binaries) || !binaries.length) refuse(`artifacts.json: ${a.name} holds no binary; an archive of files only is nothing to install`)
+    if (!FORMATS.includes(format)) refuse(`${src}: ${a.name}: format ${JSON.stringify(format)} is not one the installer unpacks (${FORMATS.join(', ')})`)
+    if (!Array.isArray(binaries) || !binaries.length) refuse(`${src}: ${a.name} holds no binary; an archive of files only is nothing to install`)
     for (const b of binaries) {
-      if (typeof b !== 'string' || !SAFE_PATH.test(b) || b.split('/').some((s) => s === '..' || s === '.')) {
-        refuse(`artifacts.json: ${a.name}: binary ${JSON.stringify(b)} is not a plain path`)
+      if (typeof b !== 'string' || !plainPath(plain(b))) refuse(`${src}: ${a.name}: binary ${JSON.stringify(b)} is not a plain path`)
+    }
+    if (wrap && !plainPath(plain(wrap))) refuse(`${src}: ${a.name}: wrap_in_directory ${JSON.stringify(wrap)} is not a plain path`)
+    // the installer puts every binary into one directory under its base
+    // name: two paths of one base name would overwrite each other
+    const byBase = new Map()
+    for (const b of new Set(binaries)) {
+      const base = b.split('/').pop()
+      if (byBase.has(base)) {
+        refuse(`${src}: ${a.name}: the binaries ${byBase.get(base)} and ${b} both install as ${base}, one over the other; give the builds different binary names`)
       }
+      byBase.set(base, b)
     }
-    if (wrap && (!SAFE_PATH.test(wrap) || wrap.split('/').some((s) => s === '..' || s === '.'))) {
-      refuse(`artifacts.json: ${a.name}: wrap_in_directory ${JSON.stringify(wrap)} is not a plain path`)
-    }
-    // GoReleaser sets Checksum on exactly the artifacts of the checksums
-    // file: one without it (checksum.ids) could never be verified
+    // GoReleaser sets Checksum on exactly the artifacts of the checksums file
     const sum = a.extra?.Checksum
-    if (typeof sum !== 'string' || !/^[a-z0-9-]+:[0-9a-f]+$/.test(sum)) refuse(`artifacts.json: ${a.name} is not in the checksums file; add its id to checksum.ids, or leave it out with the ids input`)
-    algorithms.add(sum.split(':')[0])
     platforms.push({
       platform: key,
-      file: templated(a.name, tag, version, 'the archive'),
+      file: a.name,
       format,
       // GoReleaser lists the binaries of an archive in no fixed order
-      binaries: [...new Set(binaries)].sort().map((b) => templated(b, tag, version, 'the binary')),
-      wrap: templated(wrap, tag, version, 'the directory'),
+      binaries: [...new Set(binaries)].sort(),
+      wrap,
       id: a.extra?.ID || '',
+      sum: typeof sum === 'string' && /^[a-z0-9-]+:[0-9a-f]+$/.test(sum) ? sum.split(':')[0] : null,
     })
   }
-
-  const checksums = artifacts.filter((a) => a.type === 'Checksum')
-  if (!checksums.length) refuse('artifacts.json: no checksum file; the installer verifies every download, keep checksum enabled')
-  // checksum.split writes one digest file per artifact, each with ChecksumOf
-  if (checksums.some((c) => c.extra?.ChecksumOf)) refuse('artifacts.json: split checksum files (checksum.split); the installer reads one combined file')
-  if (checksums.length > 1) refuse(`artifacts.json: ${checksums.length} checksum files (checksum.split); the installer reads one combined file`)
-  const checksum = checksums[0].name
-  if (typeof checksum !== 'string' || !SAFE.test(checksum)) refuse(`artifacts.json: checksum file ${JSON.stringify(checksum)} is not a plain file name`)
-  if (algorithms.size > 1) refuse(`artifacts.json: archives checksummed with ${[...algorithms].join(' and ')}`)
-  const algorithm = [...algorithms][0]
-  if (!ALGORITHMS.includes(algorithm)) refuse(`artifacts.json: checksum algorithm ${algorithm} is not one the installer verifies (${ALGORITHMS.join(', ')})`)
-
   // the file names of every release must differ per platform, or the
   // installer would download one file for two platforms
-  const files = new Set(platforms.map((p) => p.file))
-  if (files.size !== platforms.length) refuse('artifacts.json: two platforms share a file name')
+  if (new Set(platforms.map((p) => p.file)).size !== platforms.length) refuse(`${src}: two platforms share a file name`)
 
-  return {
-    project,
-    tag,
-    version,
-    snapshot,
-    // the commit goes into the catalog's commit message: a hash or nothing
-    commit: /^[0-9a-f]{7,64}$/.test(metadata.commit || '') ? metadata.commit : '',
-    checksum: templated(checksum, tag, version, 'the checksums file'),
-    algorithm,
-    platforms,
-  }
+  const checksums = artifacts.filter((a) => a.type === 'Checksum')
+  // checksum.split writes one digest file per artifact, each with ChecksumOf
+  const split = checksums.some((c) => c.extra?.ChecksumOf)
+  return { platforms, checksums: checksums.map((c) => c.name), split }
+}
+
+// finish refuses what an installer cannot verify, and returns the model's
+// checksum file, algorithm and platforms.
+export function finish({ platforms, checksums, split }, { src, tag, version }) {
+  if (!checksums.length) refuse(`${src}: no checksum file; the installer verifies every download, keep checksum enabled`)
+  if (split) refuse(`${src}: split checksum files (checksum.split); the installer reads one combined file`)
+  if (checksums.length > 1) refuse(`${src}: ${checksums.length} checksum files (checksum.split); the installer reads one combined file`)
+  const [checksum] = checksums
+  if (typeof checksum !== 'string' || !SAFE.test(expand(checksum, tag, version))) refuse(`${src}: checksum file ${JSON.stringify(checksum)} is not a plain file name`)
+  for (const p of platforms) if (!p.sum) refuse(`${src}: ${p.file} is not in the checksums file; add its id to checksum.ids, or leave it out with the ids input`)
+  const algorithms = new Set(platforms.map((p) => p.sum))
+  if (algorithms.size > 1) refuse(`${src}: archives checksummed with ${[...algorithms].join(' and ')}`)
+  const [algorithm] = algorithms
+  if (!ALGORITHMS.includes(algorithm)) refuse(`${src}: checksum algorithm ${algorithm} is not one the installer verifies (${ALGORITHMS.join(', ')})`)
+  return { checksum, algorithm, platforms: platforms.map(({ sum: _, ...p }) => p) }
+}
+
+// readArtifacts is the model GoReleaser built, read from artifacts.json
+// alone, with the names of this one release: the witness the model of the
+// configuration is compared with. opts: ids, allowSnapshot.
+export function readArtifacts({ metadata, artifacts }, opts = {}) {
+  const release = releaseOf(metadata, opts)
+  const at = { src: 'artifacts.json', tag: release.tag, version: release.version }
+  return { ...release, ...finish(choose(artifacts, { ...at, ids: opts.ids }), at) }
 }
 
 // assetsOf lists the file names an installer of this release downloads.

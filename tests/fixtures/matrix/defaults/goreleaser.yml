@@ -1,0 +1,7 @@
+# Every default: no project_name, one build of nothing but its env, no
+# archives, no checksum. GoReleaser picks the targets, the archive, its
+# name and the checksums file.
+version: 2
+
+builds:
+  - env: [ CGO_ENABLED=0 ]

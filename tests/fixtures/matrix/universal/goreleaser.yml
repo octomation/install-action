@@ -1,0 +1,31 @@
+# Universal binaries: one replaces the darwin binaries of its build, the
+# other keeps them beside it. Each archive takes one build: choose it with
+# the ids input.
+version: 2
+
+project_name: tool
+
+builds:
+  - &build
+    id: tool
+    binary: tool
+    env: [ CGO_ENABLED=0 ]
+    goos: [ darwin, linux ]
+    goarch: [ amd64, arm64 ]
+  - <<: *build
+    id: kit
+    binary: kit
+
+universal_binaries:
+  - id: tool
+    replace: true
+  - id: kit
+    name_template: kit
+    replace: false
+
+archives:
+  - id: replaced
+    ids: [ tool ]
+  - id: kept
+    ids: [ kit ]
+    name_template: "kit_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
