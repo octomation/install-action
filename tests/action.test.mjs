@@ -87,14 +87,14 @@ test('publish writes the outputs and the step summary', async () => {
   assert.equal(r.outputs.changed, 'true')
   assert.equal(r.outputs.name, 'hello')
   assert.equal(r.outputs['script-path'], 'dist/hello')
-  assert.equal(r.outputs['script-url'], 'https://install.octolab.org/hello')
+  assert.equal(r.outputs['script-url'], undefined, 'the installer has no address to report')
   assert.equal(r.outputs.version, TAG)
   assert.equal(r.outputs['catalog-commit'], gh.head().oid)
   assert.equal(r.outputs['catalog-tag'], undefined)
   assert.equal(JSON.parse(gh.file('catalog/hello/index.json')).publisher, `octomation/install-action@v${VERSION}`)
   assert.doesNotMatch(r.stdout, /::warning::/)
   assert.match(r.summary, /### octolab\/install\n\n\| Installer \| Release \| Decision \| Platforms \|/)
-  assert.match(r.summary, /\| https:\/\/install\.octolab\.org\/hello \| v1\.2\.3 \| publish \| darwin\/amd64 /)
+  assert.match(r.summary, /\| dist\/hello \| v1\.2\.3 \| publish \| darwin\/amd64 /)
   assert.equal(header(gh.file('dist/hello')).generator, `octomation/install-action@v${VERSION}`)
   assert.match(gh.head().message, new RegExp(`\nPublisher: octomation/install-action@v${VERSION.replaceAll('.', '\\.')}$`))
 
@@ -154,7 +154,7 @@ test('render writes the installer to RUNNER_TEMP, from dist or from the release'
   assert.equal(r.outputs.decision, 'render')
   assert.equal(r.outputs['script-file'], join(r.tmp, 'install-hello.sh'))
   assert.equal(statSync(r.outputs['script-file']).mode & 0o777, 0o755)
-  assert.equal(r.outputs['script-url'], 'https://install.octolab.org/hello')
+  assert.equal(r.outputs['script-url'], undefined)
   const fromDist = readFileSync(r.outputs['script-file'], 'utf8')
   assert.equal(header(fromDist).source, SOURCE)
 
@@ -164,38 +164,30 @@ test('render writes the installer to RUNNER_TEMP, from dist or from the release'
   r = await action({ command: 'render', 'source-tag': '' })
   assert.equal(r.status, 2)
   assert.match(r.stdout, /render needs the dist or the source-tag input/)
-  // the catalog without a website: its raw file, with a notice; no catalog, no URL
-  const catalog = gh.repos.get(CATALOG)
-  gh.repos.set(CATALOG, { ...catalog, homepage: '' })
-  try {
-    r = await action({ command: 'render', dist: 'fixtures/dist', ids: 'hello' })
-  } finally {
-    gh.repos.set(CATALOG, catalog)
-  }
-  assert.equal(r.outputs['script-url'], 'https://raw.githubusercontent.com/octolab/install/main/dist/hello')
-  assert.match(r.stdout, /::notice::octolab\/install names no website: the installer names its raw file on GitHub/)
+  // no catalog to name: the same installer
   r = await action({ command: 'render', dist: 'fixtures/dist', ids: 'hello', 'catalog-repository': '' })
-  assert.equal(r.status, 2)
-  assert.match(r.stdout, /::error::the installer names the URL it is served from: set catalog-repository$/m)
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(readFileSync(r.outputs['script-file'], 'utf8'), fromDist)
+  assert.ok(!gh.requests.some((q) => q.url.split('?')[0] === `/repos/${CATALOG}`), 'the catalog is never read')
 })
 
 test('bin render prints the installer; usage errors exit 2', async () => {
   const env = { PATH: process.env.PATH, GITHUB_API_URL: api, GITHUB_GRAPHQL_URL: `${api}/graphql` }
-  let r = await spawnNode([BIN, 'render', '--catalog', CATALOG, '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
+  let r = await spawnNode([BIN, 'render', '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(header(r.stdout), { kind: 'install-action', source: SOURCE, version: TAG, generator: 'octomation/install-action' })
-  assert.match(r.stdout, /^# https:\/\/install\.octolab\.org\/hello: installs /m, 'the website of the catalog')
-  r = await spawnNode([BIN, 'render', '--catalog-url', 'https://install.octolab.org/', '--release', TAG, '--repository', SOURCE, '--ids', 'raw', '--name', 'hi'], env)
+  assert.match(r.stdout, /^# Installs hello, hello-helper from the GitHub releases of octomation\/hello\.$/m)
+  r = await spawnNode([BIN, 'render', '--release', TAG, '--repository', SOURCE, '--ids', 'raw', '--name', 'hi'], env)
   assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stdout, /^# https:\/\/install\.octolab\.org\/hi: installs hello from/m)
+  assert.match(r.stdout, /^# Installs hello from/m)
   assert.match(r.stdout, /FORMAT='binary'/)
-  r = await spawnNode([BIN, 'render', '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
-  assert.equal(r.status, 2)
-  assert.match(r.stderr, /set --catalog-url, or --catalog/)
-  r = await spawnNode([BIN, 'render', '--catalog', 'octolab/no-such', '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
-  assert.equal(r.status, 1)
-  assert.match(r.stderr, /^octolab\/no-such: the catalog is not readable on GitHub; set GITHUB_TOKEN for a private one$/m)
-  r = await spawnNode([BIN, 'render', '--catalog', CATALOG, '--dist', DIST, '--repository', SOURCE], env)
+  // the flags that named an address are gone
+  for (const flag of [['--catalog', CATALOG], ['--catalog-url', 'https://install.octolab.org/']]) {
+    r = await spawnNode([BIN, 'render', ...flag, '--dist', DIST, '--repository', SOURCE, '--ids', 'hello'], env)
+    assert.equal(r.status, 2, flag[0])
+    assert.match(r.stderr, /Unknown option/)
+  }
+  r = await spawnNode([BIN, 'render', '--dist', DIST, '--repository', SOURCE], env)
   assert.equal(r.status, 1)
   assert.match(r.stderr, /choose one with the ids input/)
   r = await spawnNode([BIN, 'render', '--bogus'], env)

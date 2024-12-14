@@ -10,7 +10,7 @@ import { assetsOf, readDist, RefusedError, releaseModel, UsageError } from './ar
 import { ensureCue, vet } from './cue.mjs'
 import { admitted } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
-import { checkName, defaultName, header, render, REPOSITORY, scriptPath, scriptURL, siteOf } from './installer.mjs'
+import { checkName, defaultName, header, render, REPOSITORY, scriptPath } from './installer.mjs'
 import { canonical, cardOf, commands, installRecord, recordPath, toSecond, URL as SAFE_URL } from './record.mjs'
 
 export const ATTEMPTS = 5
@@ -210,22 +210,6 @@ async function idOf(rest, repository) {
   return Number.isSafeInteger(r?.id) ? r.id : null
 }
 
-// catalogSite reads where the catalog serves its installers: the website of
-// its repository, set by the catalog's owner. A new website takes effect with
-// the next publication; the publisher never names it.
-// readable is false when GitHub does not show the catalog (404).
-export async function catalogSite(rest, catalog) {
-  const r = await rest('GET', `/repos/${encodePath(catalog)}`)
-  const homepage = String(r?.homepage ?? '').trim()
-  return { readable: Boolean(r), homepage, site: siteOf(homepage) }
-}
-
-// siteNotice says why an installer names its raw file on GitHub.
-export const siteNotice = (catalog, { homepage }, url) =>
-  homepage
-    ? `${catalog}: its website "${homepage}" is not a plain https URL; the installer names its raw file on GitHub, ${url}`
-    : `${catalog} names no website: the installer names its raw file on GitHub, ${url}; the owner of ${catalog} sets its website to the site that serves dist/`
-
 // recordOf builds the record of a publication and checks it against the
 // schema: { record, bytes }. A record the schema refuses is a bug of the
 // action or a value it should have refused earlier: nothing is written.
@@ -274,8 +258,7 @@ export async function publish(opts, deps = {}) {
   const name = checkName(opts.name || defaultName(caller.split('/')[1]))
   const path = scriptPath(name)
   const rpath = recordPath(name)
-  // the URL is known once the catalog is read: a skipped release has none
-  const base = { name, 'script-path': path, 'script-url': '', version: tag }
+  const base = { name, 'script-path': path, version: tag }
   const done = (decision, fields) => {
     log(`decision: ${decision}${opts.dryRun ? ' (dry run, nothing written)' : ''}`)
     return { ...base, decision, changed: false, 'catalog-commit': '', ...fields }
@@ -294,11 +277,6 @@ export async function publish(opts, deps = {}) {
     notice(loaded.skip)
     return done('skip')
   }
-  // a catalog GitHub does not show is refused by the gate below
-  const where = await catalogSite(cat.rest, catalog)
-  const url = scriptURL(name, { catalog, site: where.site })
-  base['script-url'] = url
-  if (!where.site && where.readable) (where.homepage ? warn : notice)(siteNotice(catalog, where, url))
   const { model, release } = loaded
   const repo = await sourceRepository(src.rest, caller, opts.repositoryId)
 
@@ -309,8 +287,8 @@ export async function publish(opts, deps = {}) {
   if (gate.status !== 'admitted') refuse(gate.reason)
   log(`${catalog} admits ${name} from ${caller} (repository ${repo.id})`)
 
-  const script = render(model, { repository: caller, name, generator: publisher, url })
-  log(`${caller} ${tag} → ${url}: ${model.platforms.length} platform(s), ${model.platforms.map((p) => p.platform).join(' ')}`)
+  const script = render(model, { repository: caller, name, generator: publisher })
+  log(`${caller} ${tag} → ${catalog} ${path}: ${model.platforms.length} platform(s), ${model.platforms.map((p) => p.platform).join(' ')}`)
   const summary = { platforms: model.platforms.map((p) => p.platform).join(' '), project: model.project }
   const sha = await sourceCommit(src.rest, caller, tag, model)
   const { bytes: record } = await recordOf({ name, caller, repo, tag, sha, release, model, publisher }, { warn, cue })

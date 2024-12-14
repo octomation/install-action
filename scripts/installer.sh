@@ -1,8 +1,9 @@
 #!/bin/sh
-# __URL__: installs __BINARIES__ from the GitHub releases of __REPOSITORY__.
+# Installs __BINARIES__ from the GitHub releases of __REPOSITORY__.
+# Piped to sh from the URL it is served at, it takes its options after --:
 #
-#   curl -sSf __URL__ | sh -s -- [-b bindir] [-d] [-x] [tag]
-#   wget -qO- __URL__ | sh -s -- [-b bindir] [-d] [-x] [tag]
+#   curl -sSf URL | sh -s -- [-b bindir] [-d] [-x] [tag]
+#   wget -qO- URL | sh -s -- [-b bindir] [-d] [-x] [tag]
 #
 # source: __REPOSITORY__
 # version: __TAG__
@@ -32,9 +33,10 @@ platform() {
 
 usage() {
   cat <<EOF
-__URL__ installs ${PROJECT} from https://github.com/${OWNER}/${REPO}/releases
+Installs ${PROJECT} from https://github.com/${OWNER}/${REPO}/releases
 
-Usage: curl -sSf __URL__ | sh -s -- [-b bindir] [-d] [-x] [tag]
+Usage: curl -sSf URL | sh -s -- [-b bindir] [-d] [-x] [tag]
+  URL the address this script is served at
   -b  installation directory, \${BINDIR} or ./bin by default
   -d  debug logging
   -x  trace every command

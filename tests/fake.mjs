@@ -105,10 +105,10 @@ export const registry = (pairs = { hello: SOURCE_ID }) => ({ name: 'PUB_INSTALL'
 // variables of the catalog. Every commit is { oid, files: Map<path, string |
 // Buffer>, message }.
 export class FakeGitHub {
-  constructor({ catalogFiles = {} } = {}) {
+  constructor({ catalogFiles = {}, catalog = CATALOG } = {}) {
+    this.catalog = catalog
     this.releases = new Map() // `${repo}@${tag}` -> { tag_name, draft, prerelease, published_at, files: Map }
-    this.repos = new Map() // repo -> { id, full_name, description, homepage }: the source repositories and the catalog
-    this.site()
+    this.repos = new Map() // repo -> { id, full_name, description, homepage }: the source repositories
     this.trees = new Map() // `${repo}@${ref}` -> Map<path, string | Buffer>: the repository at a tag
     this.assets = new Map() // id -> Buffer
     this.nextAsset = 1
@@ -131,12 +131,6 @@ export class FakeGitHub {
       assets.push({ id, name, size: bytes.length })
     }
     this.releases.set(`${repo.toLowerCase()}@${tag}`, { tag_name: tag, draft, prerelease, latest, published_at: publishedAt, assets, files })
-  }
-
-  // site sets the website of the catalog repository: the site that serves
-  // its dist/, which the installer names.
-  site(homepage = 'https://install.octolab.org/') {
-    this.repos.set(CATALOG.toLowerCase(), { id: 584155418, full_name: CATALOG, description: 'Install scripts', homepage })
   }
 
   // repo sets what GitHub reports about a source repository.
@@ -186,7 +180,7 @@ export class FakeGitHub {
       for (const d of input.fileChanges.deletions || []) files[d.path] = null
       this.push(files, `${input.message.headline}\n\n${input.message.body}`)
       const c = this.head()
-      return json(200, { data: { createCommitOnBranch: { commit: { oid: c.oid, url: `https://github.com/${CATALOG}/commit/${c.oid}` } } } })
+      return json(200, { data: { createCommitOnBranch: { commit: { oid: c.oid, url: `https://github.com/${this.catalog}/commit/${c.oid}` } } } })
     }
     if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/releases\/tags\/(.+)$/))) {
       const r = this.releases.get(`${m[1].toLowerCase()}@${m[2]}`)
@@ -204,14 +198,14 @@ export class FakeGitHub {
       if (req.headers.authorization) return json(400, { message: 'authorization sent to storage' })
       return { status: 200, headers: { 'Content-Type': 'application/octet-stream' }, body: this.assets.get(Number(m[1])) }
     }
-    if (p === `/repos/${CATALOG}/git/ref/heads/main`) return json(200, { object: { sha: this.head().oid, type: 'commit' } })
-    if (p === `/repos/${CATALOG}/actions/organization-variables`) {
+    if (p === `/repos/${this.catalog}/git/ref/heads/main`) return json(200, { object: { sha: this.head().oid, type: 'commit' } })
+    if (p === `/repos/${this.catalog}/actions/organization-variables`) {
       if (typeof this.variables === 'number') return json(this.variables, { message: `status ${this.variables}` })
       const per = Number(url.searchParams.get('per_page') || 10)
       const page = Number(url.searchParams.get('page') || 1)
       return json(200, { total_count: this.variables.length, variables: this.variables.slice((page - 1) * per, page * per) })
     }
-    if ((m = p.match(new RegExp(`^/repos/${CATALOG}/contents/(.+)$`)))) {
+    if ((m = p.match(new RegExp(`^/repos/${this.catalog}/contents/(.+)$`)))) {
       const ref = url.searchParams.get('ref')
       const c = this.commits.find((x) => x.oid === ref) || (ref === 'main' ? this.head() : null)
       if (!c) return notFound

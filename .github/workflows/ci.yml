@@ -100,14 +100,10 @@ jobs:
           command: render
           dist: dist
           repository: octomation/maintainer
-          # the URL comes from the website of the catalog repository
-          catalog-repository: octolab/install
       - name: Install the release
         env:
           SCRIPT: ${{ steps.render.outputs.script-file }}
-          URL: ${{ steps.render.outputs.script-url }}
         run: |
-          [ "${URL}" = https://install.octolab.org/maintainer ] || { echo "::error::script-url ${URL}"; exit 1; }
           sh "${SCRIPT}" -b "${RUNNER_TEMP}/bin" v0.6.1
           # no pipe: grep -q quits at the match, and the writer may die of SIGPIPE
           grep -q 'version *: 0.6.1' <<<"$("${RUNNER_TEMP}/bin/maintainer" version)" \

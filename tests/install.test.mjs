@@ -16,8 +16,6 @@ import { readDist, releaseModel } from '../scripts/artifacts.mjs'
 import { render } from '../scripts/installer.mjs'
 import { FakeGitHub, fixtureRelease, HAS, SOURCE, TAG, scratch } from './fake.mjs'
 
-const URL_HELLO = 'https://install.octolab.org/hello'
-
 const release = fixtureRelease()
 // ci installs every tool: there a missing one fails instead of skipping
 const strict = process.env.CI === 'true'
@@ -92,7 +90,7 @@ describe('the installer', { skip }, () => {
     work = scratch('sh-')
     for (const ids of [['hello'], ['raw']]) {
       const file = join(work, `install-${ids[0]}.sh`)
-      writeFileSync(file, render(releaseModel(readDist(release.dist), { ids }), { repository: SOURCE, name: 'hello', url: URL_HELLO }))
+      writeFileSync(file, render(releaseModel(readDist(release.dist), { ids }), { repository: SOURCE, name: 'hello' }))
       scripts[ids[0]] = file
     }
   })
@@ -204,7 +202,7 @@ describe('the installer', { skip }, () => {
       ],
     })
     const file = join(work, `install-tool-${n++}.sh`)
-    writeFileSync(file, render(model, { repository: repo, name: 'tool', url: 'https://install.octolab.org/tool' }))
+    writeFileSync(file, render(model, { repository: repo, name: 'tool' }))
     return file
   }
 
@@ -435,8 +433,8 @@ describe('the installer', { skip }, () => {
   test('-h prints the usage and the platforms, an unknown flag exits 2', async () => {
     let r = await run({ args: ['-h'] })
     assert.equal(r.status, 0)
-    assert.match(r.stdout, /^https:\/\/install\.octolab\.org\/hello installs hello from https:\/\/github\.com\/octomation\/hello\/releases/)
-    assert.match(r.stdout, /Usage: curl -sSf https:\/\/install\.octolab\.org\/hello \| sh -s -- \[-b bindir\]/)
+    assert.match(r.stdout, /^Installs hello from https:\/\/github\.com\/octomation\/hello\/releases\n/)
+    assert.match(r.stdout, /Usage: curl -sSf URL \| sh -s -- \[-b bindir\] \[-d\] \[-x\] \[tag\]\n {2}URL the address this script is served at\n/)
     assert.match(r.stdout, /Platforms: darwin\/amd64 darwin\/arm64 linux\/amd64 linux\/arm64 linux\/armv6 linux\/armv7 windows\/amd64/)
     r = await run({ args: ['-z'] })
     assert.equal(r.status, 2)

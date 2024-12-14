@@ -1,7 +1,7 @@
 // Renders the installer of a release model: scripts/installer.sh with the
-// release's names filled in. The bytes depend on the model, the repository,
-// the name and the generator only, never on the time: a rerun of the same
-// release writes the same script.
+// release's names filled in. The bytes depend on the model, the repository
+// and the generator only, never on the time nor on the catalog: a rerun of
+// the same release writes the same script, wherever it is served.
 
 import { readFileSync } from 'node:fs'
 
@@ -36,51 +36,6 @@ export function defaultName(repo) {
 
 export const scriptPath = (name) => `dist/${name}`
 
-// SCRIPT_URL is an installer's URL as the installer prints it: https, in
-// characters a shell line and an unquoted heredoc take as they are.
-export const SCRIPT_URL = /^https:\/\/[A-Za-z0-9._~:/%+-]+$/
-
-// INPUTS are the action's words for the catalog in messages: it takes the
-// catalog alone, and reads its site from it.
-const INPUTS = { site: 'the website', catalog: 'catalog-repository' }
-
-// checkSite returns the catalog's site as an https URL that ends with a
-// slash, or throws a UsageError. names: the words of the caller in messages,
-// the action's (INPUTS) by default.
-export function checkSite(site, names = INPUTS) {
-  let u
-  try {
-    u = new URL(site)
-  } catch {
-    u = null
-  }
-  if (!u || u.protocol !== 'https:' || !SCRIPT_URL.test(site) || u.username || u.password) {
-    throw new UsageError(`${names.site} ${JSON.stringify(site)} is not a plain https URL: letters, digits and . _ ~ : / % + - only`)
-  }
-  return u.href.replace(/\/*$/, '/')
-}
-
-// siteOf reads the site of a catalog from the website of its repository:
-// the catalog decides where it serves its installers. A plain https URL ends
-// with a slash; none, or anything else, is null.
-export function siteOf(homepage) {
-  const h = String(homepage ?? '').trim()
-  if (!h) return null
-  try {
-    return checkSite(h)
-  } catch {
-    return null
-  }
-}
-
-// scriptURL is where the catalog serves an installer: under its site, the
-// website of its repository, else the raw file on GitHub.
-export function scriptURL(name, { catalog, site, names = INPUTS } = {}) {
-  if (site) return `${checkSite(site, names)}${name}`
-  if (catalog && REPOSITORY.test(catalog)) return `https://raw.githubusercontent.com/${catalog}/main/${scriptPath(name)}`
-  throw new UsageError(`the installer names the URL it is served from: set ${names === INPUTS ? names.catalog : `${names.site}, or ${names.catalog}`}`)
-}
-
 const q = (s) => `"${s}"`
 
 // platformCase renders one arm of the platform function.
@@ -96,12 +51,11 @@ function platformCase(p) {
 }
 
 // render returns the installer of a model. opts: repository (owner/name),
-// name (catalog name), generator (what wrote it), url (where the catalog
-// serves it, scriptURL).
+// name (catalog name), generator (what wrote it). The installer names no
+// address: the catalog decides where it serves it.
 export function render(model, opts) {
   if (!REPOSITORY.test(opts.repository || '')) throw new UsageError(`repository ${JSON.stringify(opts.repository)} is not owner/name`)
-  const name = checkName(opts.name)
-  if (!SCRIPT_URL.test(opts.url || '')) throw new UsageError(`url ${JSON.stringify(opts.url)} is not a plain https URL`)
+  checkName(opts.name)
   const generator = opts.generator || 'octomation/install-action'
   if (!/^[A-Za-z0-9._@/+-]+$/.test(generator)) throw new UsageError(`generator ${JSON.stringify(generator)} is not a plain name`)
   const [owner, repo] = opts.repository.split('/')
@@ -109,7 +63,6 @@ export function render(model, opts) {
 
   const binaries = [...new Set(model.platforms.flatMap((p) => p.binaries.map((b) => b.split('/').pop().replace(/\.exe$/, ''))))]
   const values = {
-    __URL__: opts.url,
     __BINARIES__: binaries.join(', '),
     __REPOSITORY__: opts.repository,
     __TAG__: model.tag,

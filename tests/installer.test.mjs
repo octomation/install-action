@@ -8,17 +8,16 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { readDist, releaseModel } from '../scripts/artifacts.mjs'
-import { checkName, defaultName, header, render, scriptPath, scriptURL, siteOf } from '../scripts/installer.mjs'
+import { checkName, defaultName, header, render, scriptPath } from '../scripts/installer.mjs'
 import { DIST, HAS, SOURCE, scratch } from './fake.mjs'
 
-const URL_HELLO = 'https://install.octolab.org/hello'
-
 const model = () => releaseModel(readDist(DIST), { ids: ['hello'] })
-const script = (opts = {}) => render(model(), { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.1.0', url: URL_HELLO, ...opts })
+const script = (opts = {}) => render(model(), { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.1.0', ...opts })
 
 test('the installer names its source, release and generator in its header', () => {
   const s = script()
-  assert.ok(s.startsWith('#!/bin/sh\n# https://install.octolab.org/hello: installs hello, hello-helper from the GitHub releases of octomation/hello.\n'))
+  assert.ok(s.startsWith('#!/bin/sh\n# Installs hello, hello-helper from the GitHub releases of octomation/hello.\n'))
+  assert.match(s, /^#   curl -sSf URL \| sh -s -- \[-b bindir\] \[-d\] \[-x\] \[tag\]$/m)
   assert.deepEqual(header(s), { kind: 'install-action', source: SOURCE, version: 'v1.2.3', generator: 'octomation/install-action@v0.1.0' })
   assert.match(s, /^OWNER='octomation'$/m)
   assert.match(s, /^REPO='hello'$/m)
@@ -44,7 +43,7 @@ test('the installer is POSIX sh: it parses, and shellcheck finds nothing', { ski
   const dir = scratch('render-')
   for (const ids of [['hello'], ['raw']]) {
     const file = join(dir, `${ids[0]}.sh`)
-    writeFileSync(file, render(releaseModel(readDist(DIST), { ids }), { repository: SOURCE, name: 'hello', url: URL_HELLO }))
+    writeFileSync(file, render(releaseModel(readDist(DIST), { ids }), { repository: SOURCE, name: 'hello' }))
     execFileSync('sh', ['-n', file])
     execFileSync('shellcheck', ['--shell=sh', '--severity=style', file])
   }
@@ -58,27 +57,11 @@ test('checkName and defaultName: kebab-case, not a path of the catalog', () => {
   assert.equal(scriptPath('hello'), 'dist/hello')
 })
 
-test('siteOf: the website of the catalog, when it is a plain https URL', () => {
-  assert.equal(siteOf('https://install.octolab.org'), 'https://install.octolab.org/')
-  assert.equal(siteOf(' https://example.org/tools/ '), 'https://example.org/tools/')
-  for (const h of [null, '', 'http://a.b/', 'https://a.b/?x=1', "https://h/it's/", 'install.octolab.org']) assert.equal(siteOf(h), null, String(h))
-})
-
-test('scriptURL: under the catalog site, else the raw file of the catalog on GitHub', () => {
-  assert.equal(scriptURL('hello', { site: 'https://install.octolab.org' }), 'https://install.octolab.org/hello')
-  assert.equal(scriptURL('hello', { site: 'https://example.org/tools/', catalog: 'a/b' }), 'https://example.org/tools/hello')
-  assert.equal(scriptURL('hello', { catalog: 'octolab/install' }), 'https://raw.githubusercontent.com/octolab/install/main/dist/hello')
-  for (const site of ['http://a.b/', 'https://a.b/?x=1', 'https://a.b/#x', 'https://u:p@a.b/', 'https://a.b/x y', 'https://h/;id|sh;/', "https://h/it's/", 'https://a.b/$x', 'not a url']) {
-    assert.throws(() => scriptURL('hello', { site }), /^Error: the website .* is not a plain https URL: letters, digits and \. _ ~ : \/ % \+ - only$/, site)
-  }
-  assert.throws(() => scriptURL('hello'), /set catalog-repository$/)
-  assert.throws(() => scriptURL('hello', { names: { site: '--catalog-url', catalog: '--catalog' } }), /set --catalog-url, or --catalog$/)
-})
-
-test('render refuses a URL that would leave its quotes', () => {
-  for (const url of [undefined, 'http://a.b/hello', 'https://a.b/$(id)', 'https://a.b/`id`', "https://a.b/'", 'https://a.b/\\']) {
-    assert.throws(() => script({ url }), /is not a plain https URL/, String(url))
-  }
+test('the installer names no address, whatever is asked of it', () => {
+  const s = script({ url: 'https://install.octolab.org/hello', catalog: 'octolab/install' })
+  assert.equal(s, script(), 'render takes no address')
+  assert.doesNotMatch(s, /https:\/\/(?!github\.com)/, 'the only site it names is github.com')
+  assert.doesNotMatch(s, /__URL__/)
 })
 
 test('header reads the source of a godownloader script, and nothing of a foreign file', () => {
@@ -92,7 +75,7 @@ test('header reads the source of a godownloader script, and nothing of a foreign
 test('a release name that spells a placeholder stays a name', () => {
   const m = model()
   m.platforms[0].file = 'hello__OWNER____X__.tar.gz'
-  assert.match(render(m, { repository: SOURCE, name: 'hello', url: URL_HELLO }), /FILE="hello__OWNER____X__\.tar\.gz"/)
+  assert.match(render(m, { repository: SOURCE, name: 'hello' }), /FILE="hello__OWNER____X__\.tar\.gz"/)
 })
 
 // octolab/install reads the installers it serves: docs/catalog.mjs,

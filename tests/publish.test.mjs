@@ -8,8 +8,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 
-import { RefusedError, UsageError } from '../scripts/artifacts.mjs'
-import { header } from '../scripts/installer.mjs'
+import { readDist, RefusedError, releaseModel, UsageError } from '../scripts/artifacts.mjs'
+import { header, render } from '../scripts/installer.mjs'
 import { compareVersions, diff, parseVersion, publish } from '../scripts/publish.mjs'
 import { CATALOG, DIST, FakeGitHub, registry, scratch, sha1, SOURCE, SOURCE_ID, TAG } from './fake.mjs'
 
@@ -61,7 +61,6 @@ beforeEach(() => {
   gh.releases.clear()
   gh.release(SOURCE, TAG, releaseFiles())
   gh.repos.clear()
-  gh.site()
   gh.repo(SOURCE)
   gh.trees.clear()
   gh.commits.splice(1)
@@ -86,7 +85,6 @@ test('a new installer: one commit with dist/<name>, the release and the publishe
   assert.equal(out.changed, true)
   assert.equal(out.name, 'hello')
   assert.equal(out['script-path'], 'dist/hello')
-  assert.equal(out['script-url'], 'https://install.octolab.org/hello')
   assert.equal(out['catalog-commit'], gh.head().oid)
   assert.equal(out.platforms, 'darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 linux/armv6 linux/armv7 windows/amd64')
   const script = gh.file('dist/hello')
@@ -319,7 +317,6 @@ test('the repository id comes from GitHub and must be the one the workflow runs 
   await assert.rejects(run({ repositoryId: '42' }), new RegExp(`octomation/hello has id ${SOURCE_ID}, but the workflow runs in repository 42`))
   assert.equal((await run({ repositoryId: String(SOURCE_ID) })).decision, 'publish')
   gh.repos.clear()
-  gh.site()
   await assert.rejects(run(), /octomation\/hello: the repository is not readable with the github-token/)
 })
 
@@ -349,7 +346,7 @@ test('a renamed repository keeps its installer: the record holds its id', async 
 test('the record: the card of the repository, the release, its platforms and commands', async () => {
   const out = await run()
   const record = JSON.parse(gh.file(RECORD))
-  const binaries = gh.file('dist/hello').split('\n')[1].replace(/^# \S+: installs (.*) from the GitHub releases of .*$/, '$1').split(', ').sort()
+  const binaries = gh.file('dist/hello').split('\n')[1].replace(/^# Installs (.*) from the GitHub releases of .*$/, '$1').split(', ').sort()
   assert.deepEqual(record, {
     schema: 1,
     name: 'hello',
@@ -380,7 +377,6 @@ test('the card takes what the repository has', async () => {
     [{ description: '🇺🇳🇺🇳🇺🇳 Says hello', homepage: null }, { emoji: '🇺🇳', about: '🇺🇳🇺🇳 Says hello', url: null }],
   ]) {
     gh.repos.clear()
-  gh.site()
     gh.repo(SOURCE, repo)
     gh.commits.splice(1)
     logs.length = 0
@@ -433,27 +429,26 @@ test('a record the schema refuses is never written', async () => {
   assert.equal(gh.commits.length, 1)
 })
 
-// --- the URL ------------------------------------------------------------------------
+// --- the address ----------------------------------------------------------------
 
-test('the URL is the website of the catalog, read at each publication; without one, the raw file on GitHub', async () => {
-  const catalog = gh.repos.get(CATALOG)
-  const website = async (homepage, o) => {
-    gh.repos.set(CATALOG, { ...catalog, homepage })
-    try {
-      return await run(o)
-    } finally {
-      gh.repos.set(CATALOG, catalog)
-    }
+test('the installer names no address: its bytes are the same whatever the catalog', async () => {
+  await run()
+  const here = gh.file('dist/hello')
+  assert.doesNotMatch(here, /install\.octolab\.org|raw\.githubusercontent|octolab\/install/)
+  assert.equal(here, render(releaseModel(readDist(DIST), { ids: ['hello'] }), { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.1.0' }), 'what render prints')
+  // another catalog, of another organization
+  const other = new FakeGitHub({ catalog: 'example/tools' })
+  await other.listen()
+  try {
+    other.release(SOURCE, TAG, releaseFiles())
+    other.repo(SOURCE)
+    other.variables = [registry()]
+    const out = await publish(opts({ catalog: 'example/tools' }), { ...deps(), ...other.clients() })
+    assert.equal(out.decision, 'publish')
+    assert.equal(other.file('dist/hello'), here)
+  } finally {
+    other.close()
   }
-  const raw = 'https://raw.githubusercontent.com/octolab/install/main/dist/hello'
-  let out = await website('')
-  assert.ok(logs.includes(`notice: octolab/install names no website: the installer names its raw file on GitHub, ${raw}; the owner of octolab/install sets its website to the site that serves dist/`))
-  assert.equal(out['script-url'], raw)
-  assert.ok(gh.file('dist/hello').includes(`curl -sSf ${raw} | sh -s --`))
-  // the catalog moves its site: the next publication follows it
-  out = await website('https://get.example.org/tools', { dryRun: true })
-  assert.equal(out['script-url'], 'https://get.example.org/tools/hello')
-  out = await website('http://get.example.org/', { dryRun: true })
-  assert.equal(out['script-url'], raw)
-  assert.ok(logs.includes(`warning: octolab/install: its website "http://get.example.org/" is not a plain https URL; the installer names its raw file on GitHub, ${raw}`))
+  // the catalog repository itself is never read
+  assert.ok(!gh.requests.some((r) => r.url.split('?')[0] === `/repos/${CATALOG}`))
 })
