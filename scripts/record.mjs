@@ -1,13 +1,39 @@
-// The record of an installer and its place in a catalog:
-// catalog/<name>/index.json next to dist/<name>. schema/install.cue is the
-// contract; this file only writes it.
+// The record of an installer and its place in a catalog: the action's own
+// directory catalog/<name>/ holds exactly index.json, the record, and
+// install.sh, the installer. schema/install.cue is the contract; this file
+// writes it, and tells whether a directory holds a whole pair.
+
+import { layoutOf } from './artifacts.mjs'
+import { readInstaller } from './installer.mjs'
 
 export const ROOT = 'catalog'
 export const RECORD_FILE = 'index.json'
+export const SCRIPT_FILE = 'install.sh'
+export const FILES = [RECORD_FILE, SCRIPT_FILE]
 export const SCHEMA_VERSION = 1
 
 export const recordDir = (name) => `${ROOT}/${name}`
 export const recordPath = (name) => `${recordDir(name)}/${RECORD_FILE}`
+export const scriptPath = (name) => `${recordDir(name)}/${SCRIPT_FILE}`
+
+// parseVersion reads a stable vX.Y.Z, or null.
+export function parseVersion(tag) {
+  const m = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag || '')
+  return m ? m.slice(1).map(BigInt) : null
+}
+
+// compareVersions compares two stable tags: -1, 0 or 1.
+export function compareVersions(a, b) {
+  const x = parseVersion(a)
+  const y = parseVersion(b)
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1
+  return 0
+}
+
+// versionOf is the version of the action that wrote a record or an
+// installer, vX.Y.Z of "owner/repo@vX.Y.Z"; null for "manual" or anything
+// else.
+export const versionOf = (publisher) => /@(v\d+\.\d+\.\d+)$/.exec(publisher || '')?.[1] ?? null
 
 // toSecond drops fractions: the schema keeps timestamps to the second in UTC.
 export function toSecond(timestamp) {
@@ -25,10 +51,23 @@ export const oneLine = (s) => s.replace(/\s+/g, ' ').trim()
 // #️⃣ starts with ASCII).
 export const emojiFits = (e) => [...e].length <= 8 && !/[\x00-\x7f\p{L}\p{N}\p{Z}\p{Cc}]/u.test(e)
 
-// URL is a URL the schema takes: https, with no quotes, angle brackets,
-// backslashes, spaces or controls. It may still hold & ; $ ( ): escape it
-// in HTML, and never put it unquoted on a shell line.
-export const URL = /^https:\/\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/
+// URL is a URL the schema takes: https, a host of plain labels and an
+// optional port, then a path, a query or a fragment with no quotes, angle
+// brackets, backslashes, spaces or controls. It may still hold & ; $ ( ):
+// escape it in HTML, and never put it unquoted on a shell line.
+export const URL = /^https:\/\/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:[0-9]{1,5})?([/?#][A-Za-z0-9._~:/?#@!$&()*+,;=%-]*)?$/
+
+// urlFits tells whether a URL is one the schema takes and the URL parser
+// reads as https with a host, the way a catalog's page reads it.
+export function urlFits(u) {
+  if (typeof u !== 'string' || !URL.test(u)) return false
+  try {
+    const parsed = new globalThis.URL(u)
+    return parsed.protocol === 'https:' && parsed.hostname !== '' && !parsed.username && !parsed.password
+  } catch {
+    return false
+  }
+}
 
 // cardOf reads the card of a project from the description of its repository,
 // "<emoji> <text>": the emoji is the first grapheme when it is a pictograph.
@@ -59,6 +98,8 @@ export function installRecord(r) {
     schema: SCHEMA_VERSION,
     name: r.name,
     project: {
+      // a title for people; the action has none to give yet
+      title: null,
       emoji: r.emoji ?? null,
       about: r.about ?? null,
       url: r.url ?? null,
@@ -66,11 +107,14 @@ export function installRecord(r) {
     repository: r.repository,
     repository_id: r.repositoryId,
     tag: r.tag,
+    since: r.since,
     sha: r.sha,
     published_at: r.publishedAt,
     platforms: sorted(new Set(r.platforms)),
     binaries: sorted(new Set(r.binaries)),
-    script: `dist/${r.name}`,
+    checksum: r.checksum,
+    layout: r.layout,
+    script: SCRIPT_FILE,
     links: {
       release: `https://github.com/${r.repository}/releases/tag/${r.tag}`,
     },
@@ -83,3 +127,62 @@ export function installRecord(r) {
 // runs of one release write the same bytes.
 export const canonical = (record) =>
   JSON.stringify(record, null, 2).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`) + '\n'
+
+// disagreement compares an installer with its record: null when they agree,
+// else one line that names every difference. A record written by hand
+// ("manual") keeps the installer of the action that wrote it.
+export function disagreement(record, text) {
+  const i = readInstaller(text)
+  if (!i) return `${SCRIPT_FILE} is not an installer of install-action`
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const diffs = []
+  const pair = (key, theirs, ours) => same(theirs, ours) || diffs.push(`${key} is ${JSON.stringify(theirs)} in ${RECORD_FILE}, ${JSON.stringify(ours)} in ${SCRIPT_FILE}`)
+  pair('name', record.name, i.name)
+  pair('repository', record.repository, i.source)
+  pair('repository', record.repository, `${i.owner}/${i.repo}`)
+  pair('tag', record.tag, i.version)
+  pair('since', record.since, i.since)
+  pair('checksum', record.checksum, i.algorithm)
+  pair('platforms', record.platforms, i.platforms.map((p) => p.platform).sort())
+  pair('binaries', record.binaries, commands(i))
+  pair('layout', record.layout, layoutOf(i))
+  if (record.publisher !== 'manual') pair('publisher', record.publisher, i.generator)
+  return diffs.length ? `${SCRIPT_FILE} does not agree with ${RECORD_FILE}: ${[...new Set(diffs)].join('; ')}` : null
+}
+
+// pairProblems tells what keeps the directory of a name from holding a whole
+// pair: exactly index.json and install.sh, a record the schema takes (vet,
+// which returns cue's problems) of this name, with since no later than tag
+// and a URL the parser reads, and an installer that agrees with it. files
+// maps every file under the directory, by its path inside it, to its bytes
+// (null when they are not known). Each problem is one line; a record the
+// schema refuses is one problem, and nothing is compared with it.
+export async function pairProblems({ name, files, vet }) {
+  const dir = recordDir(name)
+  const problems = []
+  for (const f of [...files.keys()].sort()) if (!FILES.includes(f)) problems.push(`${dir}/${f}: a file the contract does not name; the directory holds ${FILES.join(' and ')} only`)
+  const bytes = files.get(RECORD_FILE)
+  const script = files.get(SCRIPT_FILE)
+  if (!files.has(SCRIPT_FILE)) problems.push(`${dir}: no ${SCRIPT_FILE}`)
+  if (!files.has(RECORD_FILE)) {
+    problems.push(`${dir}: no ${RECORD_FILE}`)
+    return problems
+  }
+  if (!bytes) return [...problems, `${dir}/${RECORD_FILE}: not readable`]
+  let record
+  try {
+    record = JSON.parse(bytes.toString('utf8'))
+  } catch {
+    return [...problems, `${dir}/${RECORD_FILE}: not JSON`]
+  }
+  const refused = await vet(bytes)
+  if (refused.length) return [...problems, `${dir}/${RECORD_FILE} does not pass schema/install.cue: ${refused.join(' ')}`]
+  if (record.name !== name) problems.push(`${dir}/${RECORD_FILE}: the record of ${record.name} in the directory of ${name}`)
+  if (compareVersions(record.since, record.tag) > 0) problems.push(`${dir}/${RECORD_FILE}: since ${record.since} is later than tag ${record.tag}`)
+  if (record.project.url !== null && !urlFits(record.project.url)) problems.push(`${dir}/${RECORD_FILE}: project.url ${JSON.stringify(record.project.url)} is not an https URL with a host`)
+  if (files.has(SCRIPT_FILE)) {
+    const d = script ? disagreement(record, script.toString('utf8')) : `${SCRIPT_FILE} is not readable`
+    if (d) problems.push(`${dir}/${d}`)
+  }
+  return problems
+}

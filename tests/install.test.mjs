@@ -363,6 +363,31 @@ describe('the installer', { skip }, () => {
     assert.match(r.stdout, /Usage/)
   })
 
+  for (const shell of SHELLS) {
+    test(`${shell.join(' ')}: a tag before since gets where the older releases are, and nothing is asked of GitHub`, async () => {
+      const file = join(work, `install-since-${shell[0]}.sh`)
+      writeFileSync(file, render(releaseModel(readDist(release.dist), { ids: ['hello'] }), { repository: SOURCE, name: 'hello', since: 'v1.2.3' }))
+      for (const tag of ['v1.2.2', 'v0.9.0', 'v1.2.3-rc.1', 'v1.1.99']) {
+        const before = gh.requests.length
+        const r = await run({ script: file, shell, args: [tag] })
+        assert.equal(r.status, 1, tag)
+        assert.equal(r.stderr, `hello: error: this installer installs hello from v1.2.3; older releases are at ${url}/octomation/hello/releases\n`, tag)
+        assert.equal(gh.requests.length, before, `${tag}: asked GitHub`)
+        assert.deepEqual(r.installed, [])
+      }
+      // since itself, and a later tag, are asked of GitHub
+      let r = await run({ script: file, shell, args: ['v1.2.3'] })
+      assert.equal(r.status, 0, r.stderr)
+      r = await run({ script: file, shell, args: ['v1.10.0'] })
+      assert.match(r.stderr, /no release v1\.10\.0 at/)
+    })
+  }
+
+  test('-h names since', async () => {
+    const r = await run({ args: ['-h'] })
+    assert.match(r.stdout, /^ {2}tag a release tag from v1\.2\.3 on, or latest: the latest release by default$/m)
+  })
+
   test('a tag without a release fails before downloading anything', async () => {
     const r = await run({ args: ['v9.9.9'] })
     assert.equal(r.status, 1)

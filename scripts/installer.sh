@@ -14,10 +14,14 @@
 # Shell functions after https://github.com/client9/shlib, public domain.
 set -eu
 
+NAME='__NAME__'
 OWNER='__OWNER__'
 REPO='__REPO__'
 PROJECT='__PROJECT__'
 CHECKSUM_ALGORITHM='__ALGORITHM__'
+# the oldest release this installer installs: from it to __TAG__ the
+# project keeps the layout of __TAG__
+SINCE='__SINCE__'
 # INSTALLER_GITHUB_URL points the script at a mirror of github.com
 GITHUB="${INSTALLER_GITHUB_URL:-https://github.com}"
 GITHUB="${GITHUB%/}"
@@ -41,7 +45,7 @@ Usage: curl -sSf URL | sh -s -- [-b bindir] [-d] [-x] [tag]
   -d  debug logging
   -x  trace every command
   -h  this help
-  tag a release tag, or latest: the latest release by default
+  tag a release tag from ${SINCE} on, or latest: the latest release by default
 
 Platforms: __PLATFORM_LIST__
 EOF
@@ -104,6 +108,28 @@ http_download() {
   else
     fail "neither curl nor wget is installed"
   fi
+}
+
+# older succeeds when the tag $1 is a release before SINCE: vX.Y.Z compared
+# number by number, a prerelease before its release. A tag of another form
+# is not compared.
+older() {
+  echo "$1 ${SINCE}" | awk '
+    function cmp(a, b) {
+      sub(/^0+/, "", a); sub(/^0+/, "", b)
+      if (length(a) != length(b)) return length(a) < length(b) ? -1 : 1
+      return a < b ? -1 : a > b ? 1 : 0
+    }
+    {
+      re = "^v[0-9]+[.][0-9]+[.][0-9]+([-+].*)?$"
+      if ($1 !~ re || $2 !~ re) exit 1
+      t = substr($1, 2); s = substr($2, 2)
+      pre = t; sub(/^[0-9]+[.][0-9]+[.][0-9]+/, "", pre)
+      sub(/[-+].*$/, "", t); sub(/[-+].*$/, "", s)
+      split(t, x, "."); split(s, y, ".")
+      for (i = 1; i <= 3; i++) if ((c = cmp(x[i], y[i])) != 0) exit (c < 0 ? 0 : 1)
+      exit (pre ~ /^-/ ? 0 : 1)
+    }'
 }
 
 # github_release prints the tag of the latest release, or of the given tag.
@@ -232,6 +258,10 @@ main() {
   case "$TAG" in
   *[!A-Za-z0-9._+-]*) fail "${TAG}: not a release tag" ;;
   esac
+
+  if [ -n "$TAG" ] && older "$TAG"; then
+    fail "this installer installs ${NAME} from ${SINCE}; older releases are at ${GITHUB}/${OWNER}/${REPO}/releases"
+  fi
 
   OS=$(uname_os)
   ARCH=$(uname_arch)

@@ -33,9 +33,11 @@ export function decide(registry, { name, repositoryId }) {
 }
 
 // registration is the command that admits a name: read the registry, add
-// the pair, write the value back, and read it again to see the pair survived
-// a concurrent edit. Every step must succeed before the next: an empty read
-// never overwrites the registry. The value is written with PATCH, which keeps
+// the pair, write the value back, and read it again to see the pair is there
+// after the write. Every step must succeed before the next: an empty read
+// never overwrites the registry. The read-back does not make two edits at
+// once safe, GitHub has no conditional write: one owner edits the registry
+// at a time. The value is written with PATCH, which keeps
 // the repositories the variable is shared with. first creates the variable
 // with the pair, shared with the catalog alone; POST refuses a variable that
 // exists, so it never overwrites one.

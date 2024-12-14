@@ -9,16 +9,19 @@ import { readDist, releaseModel, UsageError } from './artifacts.mjs'
 import { client } from './github.mjs'
 import { checkName, defaultName, render, REPOSITORY } from './installer.mjs'
 import { releaseMeta, sourceRelease } from './publish.mjs'
+import { compareVersions, parseVersion } from './record.mjs'
 
 export const USAGE = `usage: install-action render [--dist DIR | --release TAG] [--repository OWNER/NAME]
-                             [--name NAME] [--ids ID,...] [--output FILE]
+                             [--name NAME] [--ids ID,...] [--since TAG] [--output FILE]
 
 Prints the installer of a GoReleaser release: from the metadata.json and
 artifacts.json of a dist directory (default dist), or downloaded from the
 GitHub release TAG (release.include_meta). The installer is the one a
-catalog would get, whatever the catalog: it names no address. --repository
-defaults to GITHUB_REPOSITORY, then to the origin remote; --name to the
-repository name. GITHUB_TOKEN, if set, reads the release.`
+catalog would get, whatever the catalog: it names no address. --since is
+the oldest release it installs, the tag of the release by default: a
+preview reads no history. --repository defaults to GITHUB_REPOSITORY, then
+to the origin remote; --name to the repository name. GITHUB_TOKEN, if set,
+reads the release.`
 
 // originRepository reads owner/name from the origin remote of a checkout.
 export function originRepository(cwd) {
@@ -36,15 +39,16 @@ export const splitIds = (s) =>
     .map((x) => x.trim())
     .filter(Boolean)
 
-// renderCommand returns { script, model, name, repository }. opts: dist,
-// release, repository, name, ids, cwd, generator; deps.sourceClient in
-// tests.
+// renderCommand returns { script, model, name, repository, since }. opts:
+// dist, release, repository, name, ids, since, cwd, generator;
+// deps.sourceClient in tests.
 export async function renderCommand(opts, deps = {}) {
   const env = deps.env || process.env
   const repository = opts.repository || env.GITHUB_REPOSITORY || originRepository(opts.cwd || process.cwd())
   if (!repository || !REPOSITORY.test(repository)) throw new UsageError(`--repository: ${repository || 'unknown'} is not owner/name`)
   if (opts.dist && opts.release) throw new UsageError('--dist and --release exclude each other')
   const name = checkName(opts.name || defaultName(repository.split('/')[1]))
+  if (opts.since && !parseVersion(opts.since)) throw new UsageError(`--since ${opts.since}: release tags look like vX.Y.Z`)
   let dist
   if (opts.release) {
     const src = deps.sourceClient || client(env.GITHUB_TOKEN)
@@ -53,8 +57,11 @@ export async function renderCommand(opts, deps = {}) {
     dist = readDist(opts.dist || 'dist')
   }
   const model = releaseModel(dist, { ids: opts.ids, allowSnapshot: true })
-  const script = render(model, { repository, name, generator: opts.generator })
-  return { script, model, name, repository }
+  // the tag of the dist, a snapshot's too
+  const since = opts.since || model.tag
+  if (opts.since && parseVersion(model.tag) && compareVersions(opts.since, model.tag) > 0) throw new UsageError(`--since ${opts.since} is later than ${model.tag}`)
+  const script = render(model, { repository, name, generator: opts.generator, since })
+  return { script, model, name, repository, since }
 }
 
 // cli runs bin/install-action.mjs: exit 0 done, 1 refused, 2 usage.
@@ -80,6 +87,7 @@ export async function cli(argv, io = {}) {
         repository: { type: 'string' },
         name: { type: 'string' },
         ids: { type: 'string' },
+        since: { type: 'string' },
         output: { type: 'string', short: 'o' },
         help: { type: 'boolean', short: 'h' },
       },

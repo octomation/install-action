@@ -7,8 +7,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { readDist, releaseModel } from '../scripts/artifacts.mjs'
-import { checkName, defaultName, header, render, scriptPath } from '../scripts/installer.mjs'
+import { layoutOf, readDist, releaseModel } from '../scripts/artifacts.mjs'
+import { checkName, defaultName, readInstaller, render } from '../scripts/installer.mjs'
+import { scriptPath } from '../scripts/record.mjs'
 import { DIST, HAS, SOURCE, scratch } from './fake.mjs'
 
 const model = () => releaseModel(readDist(DIST), { ids: ['hello'] })
@@ -18,7 +19,13 @@ test('the installer names its source, release and generator in its header', () =
   const s = script()
   assert.ok(s.startsWith('#!/bin/sh\n# Installs hello, hello-helper from the GitHub releases of octomation/hello.\n'))
   assert.match(s, /^#   curl -sSf URL \| sh -s -- \[-b bindir\] \[-d\] \[-x\] \[tag\]$/m)
-  assert.deepEqual(header(s), { kind: 'install-action', source: SOURCE, version: 'v1.2.3', generator: 'octomation/install-action@v0.1.0' })
+  const i = readInstaller(s)
+  assert.deepEqual(
+    { source: i.source, version: i.version, generator: i.generator, name: i.name, since: i.since },
+    { source: SOURCE, version: 'v1.2.3', generator: 'octomation/install-action@v0.1.0', name: 'hello', since: 'v1.2.3' },
+  )
+  assert.match(s, /^NAME='hello'$/m)
+  assert.match(s, /^SINCE='v1\.2\.3'$/m, 'since is the tag by default')
   assert.match(s, /^OWNER='octomation'$/m)
   assert.match(s, /^REPO='hello'$/m)
   assert.match(s, /^CHECKSUM_ALGORITHM='sha256'$/m)
@@ -31,6 +38,27 @@ test('the installer names its source, release and generator in its header', () =
 test('the bytes depend on the release, never on the time', () => {
   assert.equal(script(), script())
   assert.notEqual(script(), script({ generator: 'octomation/install-action@v0.1.1' }))
+  assert.notEqual(script(), script({ since: 'v1.0.0' }))
+})
+
+test('readInstaller reads back what render wrote, the layout of the model too', () => {
+  for (const ids of [['hello'], ['raw']]) {
+    const m = releaseModel(readDist(DIST), { ids })
+    const i = readInstaller(render(m, { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.3.0', since: 'v1.0.0' }))
+    assert.equal(i.since, 'v1.0.0')
+    assert.equal(i.owner, 'octomation')
+    assert.equal(i.repo, 'hello')
+    assert.equal(i.algorithm, m.algorithm)
+    assert.equal(i.checksum, m.checksum)
+    assert.deepEqual(i.platforms, m.platforms.map(({ platform, file, format, binaries, wrap }) => ({ platform, file, format, binaries, wrap })))
+    assert.equal(layoutOf(i), layoutOf(m))
+  }
+  const s = script()
+  for (const bad of [null, '', '#!/bin/sh\necho hi\n', s.replace(/^SINCE=.*$/m, ''), s.replace("FORMAT='tar.gz'", 'FORMAT=tar.gz'), s.replace('#!/bin/sh\n', '')]) {
+    assert.equal(readInstaller(bad), null, String(bad).slice(0, 40))
+  }
+  // a source line deep in the body is not a header
+  assert.equal(readInstaller(s.replace('# source: octomation/hello\n', '').replace('{ main', '# source: a/b\n{ main')), null)
 })
 
 test('render refuses names that would leave the quotes', () => {
@@ -49,12 +77,14 @@ test('the installer is POSIX sh: it parses, and shellcheck finds nothing', { ski
   }
 })
 
-test('checkName and defaultName: kebab-case, not a path of the catalog', () => {
+test('checkName and defaultName: kebab-case of at most 64 characters, nothing reserved', () => {
   assert.equal(checkName('maintainer'), 'maintainer')
   assert.equal(checkName('go-tool'), 'go-tool')
-  for (const bad of ['', 'a/b', 'A', '-a', 'a--b', 'a.sh', 'vendor', 'lookup', 'index', '404', 'icons', 'x'.repeat(65)]) assert.throws(() => checkName(bad), bad)
+  // which names a catalog can serve is the catalog's rule
+  for (const name of ['vendor', 'lookup', 'index', '404', 'icons', 'x'.repeat(64)]) assert.equal(checkName(name), name)
+  for (const bad of ['', 'a/b', 'A', '-a', 'a--b', 'a.sh', 'x'.repeat(65)]) assert.throws(() => checkName(bad), bad)
   assert.equal(defaultName('Hello.World_2'), 'hello-world-2')
-  assert.equal(scriptPath('hello'), 'dist/hello')
+  assert.equal(scriptPath('hello'), 'catalog/hello/install.sh')
 })
 
 test('the installer names no address, whatever is asked of it', () => {
@@ -62,14 +92,6 @@ test('the installer names no address, whatever is asked of it', () => {
   assert.equal(s, script(), 'render takes no address')
   assert.doesNotMatch(s, /https:\/\/(?!github\.com)/, 'the only site it names is github.com')
   assert.doesNotMatch(s, /__URL__/)
-})
-
-test('header reads the source of a godownloader script, and nothing of a foreign file', () => {
-  const legacy = readFileSync(new URL('./fixtures/godownloader.sh', import.meta.url), 'utf8')
-  assert.deepEqual(header(legacy), { kind: 'godownloader', source: 'octomation/maintainer', version: null })
-  assert.deepEqual(header('#!/bin/sh\necho hi\n'), { kind: 'unknown', source: null, version: null })
-  // a source line deep in the body is not a header
-  assert.equal(header(`${'#\n'.repeat(30)}# source: a/b\n# version: v1.0.0\n# generator: x\n`).kind, 'unknown')
 })
 
 test('a release name that spells a placeholder stays a name', () => {

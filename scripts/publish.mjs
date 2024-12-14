@@ -1,17 +1,38 @@
-// Publishes the installer of a release into a catalog: dist/<name>, with its
-// record catalog/<name>/index.json, in one GitHub-signed commit on main of
-// the catalog repository the caller names. The record is built from the
-// release and its repository and checked against schema/install.cue before
-// anything is written; the catalog must admit the name first, by its
-// organization variable PUB_INSTALL (scripts/gate.mjs). No clone, no branch.
-// See README.md for the contract.
+// Publishes the installer of a release into a catalog: the action's own
+// directory catalog/<name>/, which holds exactly the record index.json and
+// the installer install.sh, written in one GitHub-signed commit on main of
+// the catalog repository the caller names; anything else found there is
+// deleted in the same commit. The action writes nowhere else, and reads in
+// the catalog nothing but that directory, the ref of main and the
+// organization variables. The catalog must admit the name first, by its
+// organization variable PUB_INSTALL (scripts/gate.mjs); the record is
+// checked against schema/install.cue before anything is written. No clone,
+// no branch. See README.md for the contract.
 
-import { assetsOf, readDist, RefusedError, releaseModel, UsageError } from './artifacts.mjs'
+import { assetsOf, layoutOf, readDist, RefusedError, releaseModel, UsageError } from './artifacts.mjs'
 import { ensureCue, vet } from './cue.mjs'
 import { admitted } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
-import { checkName, defaultName, header, render, REPOSITORY, scriptPath } from './installer.mjs'
-import { canonical, cardOf, commands, installRecord, recordPath, toSecond, URL as SAFE_URL } from './record.mjs'
+import { checkName, defaultName, render, REPOSITORY } from './installer.mjs'
+import {
+  canonical,
+  cardOf,
+  commands,
+  compareVersions,
+  FILES,
+  installRecord,
+  pairProblems,
+  parseVersion,
+  RECORD_FILE,
+  recordDir,
+  SCRIPT_FILE,
+  scriptPath,
+  toSecond,
+  urlFits,
+  versionOf,
+} from './record.mjs'
+
+export { compareVersions, parseVersion }
 
 export const ATTEMPTS = 5
 export const META = ['metadata.json', 'artifacts.json']
@@ -21,20 +42,6 @@ const refuse = (message) => {
   throw new RefusedError(message)
 }
 const backoff = (attempt) => 1000 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500)
-const same = (a, b) => a.toLowerCase() === b.toLowerCase()
-
-// parseVersion reads a stable vX.Y.Z, or null.
-export function parseVersion(tag) {
-  const m = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag || '')
-  return m ? m.slice(1).map(BigInt) : null
-}
-
-export function compareVersions(a, b) {
-  const x = parseVersion(a)
-  const y = parseVersion(b)
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1
-  return 0
-}
 
 const isStale = (err) =>
   (err.graphql || []).some((e) => e.type === 'STALE_DATA' || /expected branch to point to/i.test(e.message || ''))
@@ -99,67 +106,141 @@ export async function releaseMeta(src, repository, release) {
   return { metadata: out['metadata.json'], artifacts: out['artifacts.json'] }
 }
 
-// --- files of a repository ---------------------------------------------------------
-
-const DIRECTORY = Symbol('not a file')
-
-// fileAt reads a file of a repository at a ref: its bytes, null when there is
-// none, DIRECTORY for a directory or anything else. Above 1 MB the contents
-// API returns no content (encoding none): the blob API reads it by its sha.
-async function fileAt(rest, repository, path, ref) {
-  const res = await rest('GET', `/repos/${encodePath(repository)}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`)
-  if (!res) return null
-  if (Array.isArray(res) || res.type !== 'file') return DIRECTORY
-  let content = res.content
-  let encoding = res.encoding
-  if (encoding !== 'base64') {
-    const blob = await rest('GET', `/repos/${encodePath(repository)}/git/blobs/${res.sha}`)
-    if (!blob) refuse(`${repository}: blob ${res.sha} of ${path} not found`)
-    content = blob.content
-    encoding = blob.encoding
-  }
-  return Buffer.from(content, encoding === 'utf-8' ? 'utf8' : 'base64')
-}
-
-// --- the catalog ------------------------------------------------------------------
+// --- the catalog: the action's own directory -----------------------------------------
 
 async function headOf(rest, catalog) {
-  const ref = await rest('GET', `/repos/${catalog}/git/ref/heads/main`)
+  const ref = await rest('GET', `/repos/${encodePath(catalog)}/git/ref/heads/main`)
   if (!ref) refuse(`${catalog}: no main branch, or the token can't read it`)
   return ref.object.sha
 }
 
-// scriptAt reads dist/<name> at a commit: its text, or null.
-async function scriptAt(rest, catalog, path, ref) {
-  const bytes = await fileAt(rest, catalog, path, ref)
-  if (bytes === DIRECTORY) refuse(`${catalog}: ${path} is not a file; a maintainer has to look at it`)
-  return bytes && bytes.toString('utf8')
+// fileAt reads a file of the catalog at a commit: its bytes, or null when it
+// is no file the contents API returns whole (above 1 MB, a link): neither
+// is a file this action wrote.
+async function fileAt(rest, catalog, path, ref) {
+  const res = await rest('GET', `/repos/${encodePath(catalog)}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`)
+  if (!res || Array.isArray(res) || res.type !== 'file' || res.encoding !== 'base64') return null
+  return Buffer.from(res.content, 'base64')
 }
 
-// recordAt reads the record of a name at a commit: the parsed record, null
-// when there is none or it is not JSON (the publication rewrites it).
-async function recordAt(rest, catalog, path, ref) {
-  const bytes = await fileAt(rest, catalog, path, ref)
-  if (bytes === DIRECTORY) refuse(`${catalog}: ${path} is not a file; a maintainer has to look at it`)
+// readDirectory lists catalog/<name>/ at a commit, its subdirectories too,
+// and reads the two files the contract names: a map of every file by its
+// path inside the directory to its bytes (null for a file it does not
+// read). An empty map when there is no directory.
+export async function readDirectory(rest, catalog, name, ref) {
+  const dir = recordDir(name)
+  const files = new Map()
+  const walk = async (path, depth) => {
+    const res = await rest('GET', `/repos/${encodePath(catalog)}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`)
+    if (res === null) return
+    if (!Array.isArray(res)) refuse(`${catalog}: ${path} is not a directory; a maintainer has to look at it`)
+    for (const e of res) {
+      if (typeof e?.path !== 'string' || !e.path.startsWith(`${dir}/`)) refuse(`${catalog}: GitHub listed ${JSON.stringify(e?.path)} in ${path}`)
+      if (e.type === 'dir') {
+        if (depth >= 8) refuse(`${catalog}: ${e.path} is nested too deep; a maintainer has to look at it`)
+        await walk(e.path, depth + 1)
+      } else {
+        files.set(e.path.slice(dir.length + 1), null)
+      }
+    }
+  }
+  await walk(dir, 0)
+  for (const f of FILES) if (files.has(f)) files.set(f, await fileAt(rest, catalog, `${dir}/${f}`, ref))
+  return files
+}
+
+// readable reads what a decision needs of a record: its repository_id,
+// tag, since, layout and publisher; null when it is not JSON or has no
+// repository id or stable tag.
+function readable(bytes) {
   if (!bytes) return null
   try {
     const r = JSON.parse(bytes.toString('utf8'))
-    return r && typeof r === 'object' && !Array.isArray(r) ? { record: r, bytes } : null
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return null
+    return Number.isSafeInteger(r.repository_id) && parseVersion(r.tag) ? r : null
   } catch {
     return null
   }
 }
 
-// changesOf compares the files of a publication with main at head: the paths
-// whose bytes differ. known holds the files already read at head.
-function changesOf(files, known) {
-  const additions = []
-  for (const [path, bytes] of files) {
-    const current = known.get(path)
-    if (!current || !current.equals(bytes)) additions.push(path)
-  }
-  return additions
+// changesOf compares the files of a publication with the directory at head:
+// the files to write, whose bytes differ, and every other file to delete.
+function changesOf(files, current) {
+  const additions = [...files].filter(([f, bytes]) => !current.get(f)?.equals(bytes)).map(([f]) => f)
+  const deletions = [...current.keys()].filter((f) => !files.has(f)).sort()
+  return { additions, deletions }
 }
+
+// --- since: how far back the installer goes -------------------------------------------
+
+// releasesOf lists the releases of the source repository, every page.
+async function releasesOf(rest, repository) {
+  const all = []
+  for (let page = 1; page <= 50; page++) {
+    const res = await rest('GET', `/repos/${encodePath(repository)}/releases?per_page=100&page=${page}`)
+    if (!Array.isArray(res)) refuse(`${repository}: the releases are not readable with the github-token`)
+    all.push(...res)
+    if (res.length < 100) break
+  }
+  return all.filter((r) => !r.draft && !r.prerelease && parseVersion(r.tag_name))
+}
+
+// checkClaim refuses a since the project claims, before anything is read in
+// the catalog: it must be a stable release of the repository, and every
+// stable release from it to the tag must have every file the installer of
+// the tag would ask for.
+async function checkClaim({ claim, tag, caller, model, releases }) {
+  const stable = await releases()
+  if (!stable.some((r) => r.tag_name === claim)) refuse(`since ${claim}: ${caller} has no published stable release ${claim}`)
+  const range = stable.filter((r) => compareVersions(claim, r.tag_name) <= 0 && compareVersions(r.tag_name, tag) < 0)
+  for (const r of range.sort((a, b) => compareVersions(a.tag_name, b.tag_name))) {
+    const names = new Set((r.assets || []).map((a) => a.name))
+    const missing = assetsOf({ ...model, tag: r.tag_name, version: r.tag_name.slice(1) }).filter((n) => !names.has(n))
+    if (missing.length) {
+      refuse(`since ${claim}: ${caller} ${r.tag_name} has no ${missing.join(', ')}, which the installer of ${tag} would ask for; set since to a release after ${r.tag_name}`)
+    }
+  }
+}
+
+// sinceOf decides the since of a publication: { since, warning }. kept is
+// the record it replaces when that counts, whole and of this repository;
+// prior is the readable record of this repository in the directory, whole
+// or not; claim the project's word, already checked by checkClaim.
+async function sinceOf({ claim, tag, layout, kept, prior, releases, dir }) {
+  if (claim) {
+    if (kept && kept.tag !== tag && kept.layout !== layout && compareVersions(kept.tag, claim) >= 0) {
+      refuse(`since ${claim}: the installer of ${kept.tag} in ${dir} is of another layout than ${tag}, and ${kept.tag} is not older than ${claim}; set since to a release after ${kept.tag}`)
+    }
+    return { since: claim }
+  }
+  if (kept && kept.layout === layout) {
+    if (kept.tag === tag) return { since: kept.since }
+    const between = (await releases()).filter((r) => compareVersions(kept.tag, r.tag_name) < 0 && compareVersions(r.tag_name, tag) < 0).map((r) => r.tag_name)
+    if (!between.length) return { since: kept.since }
+    const unseen = between.sort(compareVersions).join(', ')
+    return {
+      since: tag,
+      warning: `${tag} installs from ${tag}, no longer from ${kept.since}: the catalog never saw ${unseen}, released after ${kept.tag}; set the input since to ${kept.since} if they keep the layout of ${tag}`,
+    }
+  }
+  const before = kept || prior
+  if (!before || !parseVersion(before.since) || compareVersions(before.since, tag) >= 0) return { since: tag }
+  const why = kept ? `${tag} is of another layout than ${kept.tag}` : `the pair in ${dir} was not whole`
+  return { since: tag, warning: `${tag} installs from ${tag}, no longer from ${before.since}: ${why}; set the input since to the oldest release of the layout of ${tag} that you vouch for` }
+}
+
+// recordOf builds the record of a publication and checks it against the
+// schema: its bytes. A record the schema refuses is a bug of the action or
+// a value it should have refused earlier: nothing is written.
+async function recordOf(fields, cue) {
+  const record = installRecord(fields)
+  const bytes = Buffer.from(canonical(record))
+  const problems = vet(await cue(), bytes)
+  if (problems.length) refuse(`the record of ${fields.name} does not pass schema/install.cue:\n${problems.join('\n')}`)
+  return bytes
+}
+
+// --- the release and its repository ------------------------------------------------
 
 // sourceCommit is the released commit, for the Source trailer: the commit of
 // metadata.json, else the one the tag points at on GitHub.
@@ -169,8 +250,6 @@ async function sourceCommit(rest, repository, tag, model) {
   if (!c?.sha) refuse(`${repository}: the commit of ${tag} not found`)
   return c.sha
 }
-
-// --- publish ------------------------------------------------------------------------
 
 // load builds the release model and the script of a publication; publish and
 // the dry run share it. opts: as publish.
@@ -202,45 +281,12 @@ async function sourceRepository(rest, caller, repositoryId) {
   return repo
 }
 
-// idOf is the id of the repository GitHub serves under a name, following a
-// rename or a transfer; null when it serves none.
-async function idOf(rest, repository) {
-  if (!REPOSITORY.test(repository || '')) return null
-  const r = await rest('GET', `/repos/${encodePath(repository)}`)
-  return Number.isSafeInteger(r?.id) ? r.id : null
-}
-
-// recordOf builds the record of a publication and checks it against the
-// schema: { record, bytes }. A record the schema refuses is a bug of the
-// action or a value it should have refused earlier: nothing is written.
-async function recordOf({ name, caller, repo, tag, sha, release, model, publisher }, { warn, cue }) {
-  if (!release.published_at) refuse(`${caller} ${tag}: the release has no publication time`)
-  const card = cardOf(repo.description)
-  if (repo.homepage && !SAFE_URL.test(repo.homepage)) warn(`${caller}: the homepage ${JSON.stringify(repo.homepage)} is not a plain https URL; the record goes without one`)
-  if (card.dropped) warn(`${caller}: the emoji ${card.dropped} of the description is not one the schema takes; the record goes without one`)
-  const record = installRecord({
-    name,
-    emoji: card.emoji,
-    about: card.about,
-    url: SAFE_URL.test(repo.homepage || '') ? repo.homepage : null,
-    repository: caller,
-    repositoryId: repo.id,
-    tag,
-    sha,
-    publishedAt: toSecond(release.published_at),
-    platforms: model.platforms.map((p) => p.platform),
-    binaries: commands(model),
-    publisher,
-  })
-  const bytes = Buffer.from(canonical(record))
-  const problems = vet(await cue(), bytes)
-  if (problems.length) refuse(`the record of ${name} does not pass schema/install.cue:\n${problems.join('\n')}`)
-  return { record, bytes }
-}
+// --- publish ------------------------------------------------------------------------
 
 // publish runs one publication. opts: sourceTag, callerRepository,
-// repositoryId, catalog, name, dist, ids, githubToken, token, dryRun,
-// publisher. deps replace the API clients, cue, logging and waiting in tests.
+// repositoryId, catalog, name, since, dist, ids, githubToken, token,
+// dryRun, publisher. deps replace the API clients, cue, logging and waiting
+// in tests.
 export async function publish(opts, deps = {}) {
   const log = deps.log || console.log
   const escape = (m) => String(m).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
@@ -251,14 +297,14 @@ export async function publish(opts, deps = {}) {
   const catalog = opts.catalog
   const caller = opts.callerRepository
   const tag = opts.sourceTag
+  const claim = opts.since || ''
   const publisher = opts.publisher || 'octomation/install-action'
   if (!REPOSITORY.test(caller || '')) throw new UsageError(`the caller repository ${caller} is not owner/name`)
   if (!catalog) throw new UsageError('catalog-repository is required: the catalog the installer is published to, owner/name')
   if (!REPOSITORY.test(catalog)) throw new UsageError(`catalog-repository ${catalog} is not owner/name`)
   const name = checkName(opts.name || defaultName(caller.split('/')[1]))
-  const path = scriptPath(name)
-  const rpath = recordPath(name)
-  const base = { name, 'script-path': path, version: tag }
+  const dir = recordDir(name)
+  const base = { name, 'script-path': scriptPath(name), version: tag }
   const done = (decision, fields) => {
     log(`decision: ${decision}${opts.dryRun ? ' (dry run, nothing written)' : ''}`)
     return { ...base, decision, changed: false, 'catalog-commit': '', ...fields }
@@ -269,6 +315,8 @@ export async function publish(opts, deps = {}) {
     return done('skip')
   }
   if (!parseVersion(tag)) throw new UsageError(`source-tag ${tag}: release tags look like vX.Y.Z`)
+  if (claim && !parseVersion(claim)) throw new UsageError(`since ${claim}: release tags look like vX.Y.Z`)
+  if (claim && compareVersions(claim, tag) > 0) throw new UsageError(`since ${claim} is later than ${tag}: an installer installs from a release up to its own`)
 
   const cat = deps.catalogClient || client(opts.token)
   const src = deps.sourceClient || client(opts.githubToken)
@@ -278,55 +326,101 @@ export async function publish(opts, deps = {}) {
     return done('skip')
   }
   const { model, release } = loaded
+  if (!release.published_at) refuse(`${caller} ${tag}: the release has no publication time`)
   const repo = await sourceRepository(src.rest, caller, opts.repositoryId)
+  const layout = layoutOf(model)
+  let stable = null
+  const releases = async () => (stable ??= await releasesOf(src.rest, caller))
+  if (claim) await checkClaim({ claim, tag, caller, model, releases })
 
-  // the gate, before anything is written: PUB_INSTALL, shared with the
-  // catalog, maps the name to this repository's id; read with the catalog
-  // token, which needs Variables: read. Any failure to read it refuses.
-  const gate = await admitted({ rest: cat.rest, catalog, name, repository: caller, repositoryId: repo.id })
-  if (gate.status !== 'admitted') refuse(gate.reason)
-  log(`${catalog} admits ${name} from ${caller} (repository ${repo.id})`)
-
-  const script = render(model, { repository: caller, name, generator: publisher })
-  log(`${caller} ${tag} → ${catalog} ${path}: ${model.platforms.length} platform(s), ${model.platforms.map((p) => p.platform).join(' ')}`)
+  log(`${caller} ${tag} → ${catalog} ${dir}: ${model.platforms.length} platform(s), ${model.platforms.map((p) => p.platform).join(' ')}`)
   const summary = { platforms: model.platforms.map((p) => p.platform).join(' '), project: model.project }
   const sha = await sourceCommit(src.rest, caller, tag, model)
-  const { bytes: record } = await recordOf({ name, caller, repo, tag, sha, release, model, publisher }, { warn, cue })
-  const files = new Map([[path, Buffer.from(script)], [rpath, record]])
+  const card = cardOf(repo.description)
+  const url = urlFits(repo.homepage) ? repo.homepage : null
+  if (repo.homepage && !url) warn(`${caller}: the homepage ${JSON.stringify(repo.homepage)} is not an https URL with a host and plain characters; the record goes without one`)
+  if (card.dropped) warn(`${caller}: the emoji ${card.dropped} of the description is not one the schema takes; the record goes without one`)
+  const fields = {
+    name,
+    emoji: card.emoji,
+    about: card.about,
+    url,
+    repository: caller,
+    repositoryId: repo.id,
+    tag,
+    sha,
+    publishedAt: toSecond(release.published_at),
+    platforms: model.platforms.map((p) => p.platform),
+    binaries: commands(model),
+    checksum: model.algorithm,
+    layout,
+    publisher,
+  }
+  const mine = versionOf(publisher)
+  const vetter = async (bytes) => vet(await cue(), bytes)
 
   for (let attempt = 1; ; attempt++) {
+    // in this order, at the head the commit will be made on: the gate, then
+    // the directory; again on every attempt
     const head = await headOf(cat.rest, catalog)
-    const current = await scriptAt(cat.rest, catalog, path, head)
-    const existing = await recordAt(cat.rest, catalog, rpath, head)
-    const unchanged = (fields) => done('unchanged', { 'catalog-commit': head, ...summary, ...fields })
-    if (current !== null) {
-      const h = header(current)
-      if (h.kind === 'unknown') refuse(`${catalog}: ${path} was not generated for ${caller}; a maintainer has to look at it`)
-      // a renamed or moved repository keeps its id: its record says so, or
-      // GitHub, which answers for the old name with the repository it became
-      const ours = same(h.source, caller) || existing?.record.repository_id === repo.id || (await idOf(src.rest, h.source)) === repo.id
-      if (!ours) refuse(`${catalog}: ${path} installs ${h.source}, not ${caller}; set the name input, or a maintainer moves it`)
-      // the same release from an older action: keep the newer installer, and its record
-      const mine = /@(v\d+\.\d+\.\d+)$/.exec(publisher)?.[1]
-      const theirs = /@(v\d+\.\d+\.\d+)$/.exec(h.generator || '')?.[1]
-      if (h.kind === 'install-action' && h.version === tag && mine && theirs && compareVersions(mine, theirs) < 0) {
-        notice(`${path} holds the installer of ${tag} by ${h.generator}, newer than ${publisher}; nothing to do`)
-        return unchanged()
-      }
-      if (h.kind === 'install-action' && parseVersion(h.version) && compareVersions(tag, h.version) < 0) {
-        notice(`${catalog} already installs ${h.source} ${h.version}; ${tag} is older, nothing to do`)
+    const gate = await admitted({ rest: cat.rest, catalog, name, repository: caller, repositoryId: repo.id })
+    if (gate.status !== 'admitted') refuse(gate.reason)
+    log(`${catalog} admits ${name} from ${caller} (repository ${repo.id})`)
+    const current = await readDirectory(cat.rest, catalog, name, head)
+    const unchanged = () => done('unchanged', { 'catalog-commit': head, ...summary })
+
+    // a record of another repository, or none readable, is replaced
+    // whatever its tag: the gate gave the name to this repository
+    const found = readable(current.get(RECORD_FILE))
+    const prior = found?.repository_id === repo.id ? found : null
+    if (found && !prior) notice(`${dir} holds the installer of ${found.repository} (repository ${found.repository_id}); ${catalog} admits ${name} for ${caller} now, so this run replaces it`)
+    else if (!found && current.size) notice(`${dir} holds no readable record; this run replaces what is there`)
+    let kept = null
+    if (prior) {
+      const problems = await pairProblems({ name, files: current, vet: vetter })
+      const theirs = versionOf(prior.publisher)
+      const order = compareVersions(tag, prior.tag)
+      if (order < 0) {
+        if (problems.length) {
+          refuse(`${dir} holds the record of ${prior.tag}, newer than ${tag}, and the pair is not whole: ${problems.join('; ')}. This run cannot make the installer of ${prior.tag}: rerun the release of ${prior.tag}`)
+        }
+        if (prior.layout !== layout && compareVersions(tag, prior.since) >= 0) {
+          refuse(
+            `${catalog}: the installer of ${prior.tag} says it installs from ${prior.since}, and ${tag} is of another layout: ` +
+              `set the input since to ${prior.tag}, or to a release after ${tag} that you vouch for, and publish ${prior.tag} again`,
+          )
+        }
+        notice(`${catalog} already installs ${prior.repository} ${prior.tag}; ${tag} is older, nothing to do`)
         return done('backport', summary)
       }
-      if (h.kind === 'godownloader') log(`${path} is a godownloader script; replacing it`)
+      if (!problems.length && order === 0 && mine && theirs && compareVersions(mine, theirs) < 0) {
+        const dropped = claim ? `. The input since ${claim} is not applied: publish ${tag} with ${prior.publisher} or a newer version to apply it` : ''
+        notice(`${dir} holds the installer of ${tag} by ${prior.publisher}, newer than ${publisher}; nothing to do${dropped}`)
+        return unchanged()
+      }
+      if (problems.length) {
+        const newer = mine && theirs && compareVersions(mine, theirs) < 0 ? `, and replaces the work of ${prior.publisher}` : ''
+        warn(`${dir} is not a whole pair: ${problems.join('; ')}. This run writes it again${newer}`)
+      } else {
+        kept = prior
+      }
     }
 
-    const known = new Map([[path, current === null ? null : Buffer.from(current)], [rpath, existing?.bytes ?? null]])
-    const additions = changesOf(files, known)
-    if (!additions.length) {
-      log(`${path} already holds this installer, and ${rpath} its record`)
+    const { since, warning } = await sinceOf({ claim, tag, layout, kept, prior, releases, dir })
+    if (warning) warn(warning)
+    const script = Buffer.from(render(model, { repository: caller, name, generator: publisher, since }))
+    const record = await recordOf({ ...fields, since }, cue)
+    const files = new Map([
+      [RECORD_FILE, record],
+      [SCRIPT_FILE, script],
+    ])
+    const { additions, deletions } = changesOf(files, current)
+    if (!additions.length && !deletions.length) {
+      log(`${dir} already holds this installer and its record`)
       return unchanged()
     }
-    for (const p of additions) log(`${p}:\n${diff(known.get(p)?.toString('utf8') || '', files.get(p).toString('utf8'))}`)
+    for (const f of additions) log(`${dir}/${f}:\n${diff(current.get(f)?.toString('utf8') || '', files.get(f).toString('utf8'))}`)
+    for (const f of deletions) log(`${dir}/${f}: deleted, a file the contract does not name`)
     if (opts.dryRun) return done('publish', summary)
 
     let created
@@ -339,7 +433,10 @@ export async function publish(opts, deps = {}) {
             body: [`Platforms: ${summary.platforms}`, `Source: ${caller}@${sha}`, `Publisher: ${publisher}`].join('\n'),
           },
           expectedHeadOid: head,
-          fileChanges: { additions: additions.map((p) => ({ path: p, contents: files.get(p).toString('base64') })) },
+          fileChanges: {
+            additions: additions.map((f) => ({ path: `${dir}/${f}`, contents: files.get(f).toString('base64') })),
+            deletions: deletions.map((f) => ({ path: `${dir}/${f}` })),
+          },
         },
       })
       created = data.createCommitOnBranch.commit

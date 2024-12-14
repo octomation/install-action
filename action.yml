@@ -1,11 +1,12 @@
 name: OctoLab install
 description: >-
   Publishes the installer of a GoReleaser release to a catalog repository:
-  one POSIX shell script dist/<name>, generated from the release's
-  artifacts.json and metadata.json, with its record catalog/<name>/index.json
-  checked against the schema the action ships, once the catalog's PUB_INSTALL
-  admits the name for the repository. Run publish from the release workflow
-  after GoReleaser has published the release.
+  the action's own directory catalog/<name>/ with exactly the POSIX shell
+  script install.sh, generated from the release's artifacts.json and
+  metadata.json, and its record index.json, checked against the schema the
+  action ships, once the catalog's PUB_INSTALL admits the name for the
+  repository. Run publish from the release workflow after GoReleaser has
+  published the release.
 author: OctoLab
 
 branding:
@@ -25,8 +26,8 @@ inputs:
     required: false
   name:
     description: >-
-      The installer's name in the catalog, dist/<name>: kebab-case, unique
-      across the catalog. The repository name by default.
+      The installer's name in the catalog, its directory catalog/<name>/:
+      kebab-case, at most 64 characters. The repository name by default.
     required: false
   dist:
     description: >-
@@ -38,6 +39,15 @@ inputs:
     description: >-
       Comma-separated archive ids to install, when the release has several
       archives for one platform. All by default.
+    required: false
+  since:
+    description: >-
+      The oldest release the installer installs, vX.Y.Z: the project's word
+      that every release from it to source-tag has the layout of source-tag
+      (the same archives, formats, binaries and checksums up to the version).
+      Empty: publish keeps the since of the catalog's record while the
+      layout holds and no release in between went unpublished, else it is
+      source-tag; render uses the tag of its release.
     required: false
   source-tag:
     description: Release tag, vX.Y.Z; the release must be published on GitHub.
@@ -63,9 +73,10 @@ inputs:
 outputs:
   decision:
     description: >-
-      What the run did: publish (wrote the installer), unchanged (the catalog
-      holds it already), backport (the catalog installs a newer release,
-      nothing to do), skip (a prerelease), render (command render).
+      What the run did: publish (wrote the installer and its record),
+      unchanged (the catalog holds them already), backport (the catalog
+      installs a newer release, nothing to do), skip (a prerelease), render
+      (command render).
   changed:
     description: publish. Whether this run wrote a catalog commit.
   catalog-commit:
@@ -73,7 +84,7 @@ outputs:
   name:
     description: The installer's name in the catalog.
   script-path:
-    description: Path of the installer in the catalog, dist/<name>.
+    description: Path of the installer in the catalog, catalog/<name>/install.sh.
   script-file:
     description: render. The installer written on the runner.
   version:

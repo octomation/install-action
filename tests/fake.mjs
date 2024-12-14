@@ -116,6 +116,18 @@ export class FakeGitHub {
     this.variables = [] // the organization variables shared with the catalog, or an HTTP status to fail with
     this.requests = []
     this.moveBeforeCommit = 0 // the next N commits find main moved
+    this.onMove = null // called when main moves before a commit, after the concurrent commit
+    // the names whose directories catalog/<name>/ the action may read and
+    // write; any other request to the catalog, but its ref of main and its
+    // variables, is a violation, answered with 403 and kept here
+    this.scope = new Set(['hello'])
+    this.violations = []
+  }
+
+  // allowed tells whether a path of the catalog is in the action's
+  // directory of a name in scope.
+  allowed(path) {
+    return [...this.scope].some((n) => path === `catalog/${n}` || path.startsWith(`catalog/${n}/`))
   }
 
   head() {
@@ -161,13 +173,22 @@ export class FakeGitHub {
     const notFound = json(404, { message: 'Not Found' })
     let m
 
+    const violation = (what) => {
+      this.violations.push(what)
+      return json(403, { message: `fake: ${what} is outside the action's directory` })
+    }
+
     // --- the API ---
     if (req.method === 'POST' && p === '/graphql') {
       const { variables } = JSON.parse(body)
       const input = variables.input
+      const changes = [...(input.fileChanges.additions || []), ...(input.fileChanges.deletions || [])]
+      const outside = changes.filter((c) => !this.allowed(c.path))
+      if (outside.length) return violation(`a commit to ${outside.map((c) => c.path).join(', ')}`)
       if (this.moveBeforeCommit > 0) {
         this.moveBeforeCommit--
         this.push({ 'dist/other': '#!/bin/sh\n' }, 'concurrent')
+        this.onMove?.()
       }
       if (input.expectedHeadOid !== this.head().oid) {
         return json(200, { errors: [{ type: 'STALE_DATA', message: `Expected branch to point to "${input.expectedHeadOid}" but it did not` }] })
@@ -199,6 +220,7 @@ export class FakeGitHub {
       return { status: 200, headers: { 'Content-Type': 'application/octet-stream' }, body: this.assets.get(Number(m[1])) }
     }
     if (p === `/repos/${this.catalog}/git/ref/heads/main`) return json(200, { object: { sha: this.head().oid, type: 'commit' } })
+    if (p.toLowerCase() === `/repos/${this.catalog}`.toLowerCase()) return violation(`GET ${p}`)
     if (p === `/repos/${this.catalog}/actions/organization-variables`) {
       if (typeof this.variables === 'number') return json(this.variables, { message: `status ${this.variables}` })
       const per = Number(url.searchParams.get('per_page') || 10)
@@ -206,17 +228,28 @@ export class FakeGitHub {
       return json(200, { total_count: this.variables.length, variables: this.variables.slice((page - 1) * per, page * per) })
     }
     if ((m = p.match(new RegExp(`^/repos/${this.catalog}/contents/(.+)$`)))) {
+      const path = m[1]
+      if (!this.allowed(path)) return violation(`GET ${path}`)
       const ref = url.searchParams.get('ref')
       const c = this.commits.find((x) => x.oid === ref) || (ref === 'main' ? this.head() : null)
       if (!c) return notFound
-      const path = m[1]
       if (c.files.has(path)) {
-        const text = c.files.get(path)
-        return json(200, { type: 'file', encoding: 'base64', content: Buffer.from(text).toString('base64'), sha: sha1(text), path })
+        const bytes = Buffer.from(c.files.get(path))
+        // the contents API returns no content above 1 MB
+        if (bytes.length > 1024 * 1024) return json(200, { type: 'file', encoding: 'none', content: '', sha: sha1(bytes), path, size: bytes.length })
+        return json(200, { type: 'file', encoding: 'base64', content: bytes.toString('base64'), sha: sha1(bytes), path, size: bytes.length })
       }
-      if ([...c.files.keys()].some((k) => k.startsWith(`${path}/`))) return json(200, [{ type: 'file', path: `${path}/x` }])
-      return notFound
+      // a directory: its entries, files and directories
+      const entries = new Map()
+      for (const k of c.files.keys()) {
+        if (!k.startsWith(`${path}/`)) continue
+        const [first, ...rest] = k.slice(path.length + 1).split('/')
+        entries.set(first, rest.length || entries.get(first) === 'dir' ? 'dir' : 'file')
+      }
+      if (!entries.size) return notFound
+      return json(200, [...entries].sort().map(([n, type]) => ({ type, name: n, path: `${path}/${n}` })))
     }
+    if (p.toLowerCase().startsWith(`/repos/${this.catalog}/`.toLowerCase())) return violation(`${req.method} ${p}`)
 
     // a source repository: what GitHub reports about it, its files at a tag,
     // and the commit of a tag
@@ -234,6 +267,15 @@ export class FakeGitHub {
       }
       if ([...files.keys()].some((k) => k.startsWith(`${path}/`))) return json(200, [{ type: 'file', path: `${path}/x` }])
       return notFound
+    }
+    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/releases$/))) {
+      const per = Number(url.searchParams.get('per_page') || 30)
+      const page = Number(url.searchParams.get('page') || 1)
+      const all = [...this.releases]
+        .filter(([k]) => k.startsWith(`${m[1].toLowerCase()}@`))
+        .map(([, r]) => ({ tag_name: r.tag_name, draft: r.draft, prerelease: r.prerelease, published_at: r.published_at, assets: r.assets }))
+        .reverse()
+      return json(200, all.slice((page - 1) * per, page * per))
     }
     if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/commits\/([^/]+)$/))) {
       return this.releases.has(`${m[1].toLowerCase()}@${m[2]}`) ? json(200, { sha: sha1(`${m[1].toLowerCase()}@${m[2]}`) }) : notFound

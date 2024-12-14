@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url'
 
 import { UsageError } from './artifacts.mjs'
 import { renderCommand, splitIds } from './cli.mjs'
-import { scriptPath } from './installer.mjs'
 import { publish } from './publish.mjs'
+import { scriptPath } from './record.mjs'
 
 // VERSION is the action's own version, from package.json: the Publisher of
 // its commits and records, and the # generator: line of its installers,
@@ -69,6 +69,7 @@ export async function main(env = process.env, deps = {}) {
             catalog: input('catalog-repository', env),
             repositoryId: env.GITHUB_REPOSITORY_ID,
             name: input('name', env),
+            since: input('since', env),
             dist: at(input('dist', env)),
             ids: splitIds(input('ids', env)),
             dryRun,
@@ -85,20 +86,21 @@ export async function main(env = process.env, deps = {}) {
         const dist = input('dist', env)
         const tag = input('source-tag', env)
         if (!dist && !tag) throw new UsageError('render needs the dist or the source-tag input')
-        const { script, model, name } = await renderCommand(
+        const { script, model, name, since } = await renderCommand(
           {
             dist: at(dist),
             release: dist ? '' : tag,
             repository: input('repository', env) || env.GITHUB_REPOSITORY,
             name: input('name', env),
             ids: splitIds(input('ids', env)),
+            since: input('since', env),
             generator: publisher,
           },
           { env: { ...env, GITHUB_TOKEN: input('github-token', env) }, ...deps },
         )
         const file = join(env.RUNNER_TEMP || workspace, `install-${name}.sh`)
         writeFileSync(file, script, { mode: 0o755 })
-        console.log(`${name}: ${model.project} ${model.tag}${model.snapshot ? ` (snapshot ${model.version})` : ''}, ${model.platforms.map((p) => p.platform).join(' ')}`)
+        console.log(`${name}: ${model.project} ${model.tag}${model.snapshot ? ` (snapshot ${model.version})` : ''} from ${since}, ${model.platforms.map((p) => p.platform).join(' ')}`)
         console.log(`wrote ${file}`)
         const out = {
           decision: 'render',

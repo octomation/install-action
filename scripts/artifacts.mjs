@@ -3,6 +3,7 @@
 // to its dist directory (and uploads to the release with
 // release.include_meta). See docs/content/model.md for the contract.
 
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -254,4 +255,29 @@ export function assetsOf(model) {
   const names = model.platforms.map((p) => expand(p.file, model.tag, model.version))
   names.push(expand(model.checksum, model.tag, model.version))
   return names
+}
+
+// canonicalJSON is JSON with the keys of every object sorted and no
+// whitespace: one text for one value.
+export function canonicalJSON(v) {
+  if (Array.isArray(v)) return `[${v.map(canonicalJSON).join(',')}]`
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJSON(v[k])}`).join(',')}}`
+  return JSON.stringify(v)
+}
+
+// layoutOf is the layout of a release: the sha256 of its installation model
+// with the version taken out, in canonical JSON. Two releases of one layout
+// have the same files per platform up to the version in their names, the
+// same formats, binaries and wrapping directories, and the same checksum
+// file and algorithm: one installer installs both. The project's name and
+// the archive ids are not in it, they change no download.
+export function layoutOf(model) {
+  const layout = {
+    algorithm: model.algorithm,
+    checksum: model.checksum,
+    platforms: [...model.platforms]
+      .map((p) => ({ platform: p.platform, file: p.file, format: p.format, binaries: [...p.binaries], wrap: p.wrap }))
+      .sort((x, y) => (x.platform < y.platform ? -1 : x.platform > y.platform ? 1 : 0)),
+  }
+  return createHash('sha256').update(canonicalJSON(layout)).digest('hex')
 }
