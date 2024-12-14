@@ -10,6 +10,7 @@
 // no branch. See README.md for the contract.
 
 import { assetsOf, layoutOf, readDist, RefusedError, releaseModel, UsageError } from './artifacts.mjs'
+import { checkDirectory } from './check.mjs'
 import { ensureCue, vet } from './cue.mjs'
 import { admitted } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
@@ -414,6 +415,9 @@ export async function publish(opts, deps = {}) {
       [RECORD_FILE, record],
       [SCRIPT_FILE, script],
     ])
+    // the check a catalog runs, on the directory as this commit leaves it
+    const after = await checkDirectory({ name, files, vet: vetter, registry: gate.registry })
+    if (after.length) refuse(`${dir} would not pass install-action check after this commit:\n${after.join('\n')}`)
     const { additions, deletions } = changesOf(files, current)
     if (!additions.length && !deletions.length) {
       log(`${dir} already holds this installer and its record`)

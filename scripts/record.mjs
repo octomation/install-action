@@ -150,33 +150,42 @@ export function disagreement(record, text) {
   return diffs.length ? `${SCRIPT_FILE} does not agree with ${RECORD_FILE}: ${[...new Set(diffs)].join('; ')}` : null
 }
 
-// pairProblems tells what keeps the directory of a name from holding a whole
-// pair: exactly index.json and install.sh, a record the schema takes (vet,
-// which returns cue's problems) of this name, with since no later than tag
-// and a URL the parser reads, and an installer that agrees with it. files
-// maps every file under the directory, by its path inside it, to its bytes
-// (null when they are not known). Each problem is one line; a record the
-// schema refuses is one problem, and nothing is compared with it.
-export async function pairProblems({ name, files, vet }) {
+// inspectPair tells what keeps the directory of a name from holding a
+// whole pair: exactly index.json and install.sh, a record the schema takes
+// (vet, which returns cue's problems) of this name, with since no later than
+// tag and a URL the parser reads, and an installer that agrees with it.
+// files maps every file under the directory, by its path inside it, to its
+// bytes (null when they are not known). Each problem is one line; a record
+// the schema refuses is one problem, and nothing is compared with it.
+// record is the record when the schema takes it, else null.
+export async function inspectPair({ name, files, vet }) {
   const dir = recordDir(name)
   const problems = []
+  const result = (record = null) => ({ problems, record })
   for (const f of [...files.keys()].sort()) if (!FILES.includes(f)) problems.push(`${dir}/${f}: a file the contract does not name; the directory holds ${FILES.join(' and ')} only`)
   const bytes = files.get(RECORD_FILE)
   const script = files.get(SCRIPT_FILE)
   if (!files.has(SCRIPT_FILE)) problems.push(`${dir}: no ${SCRIPT_FILE}`)
   if (!files.has(RECORD_FILE)) {
     problems.push(`${dir}: no ${RECORD_FILE}`)
-    return problems
+    return result()
   }
-  if (!bytes) return [...problems, `${dir}/${RECORD_FILE}: not readable`]
+  if (!bytes) {
+    problems.push(`${dir}/${RECORD_FILE}: not readable`)
+    return result()
+  }
   let record
   try {
     record = JSON.parse(bytes.toString('utf8'))
   } catch {
-    return [...problems, `${dir}/${RECORD_FILE}: not JSON`]
+    problems.push(`${dir}/${RECORD_FILE}: not JSON`)
+    return result()
   }
   const refused = await vet(bytes)
-  if (refused.length) return [...problems, `${dir}/${RECORD_FILE} does not pass schema/install.cue: ${refused.join(' ')}`]
+  if (refused.length) {
+    problems.push(`${dir}/${RECORD_FILE} does not pass schema/install.cue: ${refused.join(' ')}`)
+    return result()
+  }
   if (record.name !== name) problems.push(`${dir}/${RECORD_FILE}: the record of ${record.name} in the directory of ${name}`)
   if (compareVersions(record.since, record.tag) > 0) problems.push(`${dir}/${RECORD_FILE}: since ${record.since} is later than tag ${record.tag}`)
   if (record.project.url !== null && !urlFits(record.project.url)) problems.push(`${dir}/${RECORD_FILE}: project.url ${JSON.stringify(record.project.url)} is not an https URL with a host`)
@@ -184,5 +193,8 @@ export async function pairProblems({ name, files, vet }) {
     const d = script ? disagreement(record, script.toString('utf8')) : `${SCRIPT_FILE} is not readable`
     if (d) problems.push(`${dir}/${d}`)
   }
-  return problems
+  return result(record)
 }
+
+// pairProblems is the problems of inspectPair.
+export const pairProblems = async (opts) => (await inspectPair(opts)).problems

@@ -5,6 +5,7 @@
   "description": "Publishes the curl installer of a release",
   "files": [
     "bin/",
+    "examples/",
     "schema/",
     "scripts/"
   ],

@@ -113,7 +113,9 @@ export async function admitted({ rest, catalog, name, repository, repositoryId }
   const parsed = registryOf(found.value)
   if (parsed.error) return { status: 'refused', reason: `${catalog}: ${parsed.error}; the owner of ${org} fixes the variable` }
   const d = decide(parsed.registry, { name, repositoryId })
-  if (d.admitted) return { status: 'admitted' }
+  // the registry goes to the check of the directory after the commit, never
+  // to the log
+  if (d.admitted) return { status: 'admitted', registry: parsed.registry }
   if (d.why === 'taken') {
     return { status: 'refused', reason: `${catalog} admits ${name} for another repository, not ${repository}; set the name input to another name, or the owner of ${org} moves the name` }
   }
