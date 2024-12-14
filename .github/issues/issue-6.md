@@ -7,22 +7,22 @@ url: https://github.com/octomation/install-action/issues/6
 title: "publish: one PUB_INSTALL gate, a record with a schema, the catalog from the caller"
 issueType: Feature
 labels:
-  - "effort: large"
-  - "impact: high"
-  - "scope: inventory"
   - "type: feature"
+  - "scope: inventory"
+  - "impact: high"
+  - "effort: large"
 assignees:
   - kamilsk
 milestone: null
 parent: null
 issueFields: {}
-state: OPEN
-stateReason: null
+state: CLOSED
+stateReason: COMPLETED
 duplicateOf: null
 createdAt: 2026-12-04T12:36:21Z
-updatedAt: 2026-12-04T18:48:19Z
+updatedAt: 2026-12-04T19:16:38Z
 lastEditedAt: 2026-12-04T18:48:19Z
-closedAt: null
+closedAt: 2026-12-04T19:16:38Z
 ---
 
 # publish: one PUB_INSTALL gate, a record with a schema, the catalog from the caller

@@ -7,23 +7,23 @@ url: https://github.com/octomation/install-action/issues/2
 title: "publish: admit the publisher in GitHub and bring the tool's record with the installer"
 issueType: Feature
 labels:
-  - "effort: medium"
-  - "impact: medium"
+  - "type: feature"
   - "scope: code"
   - "scope: docs"
-  - "type: feature"
+  - "impact: medium"
+  - "effort: medium"
 assignees:
   - kamilsk
 milestone: null
 parent: null
 issueFields: {}
-state: OPEN
-stateReason: null
+state: CLOSED
+stateReason: COMPLETED
 duplicateOf: null
 createdAt: 2026-11-30T17:24:32Z
-updatedAt: 2026-12-01T12:47:21Z
+updatedAt: 2026-12-04T19:16:33Z
 lastEditedAt: 2026-12-01T12:47:21Z
-closedAt: null
+closedAt: 2026-12-04T19:16:33Z
 ---
 
 # publish: admit the publisher in GitHub and bring the tool's record with the installer

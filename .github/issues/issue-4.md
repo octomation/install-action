@@ -7,23 +7,23 @@ url: https://github.com/octomation/install-action/issues/4
 title: "release: announce each release with changelog-action"
 issueType: Feature
 labels:
-  - "effort: medium"
-  - "impact: medium"
+  - "type: feature"
   - "scope: docs"
   - "scope: inventory"
-  - "type: feature"
+  - "impact: medium"
+  - "effort: medium"
 assignees:
   - kamilsk
 milestone: null
 parent: null
 issueFields: {}
-state: OPEN
-stateReason: null
+state: CLOSED
+stateReason: COMPLETED
 duplicateOf: null
 createdAt: 2026-12-03T18:58:54Z
-updatedAt: 2026-12-03T18:58:54Z
+updatedAt: 2026-12-04T19:16:36Z
 lastEditedAt: null
-closedAt: null
+closedAt: 2026-12-04T19:16:36Z
 ---
 
 # release: announce each release with changelog-action
