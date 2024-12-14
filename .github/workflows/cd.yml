@@ -34,9 +34,11 @@ jobs:
 
   # the note and the picture pass what changelog-action asks of every
   # project, and their record passes its schema: an announcement that would
-  # be refused never gets a release; the title and the body are read with
-  # the action's own parser. The code of another repository runs here, in a
-  # job that may only read: the release job takes the title and the body.
+  # be refused never gets a release. changelog-action's own command check,
+  # with the inputs of the announcement, gives the title and the body of the
+  # release, read with its own parser. The code of another repository runs
+  # here, in a job that may only read: the release job takes the title and
+  # the body.
   note:
     name: Checking the note
     runs-on: ubuntu-24.04
@@ -46,46 +48,51 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
     outputs:
       title: ${{ steps.note.outputs.title }}
-      body: ${{ steps.note.outputs.body }}
+      body: ${{ steps.body.outputs.body }}
 
     steps:
+      # the note and the picture the check reads
       - name: Checkout the tag
         uses: actions/checkout@v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
-      # the code the changelog job runs, at the version it pins (a test keeps
-      # the two in step)
-      - name: Checkout changelog-action
-        uses: actions/checkout@v7.0.1
-        with:
-          repository: octomation/changelog-action
-          ref: v0.1.1
-          path: .changelog-action
-          persist-credentials: false
       # a dispatch for a tag released before: nothing to check, and a tag
-      # before v0.3.0 has neither the check nor the picture
+      # before v0.3.0 has neither the note nor the picture
       - name: Check the release
         id: released
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "::notice::${TAG} is already released"
             echo 'released=true' >>"${GITHUB_OUTPUT}"
           else
             echo 'released=false' >>"${GITHUB_OUTPUT}"
           fi
+      # the same version and inputs as the announcement in the changelog job
+      # (a test keeps the two in step): the record checked is the record
+      # announced
       - name: Check the note and the picture
         if: steps.released.outputs.released != 'true'
         id: note
+        uses: octomation/changelog-action@v0.1.2
+        with:
+          command: check
+          source-tag: ${{ inputs.tag || github.ref_name }}
+          notes-url: https://install-action.octolab.org/changelog/{tag}/
+      # the body is a file of this job: the release job gets it as an output
+      - name: Pass the body on
+        if: steps.released.outputs.released != 'true'
+        id: body
+        env:
+          BODY_FILE: ${{ steps.note.outputs.body-file }}
         run: |
-          title="$(node .github/scripts/release-note.mjs .changelog-action "${TAG}" "${RUNNER_TEMP}/notes.md")"
           delimiter="EOF_$(openssl rand -hex 16)"
           {
-            echo "title=${title}"
             echo "body<<${delimiter}"
             # the delimiter on a line of its own, whatever the note ends with
-            printf '%s\n' "$(cat "${RUNNER_TEMP}/notes.md")"
+            printf '%s\n' "$(cat "${BODY_FILE}")"
             echo "${delimiter}"
           } >>"${GITHUB_OUTPUT}"
 
@@ -204,10 +211,10 @@ jobs:
           private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
           owner: octopot
           repositories: kamil.samigullin.info
-      # the same version as the checkout of changelog-action in release
+      # the same version and inputs as the check in the note job
       - name: Announce the release
         if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/changelog-action@v0.1.1
+        uses: octomation/changelog-action@v0.1.2
         with:
           token: ${{ steps.changelog.outputs.token }}
           catalog-repository: octopot/kamil.samigullin.info

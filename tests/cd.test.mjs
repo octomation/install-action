@@ -1,18 +1,58 @@
-// cd checks a release with the code of changelog-action that its changelog
-// job then runs: Dependabot bumps only the `uses:` of the job, so the
-// checkout of the same repository in the release job must follow it.
+// cd checks a release with changelog-action's own command check, at the
+// version and with the inputs its changelog job announces with: Dependabot
+// bumps each `uses:` on its own, so a test keeps them in step. Nothing under
+// .github/ checks out that repository or imports its files: its public
+// interface is the action.
 
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
-const cd = readFileSync(new URL('../.github/workflows/cd.yml', import.meta.url), 'utf8')
+const GITHUB = fileURLToPath(new URL('../.github/', import.meta.url))
+const cd = readFileSync(join(GITHUB, 'workflows', 'cd.yml'), 'utf8')
 
-test('the release job checks with the changelog-action the changelog job runs', () => {
+// the step of a workflow that uses changelog-action: its version and inputs
+const steps = () =>
+  [...cd.matchAll(/^( +)- name: (.+)\n(?:\1 {2}.*\n)*?\1 {2}uses: octomation\/changelog-action@(\S+)\n\1 {2}with:\n((?:\1 {4}.*\n)+)/gm)].map((m) => ({
+    name: m[2],
+    version: m[3],
+    with: Object.fromEntries(m[4].trim().split('\n').map((l) => l.trim().split(/: (.*)/).slice(0, 2))),
+  }))
+
+test('the note job checks with the changelog-action, and the inputs, the changelog job announces with', () => {
   const uses = [...cd.matchAll(/uses: octomation\/changelog-action@(\S+)/g)].map((m) => m[1])
-  const checkout = [...cd.matchAll(/repository: octomation\/changelog-action\n\s+ref: (\S+)/g)].map((m) => m[1])
-  assert.equal(uses.length, 1, 'one announcement')
-  assert.equal(checkout.length, 1, 'one checkout')
-  assert.match(uses[0], /^v\d+\.\d+\.\d+$/)
-  assert.equal(checkout[0], uses[0], `the checkout of changelog-action is ${checkout[0]}, the changelog job runs ${uses[0]}`)
+  assert.equal(uses.length, 2, 'the check and the announcement')
+  const [check, announce] = steps()
+  assert.ok(check && announce, 'both steps found')
+  assert.match(check.version, /^v\d+\.\d+\.\d+$/)
+  assert.equal(check.version, announce.version, `the check runs ${check.version}, the announcement ${announce.version}`)
+  assert.equal(check.with.command, 'check')
+  assert.equal(announce.with.command, undefined, 'the announcement publishes')
+  for (const k of ['source-tag', 'project', 'note', 'thumb', 'kind', 'notes-url', 'github-token']) {
+    assert.equal(check.with[k], announce.with[k], `${k}: the check gets ${check.with[k]}, the announcement ${announce.with[k]}`)
+  }
+})
+
+// Only what runs is read: the workflows, their scripts and the local
+// actions. The issue mirrors are prose that may quote a path of
+// changelog-action, and a symbolic link, such as the git-ignored
+// .github/notes of a checkout that points outside the repository, is
+// neither followed nor read: readdirSync's entries say isSymbolicLink, not
+// isDirectory, so it would fail with EISDIR.
+test('nothing under .github/ checks out changelog-action or imports its files', () => {
+  const files = (dir) =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      if (e.isSymbolicLink()) return []
+      if (e.isDirectory()) return files(join(dir, e.name))
+      return e.isFile() ? [join(dir, e.name)] : []
+    })
+  const running = ['workflows', 'scripts', 'actions'].map((d) => join(GITHUB, d)).filter((d) => existsSync(d))
+  assert.ok(running.length, 'no workflows under .github/')
+  for (const file of running.flatMap(files)) {
+    const text = readFileSync(file, 'utf8')
+    assert.doesNotMatch(text, /repository: octomation\/changelog-action/, `${file} checks out changelog-action`)
+    assert.doesNotMatch(text, /\.changelog-action|changelog-action\/scripts|from ['"][^'"]*changelog-action/, `${file} reads the files of changelog-action`)
+  }
 })
