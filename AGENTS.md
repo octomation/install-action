@@ -4,32 +4,46 @@ This repository is the publisher of catalogs of installers, such as
 [octolab/install](https://github.com/octolab/install) behind
 `install.octolab.org`: the action that a project's release workflow calls to
 write the installer of its GoReleaser project with its record into the
-catalog the workflow names, the `render` command that prints an installer
-for maintainers, and the `check` command a catalog runs. The action owns one
-directory of a catalog per name, `catalog/<name>/`, with exactly
-`index.json` and `install.sh`; the catalog pins this repository's npm
+catalog the workflow names, `check` before the tag, `link` that gives the
+other hubs the link of the installer, the `render` command that prints an
+installer for maintainers, and the `check` command a catalog runs. The
+action owns two directories of a catalog per name: `catalog/<name>/`, with
+`index.json`, `install.sh`, and `icon.svg` when the record names it, and
+`history/<name>/`, with the file of each version it published and the
+installers of earlier layouts; the catalog pins this repository's npm
 package, runs its check before it deploys, and serves the installers where
 it decides. Read this before changing anything.
 
 ## Layout
 
 ```text
-action.yml                node24 action: command publish or render
+action.yml                node24 action: command check, publish, link or render
 scripts/action.mjs        the action's entry point: inputs, outputs, step summary
-bin/install-action.mjs    the render and check commands (npx)
+bin/install-action.mjs    the render, check, preview and link commands (npx)
 scripts/cli.mjs           the commands: flags and sources
 scripts/config.mjs        the release model from the GoReleaser configuration, its defaults and the witness
 scripts/template.mjs      the closed subset of Go templates the names may use
-scripts/artifacts.mjs     metadata.json and artifacts.json: the witness of a release, the layout of a model
+scripts/artifacts.mjs     metadata.json and artifacts.json of a dist: the witness of render --dist and preview, the layout of a model
 scripts/installer.sh      the installer template: POSIX sh, placeholders __LIKE_THIS__
 scripts/installer.mjs     rendering, catalog names, reading an installer back
 scripts/github.mjs        REST, GraphQL and release assets on fetch
-scripts/publish.mjs       the publication through the GitHub API: the gate, the directory, since, the commit
+scripts/publish.mjs       the publication through the GitHub API: the gate, the directory, since, the history, the commit
+scripts/published.mjs     the model against the published release: every archive an asset, its sum the checksums file's
+scripts/history.mjs       history/<name>/: the file of a version, the installers of earlier layouts; the neighbors of input links
+scripts/link.mjs          link: the link of an installer for the other hubs, and link --hub of every record
+scripts/preview.mjs       command: check and install-action preview: the preview of a working copy
+scripts/card.mjs          the snapshot from the API, the service block of brews, version-command and notice
+scripts/version.mjs       the run of version-command: install with the installer, a clean environment
+scripts/offline.mjs       the mode without the network: the API from directories, the commit to one (INSTALL_ACTION_OFFLINE)
+scripts/core.mjs          the core of a record, with scripts/svg.mjs and scripts/snapshot.mjs
+scripts/core-out.mjs      the block of the core of every snapshot, to compare with other implementations
+skills/install-action/    the skill: SKILL.md, the AGENTS.md blocks, templates of cd.hub.yml, the hub job and hub-check, connect.mjs, revoke.mjs
 scripts/gate.mjs          the gate: PUB_INSTALL, a JSON object of name to repository id
-scripts/record.mjs        the record catalog/<name>/index.json, its canonical bytes, the pair
+scripts/record.mjs        the record catalog/<name>/index.json of schema 2 (and 1, read), its canonical bytes, the directory
 scripts/check.mjs         install-action check: what a catalog runs and publish runs before its commit
 scripts/cue.mjs           cue at a pinned version, sha256-checked: YAML, and the vet of a record
-schema/install.cue        the schema of a record: the contract a catalog pins
+schema/core.cue           the common core of the hub's records, one package with install.cue
+schema/install.cue        #Record of schema 1 or 2, #Version of a history file, #Link: the contract a catalog pins
 examples/catalog/         a catalog that passes the check, written by the tests
 tests/                    unit tests, the installer end to end, the action on a fake GitHub
 tests/fixtures/project/   a Go project whose .goreleaser.yml exercises every archive feature
@@ -37,6 +51,10 @@ tests/fixtures/dist/      GoReleaser's config.yaml, metadata.json and artifacts.
 tests/fixtures/matrix/    real GoReleaser runs of the defaults, universal binaries and the formats
 tests/fixtures/installers/  the installers of the fixtures, kept byte for byte
 tests/fixtures/maintainer/  the same of octomation/maintainer v0.6.1, for ci and the docs
+tests/fixtures/core/      the reference data of the core (rules, snapshots), see its REVISION
+tests/fixtures/publish/   what the releases of the hub's four installers published: config.yaml, assets.json, the checksums file
+tests/fixtures/hub/       the contract's examples (target, mixed), the target overlay, the installer of v0.3.0 for reminders
+tests/hub.mjs             the hub end to end without the network; node tests/hub.mjs OUT writes the dry run
 tests/proof.sh            the installer of a published release, proven without touching the machine
 docs/                     the site at install-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
@@ -52,14 +70,19 @@ its own, in `docs/package.json`; the action never loads them. Node 22 or
 later locally.
 
 The model is made from the project's GoReleaser configuration, as
-godownloader did: `dist/config.yaml` of a GoReleaser run, or the
-configuration of the repository at the tag, read with `cue export`, with
-GoReleaser's defaults where it says nothing (`DEFAULTS` of
-`scripts/config.mjs`, those of the GoReleaser version `ci` pins, named in
-`GORELEASER`). Every publication checks the model against what GoReleaser
-built, `metadata.json` and `artifacts.json`, whole and both ways
-(`witness()`): a reading that differs is a refusal, never a wrong
-installer. The names may use the template subset of `scripts/template.mjs`,
+godownloader did: `.goreleaser.yml` of the repository at the tag, read
+through the API with `cue export`, with GoReleaser's defaults where it says
+nothing (`DEFAULTS` of `scripts/config.mjs`, those of the GoReleaser
+version `ci` pins, named in `GORELEASER`). Every publication, and
+`render --release`, checks the model against the published release
+(`verifyPublished()` of `scripts/published.mjs`): every archive of the
+model is an asset of the release, and its sum is the one of the release's
+checksums file (the asset's `digest` on GitHub for sha256, else the
+downloaded bytes). A difference is a refusal, never a wrong installer.
+`publish` takes no `dist` and the release needs no `include_meta`; a
+`dist/config.yaml` with its `metadata.json` and `artifacts.json` is read
+only by `render --dist` and by `check`/`preview`, compared whole and both
+ways (`witness()`). The names may use the template subset of `scripts/template.mjs`,
 where the tag and the version are only written out, as `${TAG}` and
 `${VERSION}`; no other key the model reads may be a template. So the model
 of one release is the model of every release with the same configuration:
@@ -89,29 +112,64 @@ changelog, kept in this repository on its own (no shared module):
   in the directory is replaced. Every failure refuses, a
   failure to read the variable too: nothing unchecked is written, and the
   job is rerunnable. Messages never show the value of the variable;
-- the directory: `catalog/<name>/` holds exactly `index.json` and
-  `install.sh`; a publication writes both and deletes anything else there
-  in one commit, and reads nothing else of the catalog;
-- the record: `catalog/<name>/index.json`, built at run time from the
-  release and the repository (its description on GitHub is the card: an
-  emoji and what the project is; its https homepage the URL; the title for
-  people `null`, no input fills it yet), in the canonical bytes of `canonical()`, and checked with `cue vet` against
-  `schema/install.cue` before the commit. It is rewritten with the installer
-  by every publication: one record per name, no history, no tags in the
-  catalog;
-- the schema and the check: `schema/install.cue` is the contract, and
+- the directories: `catalog/<name>/` holds `index.json`, `install.sh`, and
+  `icon.svg` exactly when the record names it; `history/<name>/` holds
+  `<tag>.json`, the file of each version (`#Version`), and
+  `install.<layout>.sh`, the installer of an earlier layout while a version
+  uses it. A publication writes them and deletes anything else there in
+  one commit, and reads nothing else of the catalog but the ref of `main`.
+  A publication of the record's tag rewrites the record, the installer and
+  the file of the version from the repository and the release as they are
+  now (`listed_at` and `sha` stay; another `sha` is a refusal); one of an
+  older tag writes only its version file, `backport`; a prerelease is
+  `skip`. Nothing rewrites a record between publications: the hub does not
+  follow the repositories;
+- the record: `catalog/<name>/index.json`, schema 2, built at run time
+  with the core of the hub (`scripts/core.mjs`): the
+  description on GitHub gives the emoji and what the project is, the https
+  homepage the URL, the topics the axes, `README.md` at the tag the title
+  and the description, `docs/public/icon.svg` at the tag the icon; then the
+  fields of the channel, and `neighbors` from the input `links` when the
+  workflow passes them. A value that does not fit is `null` with a
+  warning: publish fails only on the identity, the admission, the model
+  against the published release, the artifact, and the record and the
+  version file by the schema. It is written in
+  the canonical bytes of `canonical()` and checked with `cue vet -d
+  '#RecordV2' schema/core.cue schema/install.cue` before the commit; the
+  schema is these two files of one package, neither checks alone. It is
+  rewritten with the installer by every publication of the current tag:
+  one record per name, its versions in `history/<name>/`, no tags in the
+  catalog. A record of schema 1 (v0.1.0 to v0.3.0) stays valid until a
+  publication replaces it;
+- the schema and the check: `schema/core.cue` with `schema/install.cue` is
+  the contract, `#Record` takes schema 1 and 2, and
   `install-action check [--root DIR] [--gate required]` its check. The npm
   package ships both (`files` in `package.json`) with `examples/catalog/`,
   and a catalog pins `github:octomation/install-action#vX.Y.Z` and runs the
-  check before it deploys: the two files of each directory, the schema, the
+  check before it deploys: the files of each directory, the schema, a fit icon (`scripts/svg.mjs`), the
   directory is the name, `since` no later than `tag`, the installer agrees
-  with its record, and `PUB_INSTALL` admits every record not written by hand
-  (`publisher: manual`). `publish` runs the same functions on its directory
+  with its record (the `OWNER/REPO` it downloads from is the record's
+  repository, or an earlier name GitHub confirms by the id:
+  `GET /repos/OWNER/REPO`, with `GITHUB_TOKEN` or `GH_TOKEN` when set; no
+  confirmation, the network down included, is a refusal), and
+  `PUB_INSTALL` admits every record not written by hand
+  (`publisher: manual`); in `history/<name>/` every file passes `#Version`,
+  is of the record's repository, and names an installer that exists and
+  installs it, the file of the record's tag agrees with the record, and a
+  history without a record is a refusal. `publish` runs the same functions on its directory
   before the commit, so what a catalog refuses, the action refused first. A
   change of the schema is a change of the contract every catalog follows:
   see Versions;
 - the commit trailers `Source: <owner>/<repo>@<commit>` and
-  `Publisher: octomation/install-action@vX.Y.Z`, after `Platforms:`.
+  `Publisher: octomation/install-action@vX.Y.Z`, after `Platforms:`; the
+  headline `chore(<name>): install <tag>`, or `chore(<name>): list <tag>`
+  for an older tag;
+- the publisher's side, which the skill writes: `.github/workflows/cd.hub.yml`
+  (the step `Link install` in `# hub:links`, the job `install` in
+  `# hub:publish`), the job `hub` of the release workflow that calls it,
+  and the job `hub-check` of CI; `revoke.mjs` of the skill takes a name out
+  of `PUB_INSTALL`, then deletes `catalog/<name>/` and `history/<name>/` in
+  one commit.
 
 The catalog is the caller's: `catalog-repository` is required to publish,
 and it is all a publisher says. Nothing in the action names a catalog,
@@ -139,7 +197,7 @@ GoReleaser they skip. A fresh run is also compared with
 configuration with the one of GoReleaser's `config.yaml`: a GoReleaser
 release that changes its output or a default shows up there first; refresh
 the fixtures from that run and `DEFAULTS` with it. The records
-of the tests go through the real `cue` against `schema/install.cue`: the
+of the tests go through the real `cue` against `schema/core.cue` and `schema/install.cue`: the
 `cue` on `PATH` when it is the pinned version, else the pinned release,
 downloaded once and checked by its sha256.
 
@@ -155,7 +213,12 @@ archive byte for byte. It writes `report.md` in its directory.
 the installer it renders installs octomation/maintainer v0.6.1 on Linux
 amd64 and arm64, both macOS architectures and Alpine. `cd` publishes the
 release of a version tag after running all of `ci` on the tag as a reusable
-workflow, and announces it on the changelog; see Releasing. `cd.docs` builds the site on every
+workflow, and announces it on the changelog; see Releasing. Its job `hub`
+calls `cd.hub.yml`, the layout every OctoLab hub shares, which publishes the
+skill `install-action` to the skills hub (octolab/skills) through
+skills-action; `ci` checks it in its job `hub-check`. skills-action's skill
+wrote those areas; the install channel is not connected here: this
+repository is no GoReleaser project and has no installer. `cd.docs` builds the site on every
 change to `docs/`, and on `main` deploys it to GitHub Pages at
 `install-action.octolab.org`: before the build it checks that Pages serves
 the domain of `.github/settings.json` with Enforce HTTPS on, after the
@@ -175,8 +238,14 @@ the site's npm packages in `docs/` weekly, on Monday. Overrides in
 `.github/self-control.md` says why each is there and when to drop it.
 
 Workflow rules: `permissions: contents: read` at the top, wider only on the
-job that needs it; actions pinned to exact patch versions, Node.js, Go and
-GoReleaser too; `persist-credentials: false` on every checkout; no `${{ }}`
+job that needs it; every `uses:` pinned by the commit SHA with the tag in a
+comment (`@<sha> # vX.Y.Z`), here and in the skill's templates, the
+actionlint image by its digest, Node.js, Go and GoReleaser to exact patch
+versions; the templates hold only `__PIN__`: `connect.mjs` resolves the
+tag of the skill's version to its commit at every run (`git ls-remote`, an
+annotated tag peeled) and writes `@<sha> # vX.Y.Z`, or `@vX.Y.Z` with a note
+without the network or the tag, which the next run replaces; in this
+repository itself the areas call `./`; `persist-credentials: false` on every checkout; no `${{ }}`
 inside `run:`, values reach the shell through `env:`.
 
 ## A catalog refused the publication
@@ -233,7 +302,10 @@ practice, and 1.0.0 is a separate decision.
 | callers must change their workflow, or a release that passed before is now refused | minor | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a catalog must follow |
 
 Before 1.0 this is the OctoLab rule: every `0.Y.*` release is compatible, a
-breaking change is the next minor. A new action version rewrites the
+breaking change is the next minor. One exception: v0.3.1
+breaks v0.3.0 (no `describe`, no `dist`, `catalog-url` of `link`) while the
+concept of the hubs is proven in the v0.3 series; its note says so, and
+publishers pin it by commit through the skill. A new action version rewrites the
 installer of the next release, and of a rerun: its `# generator:` line
 changes.
 
@@ -244,6 +316,45 @@ at the newest release note or ahead of it, and `cd` refuses a tag that
 differs from it.
 
 ## Releasing
+
+<!-- hub:presentation v2 -->
+### How the hubs present this project
+
+The OctoLab hubs (Go modules, skills, the Homebrew tap, install scripts) build this project's card from what this repository publishes. Nothing is written by hand in the hubs, so keep these in order.
+
+Once:
+
+- **Repository description** — one line, `<emoji> <what it is>.` Every hub shows it.
+- **Website** — the https address of the project's site, if it has one.
+- **Topics** — declare the axes with topics of the form `<axis>--<value>`: one `kind--<kind>` (a template repository needs none: the Template flag says it), one `theme--<theme>`, at most one `family--<family>`, and `status--<status>` when the project is not active. An archived project is declared by the Archived flag. The prefixes `kind--`, `theme--`, `family--`, `status--` are reserved. Values are open; the ones in use today are:
+  - kinds: `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template`, `site`
+  - themes: `agents`, `dev-workflow`, `knowledge`, `productivity`, `go-toolkit`, `platform`
+  - families: `octolab`, `tact`, `sparkle`, `hugs`, `lifeos`
+  - statuses: `experimental`, `legacy`
+- **README** — open it with `# Name` and a paragraph about the project before the first subheading. The hubs take the title from that heading and the description from that paragraph. For them to get both: the heading is a `#` line, not `<h1>` and not an underlined title, and not a generic word (`Tool`, `Service`, `Module`, `Library`, `Template`, `Project`); the paragraph stands outside a quote, is not set wholly in bold or italics, and is at most 400 characters. A quote, badges and a bold line in the header are fine, but none of them becomes the description.
+- **`docs/public/thumb.png`** — PNG, 2400×1260 or 1200×630, at most 2 MiB. Use the same file as the site's `og:image`.
+- **`docs/public/icon.svg`** — a square mark, at most 64 KiB, no scripts and no external references.
+
+For every release:
+
+- If the project publishes a GitHub release, title it `<tag> — Slogan.` with a slogan of at most 48 characters, the same as the heading of the release note. The hubs show the slogan as "what is new". A project released by a tag alone needs nothing here.
+- Before creating the tag, run `command: check` of every hub action this repository uses and fix what it refuses; read its warnings.
+- The release publishes to every hub this repository uses in one run: `cd.yml` calls `.github/workflows/cd.hub.yml` after the release is built. The `check` steps run in CI on every pull request and push to `main`.
+
+Between releases the hubs do not follow this repository: a change of the description, website or topics reaches them only when the project publishes again. To update the cards without a new release, run the `Hubs` workflow (`.github/workflows/cd.hub.yml`) by hand; an empty tag means the latest stable release.
+<!-- /hub:presentation -->
+
+<!-- hub:skills v2 -->
+### Agent skills
+
+This project's agent skills are published to the skills hub with `octomation/skills-action`: the `skills` job of `.github/workflows/cd.hub.yml` publishes the released tag, the step `Link skills` there gives the other hubs the link to the tool's card, and the `Check skills` step of the CI job `hub-check` checks every pull request. The hub serves the skills as a Claude Code plugin marketplace and shows a card per tool.
+
+- Keep the skill in `skills/<tool>/SKILL.md`, extra skills in `skills/<name>/`; `metadata.version` equals the release tag without `v`, and `metadata.tool-version-range` names the tool versions the skill works with.
+- Give every skill `metadata.summary`: one line of at most 160 characters for people, next to the description for agents; and `metadata.platforms` (`macos linux windows`, separated by spaces): the tool's platforms for the main skill, the same or fewer for an extra skill.
+- The inputs of the channel (`extra-skills`, `platforms`, `embedded` with `binary`, `mcp`, `guide`) are the same in `Check skills`, `Link skills` and the `skills` job; change them in all three.
+- A release that was published keeps its skills: to change them, release a new version. Running `Hubs` by hand with the tag of the current release writes the card again from the repository; with an older tag it adds that version to the history of the hub.
+- When `publish` is refused because the hub does not admit the name, its message carries the command for an owner of the hub's organization (`PUB_SKILLS`). Once it has run, rerun the failed job.
+<!-- /hub:skills -->
 
 Immutable releases are on for the repository: while a published release
 exists its tag can't be moved or deleted, and it gets a release attestation
@@ -307,7 +418,9 @@ used again; our own rule is stricter: releases and tags stay.
    bumps `octomation/changelog-action` in the `note` and `changelog` jobs
    together; `tests/cd.test.mjs` keeps the two at one version and fails on
    any checkout or import of changelog-action under `.github`.
-6. Update the pin in the projects' workflows, or let Dependabot do it.
+6. Update the pin in the projects' workflows: run the skill again, which
+   pins the commit of the new tag, or let Dependabot do it. No patch release
+   is made for the skill's own pin: it reads the commit of its tag itself.
 
 Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix
 the cause and dispatch it again, or delete the tag before anyone pins it.

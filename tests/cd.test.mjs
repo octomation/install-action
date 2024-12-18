@@ -15,7 +15,7 @@ const cd = readFileSync(join(GITHUB, 'workflows', 'cd.yml'), 'utf8')
 
 // the step of a workflow that uses changelog-action: its version and inputs
 const steps = () =>
-  [...cd.matchAll(/^( +)- name: (.+)\n(?:\1 {2}.*\n)*?\1 {2}uses: octomation\/changelog-action@(\S+)\n\1 {2}with:\n((?:\1 {4}.*\n)+)/gm)].map((m) => ({
+  [...cd.matchAll(/^( +)- name: (.+)\n(?:\1 {2}.*\n)*?\1 {2}uses: octomation\/changelog-action@(\S+ # \S+|\S+)\n\1 {2}with:\n((?:\1 {4}.*\n)+)/gm)].map((m) => ({
     name: m[2],
     version: m[3],
     with: Object.fromEntries(m[4].trim().split('\n').map((l) => l.trim().split(/: (.*)/).slice(0, 2))),
@@ -26,7 +26,8 @@ test('the note job checks with the changelog-action, and the inputs, the changel
   assert.equal(uses.length, 2, 'the check and the announcement')
   const [check, announce] = steps()
   assert.ok(check && announce, 'both steps found')
-  assert.match(check.version, /^v\d+\.\d+\.\d+$/)
+  // a SHA with its tag
+  assert.match(check.version, /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
   assert.equal(check.version, announce.version, `the check runs ${check.version}, the announcement ${announce.version}`)
   assert.equal(check.with.command, 'check')
   assert.equal(announce.with.command, undefined, 'the announcement publishes')
