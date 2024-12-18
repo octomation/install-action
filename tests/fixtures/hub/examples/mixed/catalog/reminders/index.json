@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "name": "reminders",
+  "project": {
+    "title": null,
+    "emoji": "\ud83d\udcc5",
+    "about": "AI-native reminders.",
+    "url": "https://reminders.octolab.org/"
+  },
+  "repository": "tact-app/reminders",
+  "repository_id": 1477481831,
+  "tag": "v0.1.0",
+  "since": "v0.1.0",
+  "sha": "b1034fd9a389f9a48db64c31f5d280efd118d1a4",
+  "published_at": "2026-11-30T16:34:36Z",
+  "platforms": [
+    "darwin/amd64",
+    "darwin/arm64",
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "binaries": [
+    "reminders",
+    "remindersctl"
+  ],
+  "checksum": "sha256",
+  "layout": "cdf0308e5b652e74bdac8f1fe6728cdd51e68a3276b5dfdaa2783e7832a36e47",
+  "script": "install.sh",
+  "links": {
+    "release": "https://github.com/tact-app/reminders/releases/tag/v0.1.0"
+  },
+  "publisher": "octomation/install-action@v0.3.0"
+}

@@ -1,0 +1,33 @@
+{
+  "note": "The overlay of the target state for the four installers of the hub: the topics each project declares in the target.",
+  "projects": {
+    "octomation/maintainer": {
+      "add_topics": [
+        "kind--service",
+        "theme--dev-workflow",
+        "family--octolab"
+      ]
+    },
+    "octopot/indexit": {
+      "add_topics": [
+        "kind--service",
+        "theme--knowledge",
+        "family--octolab"
+      ]
+    },
+    "tact-app/reminders": {
+      "add_topics": [
+        "kind--service",
+        "theme--productivity",
+        "family--tact"
+      ]
+    },
+    "octomation/pulse": {
+      "add_topics": [
+        "kind--service",
+        "theme--dev-workflow",
+        "family--octolab"
+      ]
+    }
+  }
+}
