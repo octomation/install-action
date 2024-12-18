@@ -1,0 +1,7 @@
+  hub:
+    needs: [ __JOB__ ]
+    if: ${{ !cancelled() && needs.__JOB__.result == 'success' && startsWith(github.ref, 'refs/tags/') }}
+    uses: ./.github/workflows/cd.hub.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit

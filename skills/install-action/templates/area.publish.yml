@@ -1,0 +1,46 @@
+  # hub:publish:install v1
+  install:
+    name: Install
+    needs: [ tag, links ]
+    if: ${{ !cancelled() && needs.tag.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.tag.outputs.tag }}
+          persist-credentials: false
+      # without the Releaser credentials warn and end successfully
+      - name: Check the Releaser credentials
+        id: preflight
+        env:
+          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+        run: |
+          if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
+            echo 'ready=true' >> "${GITHUB_OUTPUT}"
+          else
+            echo '::warning title=Install::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available; nothing was published.'
+            echo 'ready=false' >> "${GITHUB_OUTPUT}"
+          fi
+      # no permission-* inputs: the token gets every permission of the App's
+      # installation, Variables: read among them, which the admission needs
+      - name: Mint the hub token
+        if: steps.preflight.outputs.ready == 'true'
+        id: hub
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+          owner: __CATALOG_OWNER__
+          repositories: __CATALOG_NAME__
+      - name: Publish the installer
+        if: steps.preflight.outputs.ready == 'true'
+        uses: __PIN__
+        with:
+          command: publish
+          tag: ${{ needs.tag.outputs.tag }}
+          links: ${{ needs.links.outputs.links }}
+          token: ${{ steps.hub.outputs.token }}
+          catalog-repository: __CATALOG__
+__INPUTS_PUBLISH__
+  # /hub:publish:install

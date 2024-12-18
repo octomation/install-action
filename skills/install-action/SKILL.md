@@ -1,0 +1,151 @@
+---
+name: install-action
+description: >-
+  Connect a GoReleaser project to the OctoLab install hub (install.octolab.org)
+  with octomation/install-action: keep the hub blocks of AGENTS.md (the common
+  block hub:presentation word for word and the block hub:install), put the
+  install areas into .github/workflows/cd.hub.yml, call it from the release
+  workflow, add the check to CI, run the check and show what the project's
+  card still lacks; revoke a name from the hub for its owner. Use when the
+  user wants a project's install script in the hub, asks to prepare a release
+  for the hubs, a publish of install-action was refused, or an owner wants a
+  project out of the hub.
+license: MIT
+compatibility: >-
+  Requires Node.js 22 or later and, for the check, network access to the
+  GitHub API. The project releases with GoReleaser v2 on GitHub.
+metadata:
+  author: octomation
+  version: "0.3.1"
+  tool: install-action
+  tool-version-range: ">=0.3.1 <0.4.0"
+  summary: Connect a GoReleaser project to the install hub and keep its AGENTS.md blocks.
+  platforms: macos linux
+---
+
+# install-action
+
+This skill connects the repository in the working directory to the install
+hub: on every release the hub gets the project's `install.sh`, made from its
+GoReleaser configuration at the tag and checked against the release's assets
+and checksums, a card built from the repository itself, and the file of the
+version in its history. Nothing in the hub is written by hand.
+
+## 1. Connect
+
+Run from the root of the project's repository:
+
+```sh
+node <this skill>/scripts/connect.mjs --repo . --dry-run   # what would change
+node <this skill>/scripts/connect.mjs --repo .
+```
+
+Inputs, only when needed, the same for `check`, `link` and `publish`:
+`--since vX.Y.Z` (the oldest release the script installs), `--version-command
+"<binary> version"`, `--notice "<one line>"`, `--name <name>` (when the
+repository name is taken or doesn't fit). A second run without them keeps the
+values the areas hold.
+
+The areas call the action pinned by the commit of its tag. In the repository
+of install-action itself (`action.yml` at the root, `origin` fetching and
+pushing to github.com/octomation/install-action) they call it by path,
+`uses: ./`: the code of the release commit, which no SHA of that commit can
+name.
+
+It prints each change and writes nothing when one file cannot take its part
+(the reason and the line are told):
+
+- `AGENTS.md`: the blocks `hub:presentation` (the same text in every hub
+  skill: never edit it) and `hub:install`, in the section about a release,
+  before the tag step; with no such section, `## Before a release` at the end.
+  The picture: `og.png` becomes `thumb.png` in every line outside the blocks, code
+  included, shown as a diff; a size or check in those steps that disagrees
+  with `docs/public/thumb.png` is named, never changed: settle it with the
+  user. Otherwise text outside the markers is the user's;
+- `.github/workflows/cd.hub.yml`: made from the skeleton when missing; the
+  step `Link install` between `# hub:links begin`/`end` and the job `install`
+  between `# hub:publish begin`/`end`. Other hubs' skills put their areas in
+  the same file; the order is by channel, any order of runs gives one file;
+- the release workflow (a push of tags): the job `hub` after the job that
+  makes the release (GoReleaser, or a release created), calling
+  `cd.hub.yml` with the tag. When no single such job is found it says so and
+  changes nothing: add `templates/hub.job.yml` by hand. No release workflow
+  (no workflow on a push of tags) is a refusal: the hub installs from the
+  archives and checksums GoReleaser publishes, so the user adds a workflow
+  with a GoReleaser job first, then runs connect again;
+- the CI (a workflow on `pull_request`): the job `hub-check` with the step
+  `Check install`; no CI: `.github/workflows/ci.hub.yml`;
+- `.goreleaser.yml`: `release.include_meta` and its comment go, shown as a
+  diff: the action reads no metadata of the release;
+- names what is left: an old install-action step outside the areas (the
+  `install.yml` of the previous skill: `describe` is gone, `publish` takes no
+  `dist`): show it to the user and remove it after the first release through
+  `cd.hub.yml`; and the owner of the hub's organization admitting the name in
+  `PUB_INSTALL`.
+
+Show the user the diff of every file it changed.
+
+## 2. Check the card
+
+```sh
+npx -y github:octomation/install-action#v0.3.1 preview --path .
+```
+
+With the same inputs as the areas (`--version-command`, `--name`, `--since`,
+`--notice`); `--dist dist` after `goreleaser release --snapshot --clean`
+checks `version-command` too, the only place it is run. Without the network
+say so to the user: `hub-check` runs the same on the first pull request.
+
+`preview` prints the record the hub would get, without the release fields,
+the axes (`axis kind: …`, a note for a value no project uses yet) and the
+warnings. A refusal is something to fix before the tag: a form error of the
+topics, a `version-command` that does not print the version, a GoReleaser
+configuration the action does not read. Warnings are what the card lacks;
+go through them with the user:
+
+| Warning | What to do |
+| --- | --- |
+| `project.kind`, `project.theme` missing | add the topics `kind--<kind>`, `theme--<theme>` |
+| `project.emoji`, `project.about` | the repository description: `<emoji> <what it is>.` |
+| `project.title`, `project.description` | README: `# Name` and a paragraph before the first subheading |
+| `icon` | `docs/public/icon.svg`, a square mark up to 64 KiB, no scripts or external references |
+| `slogan` | the release title `<tag> — Slogan.` |
+
+The vocabularies and rules are in the common block itself.
+
+## 3. If publish is refused
+
+`publish` fails on identity and the artifact: the admission, the repository
+id, an archive of the model the release lacks or whose sum differs from the
+checksums file, the record itself. When the hub does not admit the name, the
+message carries the command for an owner of the hub's organization. Print it;
+run it only with the owner's OK. Then rerun the failed job:
+`gh run rerun <run-id> --failed`. A prerelease tag is skipped, not refused.
+
+To publish a released tag again (the card after a change of the repository,
+or an older tag into the history): run the `Hubs` workflow by hand with the
+tag; empty means the latest stable release.
+
+## 4. Revoke
+
+Only when an owner of the hub's organization asks, with their own `gh`:
+
+```sh
+node <this skill>/scripts/revoke.mjs --name <name> --reason "<why>" --dry-run
+node <this skill>/scripts/revoke.mjs --name <name> --reason "<why>" [--hub <clone of the hub>]
+```
+
+It takes the name out of `PUB_INSTALL`, then deletes `catalog/<name>/` and
+`history/<name>/` in one commit after the hub's own check, the reason in the
+message, and pushes it. A rerun finishes an interrupted run. Show the dry run
+to the owner first; run it only with their OK.
+
+## Getting this skill
+
+From the skills hub `octolab/skills` as a plugin, once install-action
+publishes it there on a release; until then, copied from the action's
+repository at a tag into the agent's skills directory:
+
+```sh
+d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.1 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+```

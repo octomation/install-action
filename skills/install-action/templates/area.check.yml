@@ -1,0 +1,8 @@
+      # hub:check:install v1
+      - name: Check install
+        if: ${{ !cancelled() }}
+        uses: __PIN__
+        with:
+          command: check
+__INPUTS_CHECK__
+      # /hub:check:install

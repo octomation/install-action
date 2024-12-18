@@ -1,0 +1,11 @@
+      # hub:link:install v1
+      - name: Link install
+        continue-on-error: true
+        uses: __PIN__
+        with:
+          command: link
+          tag: ${{ needs.tag.outputs.tag }}
+          link-file: .hub-links/install.json
+          catalog-url: __CATALOG_URL__
+__INPUTS_LINK__
+      # /hub:link:install
