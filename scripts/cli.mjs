@@ -10,24 +10,35 @@ import { readFileSync } from 'node:fs'
 
 import { readDist, RefusedError, UsageError } from './artifacts.mjs'
 import { checkCatalog } from './check.mjs'
+import { fromEnv } from './offline.mjs'
+import { preview } from './preview.mjs'
 import { GORELEASER, makeModel } from './config.mjs'
 import { ensureCue } from './cue.mjs'
 import { client } from './github.mjs'
 import { checkName, defaultName, render, REPOSITORY } from './installer.mjs'
-import { releaseMeta, sourceConfig, sourceRelease } from './publish.mjs'
+import { hubLinks, link } from './link.mjs'
+import { sourceConfig, sourceRelease } from './publish.mjs'
+import { verifyPublished } from './published.mjs'
 import { compareVersions, parseVersion } from './record.mjs'
 
 export const USAGE = `usage: install-action render [--dist DIR | --release TAG [--config PATH] | --config FILE --tag TAG]
                              [--repository OWNER/NAME] [--name NAME] [--ids ID,...]
                              [--since TAG] [--output FILE]
        install-action check [--root DIR] [--gate required]
+       install-action preview [--path DIR] [--repository OWNER/NAME] [--name NAME]
+                              [--config PATH] [--dist DIR] [--ids ID,...] [--since TAG]
+                              [--version-command CMD] [--notice TEXT]
+       install-action link --catalog-url URL --tag TAG [--repository OWNER/NAME]
+                           [--name NAME] [--since TAG] [--config PATH] [--ids ID,...]
+                           [--output FILE]
+       install-action link --hub DIR --catalog-url URL [--output FILE]
 
 Prints the installer of a project's GoReleaser releases, made from its
 GoReleaser configuration and checked against what GoReleaser built: the
 config.yaml of a dist directory (default dist) with its metadata.json and
 artifacts.json, or the configuration of the repository at TAG (--config
-names its path) with the metadata.json and artifacts.json of the GitHub
-release TAG (release.include_meta). --config FILE --tag TAG makes a
+names its path), checked against the assets of the GitHub release TAG and
+the sums of its checksums file. --config FILE --tag TAG makes a
 preview from a local file with the defaults of GoReleaser ${GORELEASER},
 compared with nothing. The installer is the one a catalog would get,
 whatever the catalog: it names no address. --since is the oldest release
@@ -37,11 +48,40 @@ remote; --name to the repository name. GITHUB_TOKEN, if set, reads the
 release.
 
 check checks the records of a catalog at DIR (default .): every directory
-catalog/<name>/ holds exactly index.json and install.sh, the record passes
-schema/install.cue and agrees with its installer. With PUB_INSTALL in the
-environment, every record not written by hand is admitted for its
-repository_id; --gate required fails without PUB_INSTALL. Each problem is
-one line on stderr; exit 1 when there is one.`
+catalog/<name>/ holds index.json and install.sh, and icon.svg when a record
+of schema 2 names it; the record passes #Record of schema/core.cue and
+schema/install.cue, schema 1 or 2, and agrees with its installer. An
+installer of schema 2 downloads from the record's repository, or from an
+earlier name that GitHub confirms is the same repository: GET
+/repos/OWNER/REPO with GITHUB_TOKEN or GH_TOKEN when set, else without a
+token; a name GitHub cannot confirm, the network down included, is a
+problem. With
+PUB_INSTALL in the environment, every record not written by hand is
+admitted for its repository_id; --gate required fails without PUB_INSTALL.
+Each problem is one line on stderr, each warning a line "warning: ..."; exit
+1 when there is a problem.
+
+preview is the check of a publisher before its tag, the action's command:
+check: it reads README.md, docs/public/icon.svg and the GoReleaser
+configuration of the working copy at DIR (default .) and what GitHub says
+about the repository (GITHUB_TOKEN, if set), prints the record the catalog
+would get without the fields of the release, and the warnings; exit 1 on a
+form error of the card, a kind against the service block of brews, a
+configuration the model does not read, or a version-command that prints no
+version of the dist's archive for this machine, or a --since that is no
+release tag.
+
+link prints the link the other hubs put into their records about this
+installer, one JSON object: the page of the project in the catalog
+(<catalog-url>/catalog/<name>/), the command curl -sSf <catalog-url>/<name>
+| sh -s -- -b ~/.local/bin, the input --since when given, and the
+platforms of the GoReleaser configuration at TAG, read through the API
+(GITHUB_TOKEN, if set). No link prints nothing, writes no --output and
+says why on stderr, exit 0: a private repository, a tag that is no stable
+vX.Y.Z, a release that is missing, a draft or a prerelease. link --hub
+reads the records of a working copy of the hub at DIR and prints the links
+of all of them by repository_id, each with its repository and the since of
+its record.`
 
 // originRepository reads owner/name from the origin remote of a checkout.
 export function originRepository(cwd) {
@@ -84,9 +124,20 @@ export async function renderCommand(opts, deps = {}) {
     }
     source = { config: { text, file: opts.config }, tag: opts.tag }
   } else if (opts.release) {
+    // as publish: the configuration at the tag, held against the assets and
+    // the checksums of the release
     const src = deps.sourceClient || client(env.GITHUB_TOKEN)
     const release = await sourceRelease(src.rest, repository, opts.release)
-    source = { ...(await releaseMeta(src, repository, release)), config: await sourceConfig(src.rest, repository, opts.release, opts.config) }
+    const config = await sourceConfig(src.rest, repository, opts.release, opts.config)
+    const cue = deps.cue || (() => ensureCue({ env }))
+    const model = await makeModel({ config, tag: opts.release }, { ids: opts.ids, cue })
+    await verifyPublished({ src, repository, release, model })
+    // held against the published release: no preview any more
+    model.preview = false
+    const since = opts.since || model.tag
+    if (opts.since && compareVersions(opts.since, model.tag) > 0) throw new UsageError(`--since ${opts.since} is later than ${model.tag}`)
+    const script = render(model, { repository, name, generator: opts.generator, since })
+    return { script, model, name, repository, since }
   } else {
     const dir = opts.dist || 'dist'
     source = readDist(dir)
@@ -110,6 +161,8 @@ export async function cli(argv, io = {}) {
     return command ? 0 : 2
   }
   if (command === 'check') return checkCommand(rest, { out, err, env: io.env, cue: io.cue })
+  if (command === 'link') return linkCommand(rest, { out, err, env: io.env || process.env, deps: io.deps })
+  if (command === 'preview') return previewCommand(rest, { out, err, env: io.env || process.env, deps: io.deps })
   if (command !== 'render') {
     err.write(`unknown command ${command}\n${USAGE}\n`)
     return 2
@@ -183,8 +236,9 @@ async function checkCommand(args, { out, err, env = process.env, cue }) {
     return 0
   }
   try {
-    const { records, problems } = await checkCatalog({ root: values.root || '.', gate: values.gate, env, ...(cue && { cue }) })
+    const { records, problems, warnings } = await checkCatalog({ root: values.root || '.', gate: values.gate, env, ...(cue && { cue }) })
     for (const p of problems) err.write(`${p}\n`)
+    for (const w of warnings) err.write(`warning: ${w}\n`)
     if (problems.length) return 1
     // an empty PUB_INSTALL is the same as none, in checkCatalog too
     const admitted = env.PUB_INSTALL ? ', admitted by PUB_INSTALL' : '; their admission is not checked: PUB_INSTALL is not set, and --gate required makes that a failure'
@@ -193,5 +247,138 @@ async function checkCommand(args, { out, err, env = process.env, cue }) {
   } catch (e) {
     err.write(`${e.message}\n`)
     return 1
+  }
+}
+
+// previewCommand runs install-action preview: exit 0 when the check passes,
+// 1 with a problem, 2 for usage.
+async function previewCommand(args, { out, err, env, deps = {} }) {
+  let values
+  try {
+    ;({ values } = parseArgs({
+      args,
+      options: {
+        path: { type: 'string' },
+        repository: { type: 'string' },
+        name: { type: 'string' },
+        config: { type: 'string' },
+        dist: { type: 'string' },
+        ids: { type: 'string' },
+        since: { type: 'string' },
+        'version-command': { type: 'string' },
+        notice: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
+      strict: true,
+    }))
+  } catch (e) {
+    err.write(`${e.message}\n${USAGE}\n`)
+    return 2
+  }
+  if (values.help) {
+    out.write(`${USAGE}\n`)
+    return 0
+  }
+  const path = values.path || '.'
+  try {
+    const offline = fromEnv(env)
+    const r = await preview(
+      {
+        path,
+        repository: values.repository || env.GITHUB_REPOSITORY || originRepository(path),
+        name: values.name,
+        config: values.config,
+        dist: values.dist,
+        ids: splitIds(values.ids),
+        since: values.since,
+        versionCommand: values['version-command'],
+        notice: values.notice,
+        githubToken: env.GITHUB_TOKEN,
+      },
+      { ...(offline && { sourceClient: offline.sourceClient }), log: (m) => err.write(`${m}\n`), warn: (m) => err.write(`warning: ${m}\n`), ...deps },
+    )
+    out.write(`${JSON.stringify(r.preview, null, 2)}\n`)
+    for (const p of r.problems) err.write(`refused: ${p}\n`)
+    return r.problems.length ? 1 : 0
+  } catch (e) {
+    err.write(`${e.message}\n`)
+    return e instanceof UsageError ? 2 : 1
+  }
+}
+
+// linkCommand runs install-action link: exit 0 with a link or none, 1 when
+// the release cannot be read, 2 for usage.
+async function linkCommand(args, { out, err, env, deps = {} }) {
+  let values
+  try {
+    ;({ values } = parseArgs({
+      args,
+      options: {
+        hub: { type: 'string' },
+        'catalog-url': { type: 'string' },
+        tag: { type: 'string' },
+        repository: { type: 'string' },
+        name: { type: 'string' },
+        since: { type: 'string' },
+        config: { type: 'string' },
+        ids: { type: 'string' },
+        output: { type: 'string', short: 'o' },
+        help: { type: 'boolean', short: 'h' },
+      },
+      strict: true,
+    }))
+    if (values.hub !== undefined) {
+      const extra = ['tag', 'repository', 'name', 'since', 'config', 'ids'].filter((k) => values[k] !== undefined)
+      if (extra.length) throw new UsageError(`--hub reads the records of the hub; it takes no ${extra.map((k) => `--${k}`).join(', ')}`)
+      if (!values.hub) throw new UsageError('--hub: the root of a working copy of the hub')
+    }
+  } catch (e) {
+    err.write(`${e.message}\n${USAGE}\n`)
+    return 2
+  }
+  if (values.help) {
+    out.write(`${USAGE}\n`)
+    return 0
+  }
+  const write = async (value) => {
+    const text = `${JSON.stringify(value, null, 2)}\n`
+    if (values.output) {
+      const { writeFileSync } = await import('node:fs')
+      writeFileSync(values.output, text)
+    } else {
+      out.write(text)
+    }
+  }
+  try {
+    if (values.hub !== undefined) {
+      const { links, skipped } = hubLinks(values.hub, values['catalog-url'])
+      for (const s of skipped) err.write(`warning: ${s}\n`)
+      await write(links)
+      err.write(`${Object.keys(links).length} link(s)\n`)
+      return 0
+    }
+    const offline = fromEnv(env)
+    const r = await link(
+      {
+        catalogUrl: values['catalog-url'],
+        tag: values.tag,
+        repository: values.repository || env.GITHUB_REPOSITORY || originRepository(process.cwd()),
+        name: values.name,
+        since: values.since,
+        config: values.config,
+        ids: splitIds(values.ids),
+        githubToken: env.GITHUB_TOKEN,
+      },
+      { ...(offline && { sourceClient: offline.sourceClient }), ...deps },
+    )
+    if (!r.link) {
+      err.write(`no link: ${r.why}\n`)
+      return 0
+    }
+    await write(r.link)
+    return 0
+  } catch (e) {
+    err.write(`${e.message}\n`)
+    return e instanceof UsageError ? 2 : 1
   }
 }

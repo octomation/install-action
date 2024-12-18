@@ -1,0 +1,4 @@
+54b55669c610fbdc8c9a7b5a4caf39edb63627d507862c1d106e748e728a476a  pulse_0.2.1_darwin-amd64.tar.gz
+d7cfd5f4b811861b91dfd1fca01853f033b41c74de1505a3127744130912df5e  pulse_0.2.1_darwin-arm64.tar.gz
+5d659baebb2bcf980d9df43b9a4affab2c26a0e0c7e4541f4ec22db2cbe0903e  pulse_0.2.1_linux-amd64.tar.gz
+e32c1a10b89f469f715a7e183719c64e84acb332f6d0c8098879c89a0bc2c587  pulse_0.2.1_linux-arm64.tar.gz

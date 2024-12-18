@@ -2,12 +2,14 @@ name: OctoLab install
 description: >-
   Publishes the installer of a GoReleaser release to a catalog repository:
   the action's own directory catalog/<name>/ with exactly the POSIX shell
-  script install.sh, made from the project's GoReleaser configuration and
-  checked against the release's metadata.json and artifacts.json, and its
-  record index.json, checked against the schema the
+  script install.sh, made from the project's .goreleaser.yml at the tag and
+  checked against the assets and the checksums of the published release,
+  its record index.json, schema 2 with the common core of the hub, the
+  links of the other hubs and the project's icon.svg next to it, and the
+  file of the version in history/<name>/, checked against the schema the
   action ships, once the catalog's PUB_INSTALL admits the name for the
-  repository. Run publish from the release workflow after GoReleaser has
-  published the release.
+  repository. check runs in CI, publish and link in cd.hub.yml after the
+  release; publishing a released tag again updates the record.
 author: OctoLab
 
 branding:
@@ -16,14 +18,25 @@ branding:
 
 inputs:
   command:
-    description: publish, or render (write the installer to a file and print where).
+    description: >-
+      check (in CI and before the tag, on the working copy: what publish
+      would write, refusals and warnings, the axes read from the topics),
+      publish, link (the link the other hubs put into their records about
+      this installer, written to link-file and the output link; none for a
+      private repository or a tag the catalog does not install), or render
+      (write the installer to a file and print where). publish of a tag
+      older than the catalog's record writes the file of its version in the
+      history only; of the record's tag again, the record and the file
+      anew. check reads PUB_INSTALL with token when token and
+      catalog-repository are given, else it leaves the admission to
+      publish.
     required: false
     default: publish
   token:
     description: >-
-      publish. Token with contents write access to the catalog repository; it
-      also reads PUB_INSTALL, the organization variable that admits names to it
-      (Variables: read).
+      publish. Token with contents write access to the catalog repository; it also reads PUB_INSTALL, the
+      organization variable that admits names to it (Variables: read). check
+      uses it, when given, only to read PUB_INSTALL.
     required: false
   name:
     description: >-
@@ -32,15 +45,15 @@ inputs:
     required: false
   dist:
     description: >-
-      GoReleaser's dist directory with config.yaml, metadata.json and
-      artifacts.json, relative to the workspace. Empty: read the configuration
-      of the repository at source-tag and download metadata.json and
-      artifacts.json from the release, which needs release.include_meta: true.
+      check only: a dist directory of goreleaser release --snapshot, whose
+      archive for the runner's platform runs version-command. publish
+      refuses it since v0.3.1: the model is the one of .goreleaser.yml at
+      the tag, checked against the published release.
     required: false
   config:
     description: >-
-      Without dist: the path of the GoReleaser configuration in the repository,
-      when it is not one of the names GoReleaser looks for (.goreleaser.yml,
+      The path of the GoReleaser configuration in the repository, when it is
+      not one of the names GoReleaser looks for (.goreleaser.yml,
       .goreleaser.yaml, goreleaser.yml, goreleaser.yaml).
     required: false
   ids:
@@ -51,44 +64,94 @@ inputs:
   since:
     description: >-
       The oldest release the installer installs, vX.Y.Z: the project's word
-      that every release from it to source-tag has the layout of source-tag
-      (the same archives, formats, binaries and checksums up to the version).
+      that every release from it to the tag has the layout of the tag (the
+      same archives, formats, binaries and checksums up to the version).
       Empty: publish keeps the since of the catalog's record while the
       layout holds and no release in between went unpublished, else it is
-      source-tag; render uses the tag of its release.
+      the tag; render uses the tag of its release; link gives no since.
+    required: false
+  version-command:
+    description: >-
+      The command that prints the installed version, one of the binaries and
+      plain arguments, such as "maintainer version". check refuses a command
+      whose output lacks the version, when dist holds an archive for the
+      runner's platform, and warns without one. publish runs no binary of
+      the release: it checks the form and writes the command as given.
+      Empty: no command in the record.
+    required: false
+  notice:
+    description: >-
+      One line the catalog shows by the install command, at most 200
+      characters, such as "Needs Docker.". Empty: none.
+    required: false
+  tag:
+    description: >-
+      The released tag, vX.Y.Z, whose GitHub release is published. Empty:
+      source-tag.
     required: false
   source-tag:
-    description: Release tag, vX.Y.Z; the release must be published on GitHub.
+    description: The name of tag before v0.3.1; tag wins when both are set.
     required: false
     default: ${{ github.ref_name }}
+  links:
+    description: >-
+      publish: the links the other hubs' actions gave, a JSON object of hub
+      (brew, install, skills, vanity, changelog) to link, the output links
+      of the job links of cd.hub.yml. The record keeps, as neighbors, the
+      hubs and fields the catalog of installers shows: brew url, install,
+      name, service; skills url; vanity url, install; changelog url,
+      slogan. An unknown field goes silently, a bad fact or a link without
+      an https url with a warning; empty or not JSON: no neighbors, a
+      warning.
+    required: false
+  link-file:
+    description: >-
+      link: the file to write the link to, such as .hub-links/install.json;
+      no link, no file.
+    required: false
+  catalog-url:
+    description: >-
+      link: the https address of the catalog's site with no path, such as
+      https://install.octolab.org. The catalog serves the page of the
+      project at <catalog-url>/catalog/<name>/ and the installer at
+      <catalog-url>/<name>.
+    required: false
   repository:
     description: render. The repository of the release, owner/name; the workflow's repository by default.
     required: false
   catalog-repository:
     description: >-
-      publish. The catalog repository, owner/name: required. The installer
-      names no address; the catalog decides where it serves it.
+      publish: the catalog repository, owner/name, required; check: with
+      token, to read the admission. The installer names no
+      address; the catalog decides where it serves it.
     required: false
   github-token:
     description: Token that reads the release; the workflow's own token by default.
     required: false
     default: ${{ github.token }}
   dry-run:
-    description: publish. Decide and log the installer without writing the commit.
+    description: publish. Decide and log, write no commit.
     required: false
     default: 'false'
 
 outputs:
   decision:
     description: >-
-      What the run did: publish (wrote the installer and its record),
-      unchanged (the catalog holds them already), backport (the catalog
-      installs a newer release, nothing to do), skip (a prerelease), render
-      (command render).
+      What the run did: publish (wrote the installer, its record and the
+      file of its version), unchanged (the catalog holds them already),
+      backport (the catalog installs a newer release: the file of this
+      older version in the history, written or already there), skip (a
+      prerelease), link (command link), render (command render), check
+      (command check).
   changed:
     description: publish. Whether this run wrote a catalog commit.
   catalog-commit:
-    description: publish. Catalog commit that holds the installer; empty when none.
+    description: >-
+      publish. The catalog commit this run wrote; the head it read when it
+      wrote nothing; empty with skip and a dry run.
+  link:
+    description: >-
+      link. The link as one line of JSON; empty when there is none.
   name:
     description: The installer's name in the catalog.
   script-path:

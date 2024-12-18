@@ -1,7 +1,7 @@
 {
   "name": "octomation-install-action",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Publishes the curl installer of a release",
   "files": [
     "bin/",
@@ -18,6 +18,7 @@
     "install-action": "bin/install-action.mjs"
   },
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "dry-run": "node tests/hub.mjs"
   }
 }

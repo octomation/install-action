@@ -1,0 +1,4 @@
+e2351bb8811a74b5cd7a0efe9974a716b9db6fd66ebd1e80e74430d9e26b7658  indexit_0.4.2_darwin-amd64.tar.gz
+a6ea7e4475d4f7a98efed2f5273fdb0bf6672ab31f5d91fe3608e768be5ea2bc  indexit_0.4.2_darwin-arm64.tar.gz
+1c271fcf1eda90a907c42cb17ccb56c83a54593c36320de71db4864d7fee8283  indexit_0.4.2_linux-amd64.tar.gz
+40d36893e1008c31154c21f1e255fe90a693558d5833606ba57107f6e54e747a  indexit_0.4.2_linux-arm64.tar.gz

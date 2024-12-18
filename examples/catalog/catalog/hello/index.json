@@ -1,18 +1,34 @@
 {
-  "schema": 1,
-  "name": "hello",
-  "project": {
-    "title": null,
-    "emoji": "\ud83d\udc4b",
-    "about": "Says hello from the command line",
-    "url": "https://hello.octolab.org/"
-  },
-  "repository": "octomation/hello",
+  "schema": 2,
+  "profile": "published",
   "repository_id": 1480960522,
+  "repository": "octomation/hello",
   "tag": "v1.2.3",
-  "since": "v1.2.3",
   "sha": "f9a54b5f3ca1c85647f713f5ff33e4734cbf8cbd",
   "published_at": "2026-12-03T10:20:30Z",
+  "slogan": "Says hello",
+  "links": {
+    "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
+  },
+  "publisher": "octomation/install-action@v0.3.1",
+  "project": {
+    "name": "hello",
+    "title": "Hello",
+    "about": "Says hello from the command line",
+    "description": "Says hello from the command line, in every language it knows.",
+    "emoji": "\ud83d\udc4b",
+    "url": "https://hello.octolab.org/",
+    "kind": "cli",
+    "theme": "dev-workflow",
+    "family": null,
+    "status": "active",
+    "archived": false,
+    "fork": false,
+    "upstream": null,
+    "license": "MIT"
+  },
+  "icon": "icon.svg",
+  "since": "v1.2.3",
   "platforms": [
     "darwin/amd64",
     "darwin/arm64",
@@ -29,8 +45,6 @@
   "checksum": "sha256",
   "layout": "5f6a1e56e996e41f5c7c443950c478a0be8f4abad7b77c628546283faf05b17e",
   "script": "install.sh",
-  "links": {
-    "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
-  },
-  "publisher": "octomation/install-action@v0.3.0"
+  "version_command": null,
+  "notice": null
 }

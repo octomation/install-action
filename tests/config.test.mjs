@@ -83,8 +83,8 @@ test('the fixture and maintainer v0.6.1: the models written by hand, from config
   assert.equal(m.commit, JSON.parse(readFileSync(join(DIST, 'metadata.json'))).commit)
 })
 
-// the regression assertion of D8, for these two fixtures only: the
-// installers of stage 3, made from artifacts.json, and of the
+// the regression assertion of the model from the configuration, for these
+// two fixtures only: the installers made from artifacts.json, and of the
 // configuration differ in the comment that says what they are made from
 test('the installers of the fixture and of maintainer are those made from artifacts.json, but the line that says so', async () => {
   for (const [file, dir, ids, repository] of [

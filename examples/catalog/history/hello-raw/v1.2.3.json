@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "repository_id": 1480960522,
+  "tag": "v1.2.3",
+  "sha": "f9a54b5f3ca1c85647f713f5ff33e4734cbf8cbd",
+  "published_at": "2026-12-03T10:20:30Z",
+  "listed_at": "2026-12-06T12:00:00Z",
+  "slogan": "Says hello",
+  "links": {
+    "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
+  },
+  "profile": "published",
+  "publisher": "octomation/install-action@v0.3.1",
+  "platforms": [
+    "darwin/amd64",
+    "darwin/arm64",
+    "linux/amd64",
+    "linux/arm64",
+    "linux/armv6",
+    "linux/armv7",
+    "windows/amd64"
+  ],
+  "layout": "e2247004f7d759fc5febc2164f9dc1915acb0171c22fec7a97ee9f350ca5ba9e",
+  "installer": "catalog/hello-raw/install.sh"
+}

@@ -14,6 +14,8 @@ import { gzipSync } from 'node:zlib'
 
 import { readArtifacts } from '../scripts/artifacts.mjs'
 import { render } from '../scripts/installer.mjs'
+import { runDistVersion } from '../scripts/preview.mjs'
+import { runVersion } from '../scripts/version.mjs'
 import { FakeGitHub, fixtureModel, fixtureRelease, HAS, SOURCE, TAG, scratch } from './fake.mjs'
 
 const release = fixtureRelease()
@@ -173,7 +175,7 @@ describe('the installer', { skip }, () => {
     }
   })
 
-  // D8: the installer is made from the configuration, so the one made at
+  // the installer is made from the configuration, so the one made at
   // v1.2.3 installs v1.3.0, a real release of the same configuration
   for (const shell of SHELLS) {
     test(`${shell.join(' ')}: the installer of v1.2.3 installs v1.3.0 and v1.2.3, both built by GoReleaser`, async () => {
@@ -514,5 +516,36 @@ describe('the installer', { skip }, () => {
     const r = await run({ path: tools })
     assert.equal(r.status, 0, r.stderr)
     assert.deepEqual(r.installed, ['hello', 'hello-helper'])
+  })
+})
+
+// version-command: publish installs the release for the runner's platform
+// with the installer and runs the command; check runs it from the archive
+// of a dist directory. Both look for the version in what it prints.
+describe('version-command', { skip }, () => {
+  let gh
+  let url
+  before(async () => {
+    gh = new FakeGitHub()
+    gh.release(SOURCE, TAG, release.files)
+    url = await gh.listen()
+  })
+  after(() => gh.close())
+
+  test('runVersion installs the release with the installer and finds the version', async () => {
+    const model = await fixtureModel(['hello'], release.dist)
+    const env = { INSTALLER_GITHUB_URL: url }
+    const o = { model, repository: SOURCE, name: 'hello', command: 'hello', env }
+    assert.equal((await runVersion({ ...o, version: '1.2.3' })).status, 'ok')
+    const missing = await runVersion({ ...o, version: '1.2.30' })
+    assert.deepEqual(missing, { status: 'no-version', output: 'hello 1.2.3' })
+    assert.equal((await runVersion({ ...o, version: '1.2.3', platform: 'plan9/amd64' })).status, 'no-platform')
+  })
+
+  test('runDistVersion runs the archive of a dist directory for this machine', async () => {
+    const model = await fixtureModel(['hello'], release.dist)
+    assert.equal((await runDistVersion({ model, dist: release.dist, command: 'hello', version: '1.2.3' })).status, 'ok')
+    assert.equal((await runDistVersion({ model, dist: release.dist, command: 'hello', version: '0.0.1' })).status, 'no-version')
+    assert.equal((await runDistVersion({ model, dist: release.dist, command: 'hello', version: '1.2.3', platform: 'plan9/amd64' })).status, 'no-archive')
   })
 })

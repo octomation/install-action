@@ -11,20 +11,14 @@ import { fileURLToPath } from 'node:url'
 import { escape, VERSION } from '../scripts/action.mjs'
 import { readInstaller } from '../scripts/installer.mjs'
 import { compareVersions } from '../scripts/publish.mjs'
-import { CATALOG, DIST, FakeGitHub, PROJECT, registry, SOURCE, SOURCE_ID, TAG, scratch } from './fake.mjs'
+import { CATALOG, DIST, FakeGitHub, PROJECT, registry, SOURCE, SOURCE_ID, TAG, scratch, publishedFiles } from './fake.mjs'
 
 const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
 let gh
 let api
 
-const releaseFiles = () => {
-  const artifacts = JSON.parse(readFileSync(join(DIST, 'artifacts.json'), 'utf8'))
-  const files = new Map()
-  for (const a of artifacts) if (a.type === 'Archive' || a.type === 'Checksum' || a.extra?.Format === 'binary') files.set(a.name, Buffer.from(''))
-  for (const f of ['metadata.json', 'artifacts.json']) files.set(f, readFileSync(join(DIST, f)))
-  return files
-}
+const releaseFiles = () => publishedFiles()
 
 before(async () => {
   gh = new FakeGitHub()
@@ -34,7 +28,7 @@ before(async () => {
   api = await gh.listen()
 })
 after(() => gh.close())
-// I3: nothing of the catalog is read or written outside catalog/<name>/,
+// nothing of the catalog is read or written outside catalog/<name>/,
 // its ref and its variables
 afterEach(() => assert.deepEqual(gh.violations, []))
 
@@ -107,12 +101,10 @@ test('publish writes the outputs and the step summary', async () => {
   assert.equal(again.outputs.changed, 'false')
 })
 
-test('publish reads a dist directory relative to the workspace', async () => {
+test('publish takes no dist since v0.3.1: a usage error that says what replaced it', async () => {
   const r = await action({ token: 'catalog-token', ids: 'hello', dist: 'fixtures/dist', 'dry-run': 'true', name: 'hello-dist' })
-  assert.equal(r.status, 0, r.stdout)
-  assert.equal(r.outputs.decision, 'publish')
-  assert.equal(r.outputs.changed, 'false')
-  assert.match(r.summary, /publish \(dry run\)/)
+  assert.equal(r.status, 2, r.stdout)
+  assert.match(r.stdout, /^::error::publish takes no dist since v0\.3\.1: the model is the one of \.goreleaser\.yml at the tag, checked against the assets and the checksums of the release/m)
   assert.equal(gh.file('catalog/hello-dist/install.sh'), null)
 })
 
@@ -133,7 +125,7 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   assert.equal(r.status, 2)
   r = await action({ command: 'nope' })
   assert.equal(r.status, 2)
-  assert.match(r.stdout, /command must be publish or render, not nope/)
+  assert.match(r.stdout, /command must be check, publish, link or render, not nope/)
   assert.equal(escape('a%b\nc'), 'a%25b%0Ac')
 })
 
@@ -169,7 +161,7 @@ test('render writes the installer to RUNNER_TEMP, from dist or from the release'
   assert.equal(readFileSync(r.outputs['script-file'], 'utf8'), fromDist, 'the release and its dist give one installer')
   r = await action({ command: 'render', 'source-tag': '' })
   assert.equal(r.status, 2)
-  assert.match(r.stdout, /render needs the dist or the source-tag input/)
+  assert.match(r.stdout, /render needs the dist or the tag input/)
   // the input since, as in publish
   r = await action({ command: 'render', dist: 'fixtures/dist', ids: 'hello', since: 'v1.0.0' })
   assert.equal(r.status, 0, r.stdout)

@@ -112,10 +112,31 @@ export function releaseFiles(dist) {
   return files
 }
 
+// publishedFiles is a release of the fixture as GitHub holds it after
+// GoReleaser published it: a small file under the name of every archive
+// and uploaded binary, and the checksums file of their sums (no
+// metadata). version renames the files, algorithm the sums.
+export function publishedFiles({ version = '1.2.3', algorithm = 'sha256' } = {}) {
+  const artifacts = JSON.parse(readFileSync(join(DIST, 'artifacts.json'), 'utf8'))
+  const rename = (n) => n.split('1.2.3').join(version)
+  const files = new Map()
+  for (const a of artifacts) if (a.type === 'Archive' || (a.type === 'Binary' && a.extra?.Format === 'binary')) files.set(rename(a.name), Buffer.from(`the archive ${rename(a.name)}\n`))
+  const sums = [...files].map(([n, b]) => `${createHash(algorithm).update(b).digest('hex')}  ${n}`).join('\n') + '\n'
+  files.set(rename(artifacts.find((a) => a.type === 'Checksum').name), Buffer.from(sums))
+  return files
+}
+
 export const sha1 = (s) => createHash('sha1').update(s).digest('hex')
 
 // SOURCE_ID is the repository id of SOURCE on the fake GitHub.
 export const SOURCE_ID = 1480960522
+// The card of the fixture at its tags: README.md and docs/public/icon.svg,
+// whole and fit, so that a publication warns of nothing.
+export const README = '# Hello\n\nSays hello from the command line, in every language it knows.\n'
+export const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8"/></svg>\n'
+// META_COMMIT is the commit of the fixture's metadata.json: the commit of its
+// tag on the fake GitHub, when the release's own metadata names none.
+export const META_COMMIT = JSON.parse(readFileSync(join(DIST, 'metadata.json'), 'utf8')).commit
 // registry is the organization variable PUB_INSTALL that admits the pairs of
 // installer name and repository id.
 export const registry = (pairs = { hello: SOURCE_ID }) => ({ name: 'PUB_INSTALL', value: JSON.stringify(pairs) })
@@ -137,7 +158,7 @@ export class FakeGitHub {
     this.requests = []
     this.moveBeforeCommit = 0 // the next N commits find main moved
     this.onMove = null // called when main moves before a commit, after the concurrent commit
-    // the names whose directories catalog/<name>/ the action may read and
+    // the names whose directories catalog/<name>/ and history/<name>/ the action may read and
     // write; any other request to the catalog, but its ref of main and its
     // variables, is a violation, answered with 403 and kept here
     this.scope = new Set(['hello'])
@@ -147,7 +168,7 @@ export class FakeGitHub {
   // allowed tells whether a path of the catalog is in the action's
   // directory of a name in scope.
   allowed(path) {
-    return [...this.scope].some((n) => path === `catalog/${n}` || path.startsWith(`catalog/${n}/`))
+    return [...this.scope].some((n) => ['catalog', 'history'].some((d) => path === `${d}/${n}` || path.startsWith(`${d}/${n}/`)))
   }
 
   head() {
@@ -157,20 +178,24 @@ export class FakeGitHub {
   // release adds a release of a repository with the given files, and the
   // GoReleaser configuration at its tag: files.config, else the fixture's;
   // config: null leaves the repository without one.
-  release(repo, tag, files, { draft = false, prerelease = false, latest = true, publishedAt = '2026-12-03T10:20:30.456Z', config = files.config ?? CONFIG } = {}) {
-    if (config !== null) this.tree(repo, tag, { '.goreleaser.yml': config })
+  // Every asset has its digest, sha256:<hex>, as GitHub computes it on
+  // upload; digests: false leaves them out, digests: { name: digest } sets
+  // some.
+  release(repo, tag, files, { draft = false, prerelease = false, latest = true, publishedAt = '2026-12-03T10:20:30.456Z', config = files.config ?? CONFIG, commit = null, name = `${tag} — Says hello.`, digests = true } = {}) {
+    this.tree(repo, tag, { 'README.md': README, 'docs/public/icon.svg': ICON, ...(config !== null && { '.goreleaser.yml': config }) })
     const assets = []
     for (const [name, bytes] of files) {
       const id = this.nextAsset++
       this.assets.set(id, Buffer.from(bytes))
-      assets.push({ id, name, size: bytes.length })
+      const digest = digests === false ? null : digests?.[name] ?? `sha256:${createHash('sha256').update(Buffer.from(bytes)).digest('hex')}`
+      assets.push({ id, name, size: bytes.length, ...(digest && { digest }) })
     }
-    this.releases.set(`${repo.toLowerCase()}@${tag}`, { tag_name: tag, draft, prerelease, latest, published_at: publishedAt, assets, files })
+    this.releases.set(`${repo.toLowerCase()}@${tag}`, { tag_name: tag, name, draft, prerelease, latest, published_at: publishedAt, assets, files, commit })
   }
 
   // repo sets what GitHub reports about a source repository.
-  repo(repo, { id = SOURCE_ID, description = '👋 Says hello from the command line', homepage = 'https://hello.octolab.org/' } = {}) {
-    this.repos.set(repo.toLowerCase(), { id, full_name: repo, description, homepage })
+  repo(repo, { id = SOURCE_ID, description = '👋 Says hello from the command line', homepage = 'https://hello.octolab.org/', topics = ['cli', 'kind--cli', 'theme--dev-workflow'], license = { spdx_id: 'MIT' } } = {}) {
+    this.repos.set(repo.toLowerCase(), { id, full_name: repo, description, homepage, topics, license, fork: false, archived: false, is_template: false })
   }
 
   // tree sets the files of a source repository at a ref.
@@ -229,7 +254,7 @@ export class FakeGitHub {
     if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/releases\/tags\/(.+)$/))) {
       const r = this.releases.get(`${m[1].toLowerCase()}@${m[2]}`)
       if (!r || r.draft) return notFound
-      return json(200, { tag_name: r.tag_name, draft: r.draft, prerelease: r.prerelease, published_at: r.published_at, assets: r.assets })
+      return json(200, { tag_name: r.tag_name, name: r.name, draft: r.draft, prerelease: r.prerelease, published_at: r.published_at, assets: r.assets })
     }
     if ((m = p.match(/^\/repos\/[^/]+\/[^/]+\/releases\/assets\/(\d+)$/))) {
       if (!this.assets.has(Number(m[1]))) return notFound
@@ -301,7 +326,16 @@ export class FakeGitHub {
       return json(200, all.slice((page - 1) * per, page * per))
     }
     if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/commits\/([^/]+)$/))) {
-      return this.releases.has(`${m[1].toLowerCase()}@${m[2]}`) ? json(200, { sha: sha1(`${m[1].toLowerCase()}@${m[2]}`) }) : notFound
+      // the commit of the tag: the one metadata.json of the release names,
+      // when it is a whole hash, as GoReleaser writes it on the tag
+      const r = this.releases.get(`${m[1].toLowerCase()}@${m[2]}`)
+      if (!r) return notFound
+      if (r.commit) return json(200, { sha: r.commit })
+      let named = null
+      try {
+        named = JSON.parse(Buffer.from(r.files.get('metadata.json') ?? '').toString('utf8')).commit
+      } catch {}
+      return json(200, { sha: /^[0-9a-f]{40}$/.test(named || '') ? named : META_COMMIT })
     }
 
     // --- github.com: the release pages the installer reads ---

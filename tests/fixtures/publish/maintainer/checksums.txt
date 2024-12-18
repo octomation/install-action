@@ -1,0 +1,4 @@
+ff3a65115bb30dd05b4ac94a0376c9fd7e5980b6c97d4a0946aa12665f410866  maintainer_0.6.2_darwin-amd64.tar.gz
+65a6ab69fa71ac89fbf322e25af90a81c0c004a13ece4acf7b28fff8149ba665  maintainer_0.6.2_darwin-arm64.tar.gz
+6cbe0294495d6d1d9fcaf1579947b6cb2c18e0b42aaf45fbc258cf429f391dda  maintainer_0.6.2_linux-amd64.tar.gz
+47e2c862ee12cf4eaa67c29c4ce387a4251b96d7ade50e265923a6b0977c026b  maintainer_0.6.2_linux-arm64.tar.gz

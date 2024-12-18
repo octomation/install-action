@@ -1,14 +1,20 @@
 #!/usr/bin/env node
-// The action's entry point: maps the inputs from action.yml to publish or
-// render, writes the outputs and the step summary. Exit codes: 0 success or
+// The action's entry point: maps the inputs from action.yml to check,
+// publish, link or render, writes the outputs and the step summary.
+// INSTALL_ACTION_OFFLINE names the file of the mode without the network
+// (scripts/offline.mjs): the API answered from directories, the commit
+// written to one. Exit codes: 0 success or
 // nothing to do, 1 refused or an API failure, 2 usage.
 
 import { appendFileSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { UsageError } from './artifacts.mjs'
+import { RefusedError, UsageError } from './artifacts.mjs'
 import { renderCommand, splitIds } from './cli.mjs'
+import { link } from './link.mjs'
+import { fromEnv } from './offline.mjs'
+import { preview } from './preview.mjs'
 import { publish } from './publish.mjs'
 import { scriptPath } from './record.mjs'
 
@@ -24,7 +30,7 @@ const input = (name, env = process.env) => (env[`INPUT_${name.replace(/ /g, '_')
 // escape keeps a message on one workflow command line.
 export const escape = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
 
-const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'name', 'script-path', 'script-file', 'version']
+const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'name', 'script-path', 'script-file', 'version', 'link']
 
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return
@@ -49,30 +55,43 @@ const boolean = (name, env) => {
   return v === 'true'
 }
 
+// tagOf is the released tag: the input tag, else source-tag, its name
+// before v0.3.1, which defaults to the ref of the workflow.
+const tagOf = (env) => input('tag', env) || input('source-tag', env)
+
 export async function main(env = process.env, deps = {}) {
   const command = input('command', env) || 'publish'
   const workspace = env.GITHUB_WORKSPACE || process.cwd()
   const at = (p) => (p ? (isAbsolute(p) ? p : resolve(workspace, p)) : '')
   const publisher = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/install-action'}@v${VERSION}`
   try {
+    const offline = fromEnv(env)
+    if (offline) {
+      deps = { sourceClient: offline.sourceClient, catalogClient: offline.catalogClient, ...deps }
+      console.log(`offline: the API from ${offline.config.snapshots}, the catalog written to ${offline.config.out}`)
+    }
     switch (command) {
       case 'publish': {
-        const missing = ['token', 'catalog-repository', 'source-tag'].filter((n) => !input(n, env))
+        const missing = ['token', 'catalog-repository'].filter((n) => !input(n, env))
+        if (!tagOf(env)) missing.push('tag')
         if (missing.length) throw new UsageError(`publish needs the input(s): ${missing.join(', ')}`)
+        if (input('dist', env)) throw new UsageError('publish takes no dist since v0.3.1: the model is the one of .goreleaser.yml at the tag, checked against the assets and the checksums of the release; remove the input and the upload of dist')
         const dryRun = boolean('dry-run', env)
         const out = await publish(
           {
             token: input('token', env),
             githubToken: input('github-token', env),
-            sourceTag: input('source-tag', env),
+            sourceTag: tagOf(env),
             callerRepository: env.GITHUB_REPOSITORY,
             catalog: input('catalog-repository', env),
             repositoryId: env.GITHUB_REPOSITORY_ID,
             name: input('name', env),
             since: input('since', env),
-            dist: at(input('dist', env)),
+            versionCommand: input('version-command', env),
+            notice: input('notice', env),
             config: input('config', env),
             ids: splitIds(input('ids', env)),
+            links: input('links', env),
             dryRun,
             publisher,
           },
@@ -82,11 +101,69 @@ export async function main(env = process.env, deps = {}) {
         writeSummary(out, env, dryRun, input('catalog-repository', env))
         break
       }
+      case 'link': {
+        // the link of this installer for the other hubs: no link, no file
+        const file = input('link-file', env)
+        const r = await link(
+          {
+            catalogUrl: input('catalog-url', env),
+            repository: env.GITHUB_REPOSITORY,
+            tag: tagOf(env),
+            name: input('name', env),
+            since: input('since', env),
+            config: input('config', env),
+            ids: splitIds(input('ids', env)),
+            githubToken: input('github-token', env),
+          },
+          deps,
+        )
+        if (!r.link) {
+          console.log(`::notice::${escape(`no link: ${r.why}`)}`)
+          writeOutputs({ decision: 'link', link: '' }, env)
+          break
+        }
+        const text = JSON.stringify(r.link)
+        console.log(JSON.stringify(r.link, null, 2))
+        if (file) {
+          const { mkdirSync } = await import('node:fs')
+          const { dirname } = await import('node:path')
+          mkdirSync(dirname(at(file)), { recursive: true })
+          writeFileSync(at(file), `${text}\n`)
+        }
+        writeOutputs({ decision: 'link', link: text }, env)
+        break
+      }
+      case 'check': {
+        const r = await preview(
+          {
+            path: workspace,
+            // the repository the workflow runs in, its id checked as publish
+            // checks it; the input repository is render's only
+            repository: env.GITHUB_REPOSITORY,
+            repositoryId: env.GITHUB_REPOSITORY_ID,
+            name: input('name', env),
+            config: input('config', env),
+            dist: at(input('dist', env)),
+            ids: splitIds(input('ids', env)),
+            since: input('since', env),
+            versionCommand: input('version-command', env),
+            notice: input('notice', env),
+            catalog: input('catalog-repository', env),
+            token: input('token', env),
+            githubToken: input('github-token', env),
+          },
+          { warn: (m) => console.log(`::warning::${escape(m)}`), ...deps },
+        )
+        console.log(`preview of ${r.preview.project.name}, as the catalog would get it without the release:\n${JSON.stringify(r.preview, null, 2)}`)
+        writeOutputs({ decision: 'check', name: r.preview.project.name, 'script-path': scriptPath(r.preview.project.name) }, env)
+        if (r.problems.length) throw new RefusedError(`check refuses:\n${r.problems.join('\n')}`)
+        break
+      }
       case 'render': {
         // the dist directory when given, else the release of source-tag
         const dist = input('dist', env)
-        const tag = input('source-tag', env)
-        if (!dist && !tag) throw new UsageError('render needs the dist or the source-tag input')
+        const tag = tagOf(env)
+        if (!dist && !tag) throw new UsageError('render needs the dist or the tag input')
         const { script, model, name, since } = await renderCommand(
           {
             dist: at(dist),
@@ -117,7 +194,7 @@ export async function main(env = process.env, deps = {}) {
         break
       }
       default:
-        throw new UsageError(`command must be publish or render, not ${command}`)
+        throw new UsageError(`command must be check, publish, link or render, not ${command}${command === 'describe' ? ': install-action has no describe since v0.3.1; to update the record without a release, publish the tag again (workflow_dispatch of cd.hub.yml)' : ''}`)
     }
     return 0
   } catch (err) {

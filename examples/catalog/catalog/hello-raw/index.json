@@ -1,18 +1,34 @@
 {
-  "schema": 1,
-  "name": "hello-raw",
-  "project": {
-    "title": null,
-    "emoji": null,
-    "about": null,
-    "url": null
-  },
-  "repository": "octomation/hello",
+  "schema": 2,
+  "profile": "published",
   "repository_id": 1480960522,
+  "repository": "octomation/hello",
   "tag": "v1.2.3",
-  "since": "v1.2.3",
   "sha": "f9a54b5f3ca1c85647f713f5ff33e4734cbf8cbd",
   "published_at": "2026-12-03T10:20:30Z",
+  "slogan": "Says hello",
+  "links": {
+    "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
+  },
+  "publisher": "octomation/install-action@v0.3.1",
+  "project": {
+    "name": "hello-raw",
+    "title": null,
+    "about": null,
+    "description": null,
+    "emoji": null,
+    "url": null,
+    "kind": null,
+    "theme": null,
+    "family": null,
+    "status": "active",
+    "archived": false,
+    "fork": false,
+    "upstream": null,
+    "license": null
+  },
+  "icon": null,
+  "since": "v1.2.3",
   "platforms": [
     "darwin/amd64",
     "darwin/arm64",
@@ -28,8 +44,6 @@
   "checksum": "sha256",
   "layout": "e2247004f7d759fc5febc2164f9dc1915acb0171c22fec7a97ee9f350ca5ba9e",
   "script": "install.sh",
-  "links": {
-    "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
-  },
-  "publisher": "octomation/install-action@v0.3.0"
+  "version_command": null,
+  "notice": null
 }
