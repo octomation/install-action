@@ -1,16 +1,28 @@
 // The record of an installer and its place in a catalog: the action's own
-// directory catalog/<name>/ holds exactly index.json, the record, and
-// install.sh, the installer. schema/install.cue is the contract; this file
-// writes it, and tells whether a directory holds a whole pair.
+// directory catalog/<name>/ holds index.json, the record, install.sh, the
+// installer, and icon.svg when a record of schema 2 names it.
+// schema/core.cue and schema/install.cue are the contract; this file writes
+// it, and tells whether a directory holds a whole set of files.
 
 import { layoutOf } from './artifacts.mjs'
 import { readInstaller } from './installer.mjs'
+import { iconProblem } from './svg.mjs'
 
 export const ROOT = 'catalog'
 export const RECORD_FILE = 'index.json'
 export const SCRIPT_FILE = 'install.sh'
-export const FILES = [RECORD_FILE, SCRIPT_FILE]
-export const SCHEMA_VERSION = 1
+export const ICON_FILE = 'icon.svg'
+// the files of a directory: the record, the installer, the icon
+export const FILES = [RECORD_FILE, SCRIPT_FILE, ICON_FILE]
+// the schema the action writes, and the newest it reads: 1 is the record of
+// v0.1.0 to v0.3.0, which a catalog keeps until a publication replaces it
+export const SCHEMA_VERSION = 2
+export const SCHEMA_V1 = 1
+export const PROFILE = 'published'
+
+// nameOf is the name in the hub a record is of: project.name in schema 2,
+// name in schema 1.
+export const nameOf = (record) => (record?.schema === SCHEMA_V1 ? record.name : record?.project?.name)
 
 export const recordDir = (name) => `${ROOT}/${name}`
 export const recordPath = (name) => `${recordDir(name)}/${RECORD_FILE}`
@@ -91,11 +103,13 @@ export const commands = (model) =>
 
 const sorted = (xs) => [...xs].sort()
 
-// installRecord builds the record of an installer, every key in the order of
-// the schema and every absent value null.
-export function installRecord(r) {
+// installRecordV1 builds a record of schema 1, as v0.1.0 to v0.3.0 wrote
+// it: every key in the order of that schema and every absent value null.
+// The action no longer publishes it; tests and examples write one, the form
+// a catalog keeps reading.
+export function installRecordV1(r) {
   return {
-    schema: SCHEMA_VERSION,
+    schema: SCHEMA_V1,
     name: r.name,
     project: {
       // a title for people; the action has none to give yet
@@ -122,24 +136,85 @@ export function installRecord(r) {
   }
 }
 
+// installRecord builds the record of schema 2 an installer is published
+// with: the core of the hub (core: the block of coreOf, without thumb) and
+// the fields of the channel, every key in the order of the schema and every
+// absent value null.
+export function installRecord(r) {
+  const c = r.core
+  const p = c.project
+  return {
+    schema: SCHEMA_VERSION,
+    profile: PROFILE,
+    repository_id: c.repository_id,
+    repository: c.repository,
+    tag: c.tag,
+    sha: c.sha,
+    published_at: c.published_at,
+    slogan: c.slogan,
+    links: { release: c.links.release },
+    publisher: r.publisher,
+    project: {
+      name: r.name,
+      title: p.title,
+      about: p.about,
+      description: p.description,
+      emoji: p.emoji,
+      url: p.url,
+      kind: p.kind,
+      theme: p.theme,
+      family: p.family,
+      status: p.status,
+      archived: p.archived,
+      fork: p.fork,
+      upstream: p.upstream,
+      license: p.license,
+    },
+    icon: c.icon ?? null,
+    since: r.since,
+    platforms: sorted(new Set(r.platforms)),
+    binaries: sorted(new Set(r.binaries)),
+    checksum: r.checksum,
+    layout: r.layout,
+    script: SCRIPT_FILE,
+    version_command: r.versionCommand ?? null,
+    notice: r.notice ?? null,
+    // what the publisher passed about the neighbouring hubs: absent when
+    // nothing is left of the input links
+    ...(r.neighbors && { neighbors: r.neighbors }),
+  }
+}
+
 // canonical is the one byte form of a record: two-space JSON in the key order
 // it was built with, every character past ASCII escaped, a final newline. Two
 // runs of one release write the same bytes.
 export const canonical = (record) =>
   JSON.stringify(record, null, 2).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`) + '\n'
 
-// disagreement compares an installer with its record: null when they agree,
-// else one line that names every difference. A record written by hand
-// ("manual") keeps the installer of the action that wrote it.
-export function disagreement(record, text) {
+// compareInstaller compares an installer with its record: { problem,
+// warning }, each null or one line that names every difference. A record of
+// schema 1 is compared as v0.3.0 did, the repository by its name; a record
+// written by hand ("manual") keeps the installer of the action that wrote
+// it. A record of schema 2 is compared by its repository_id: the installer
+// downloads from its OWNER/REPO, the name at its publication, and describe
+// follows a rename in the record. OWNER/REPO that differs from repository
+// is a warning only when resolveId confirms it is the same repository:
+// GitHub answers GET /repos/OWNER/REPO of a renamed repository by its old
+// name, with its id. resolveId(owner/name) returns that id, null when
+// GitHub has no such repository, and throws when it cannot tell; anything
+// but the record's repository_id, and no resolveId, is a problem: an
+// installer that downloads from another repository is never whole.
+export async function compareInstaller(record, text, { resolveId = null } = {}) {
   const i = readInstaller(text)
-  if (!i) return `${SCRIPT_FILE} is not an installer of install-action`
+  if (!i) return { problem: `${SCRIPT_FILE} is not an installer of install-action`, warning: null }
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const diffs = []
   const pair = (key, theirs, ours) => same(theirs, ours) || diffs.push(`${key} is ${JSON.stringify(theirs)} in ${RECORD_FILE}, ${JSON.stringify(ours)} in ${SCRIPT_FILE}`)
-  pair('name', record.name, i.name)
-  pair('repository', record.repository, i.source)
-  pair('repository', record.repository, `${i.owner}/${i.repo}`)
+  const v2 = record.schema !== SCHEMA_V1
+  const from = `${i.owner}/${i.repo}`
+  pair('name', nameOf(record), i.name)
+  if (!v2) pair('repository', record.repository, i.source)
+  if (!v2) pair('repository', record.repository, from)
   pair('tag', record.tag, i.version)
   pair('since', record.since, i.since)
   pair('checksum', record.checksum, i.algorithm)
@@ -147,24 +222,79 @@ export function disagreement(record, text) {
   pair('binaries', record.binaries, commands(i))
   pair('layout', record.layout, layoutOf(i))
   if (record.publisher !== 'manual') pair('publisher', record.publisher, i.generator)
-  return diffs.length ? `${SCRIPT_FILE} does not agree with ${RECORD_FILE}: ${[...new Set(diffs)].join('; ')}` : null
+  let warning = null
+  if (v2 && from.toLowerCase() !== String(record.repository).toLowerCase()) {
+    const unconfirmed = (why) => diffs.push(`${SCRIPT_FILE} downloads from ${from}, ${RECORD_FILE} is of ${record.repository} (repository ${record.repository_id}), and ${why}`)
+    if (!resolveId) unconfirmed('nothing here can confirm they are one repository')
+    else {
+      let id
+      try {
+        id = await resolveId(from)
+      } catch (err) {
+        id = undefined
+        unconfirmed(`GitHub could not confirm they are one repository: ${err.message}`)
+      }
+      if (id === null) unconfirmed(`GitHub has no repository ${from}`)
+      else if (id !== undefined && id !== record.repository_id) unconfirmed(`${from} is another repository on GitHub`)
+      else if (id === record.repository_id) {
+        warning = `${SCRIPT_FILE} downloads from ${from}, the name of repository ${record.repository_id} at its publication, now ${record.repository}; GitHub confirms they are one repository, and the next publication writes the new name`
+      }
+    }
+  }
+  const problem = diffs.length ? `${SCRIPT_FILE} does not agree with ${RECORD_FILE}: ${[...new Set(diffs)].join('; ')}` : null
+  return { problem, warning }
+}
+
+// resolverOf is the resolveId of compareInstaller on an API client's rest:
+// the id GitHub gives for owner/name, null for a 404, an error otherwise.
+// Each name is asked once.
+export function resolverOf(rest) {
+  const seen = new Map()
+  return (fullName) => {
+    if (!seen.has(fullName)) {
+      seen.set(
+        fullName,
+        (async () => {
+          const [owner, name] = fullName.split('/')
+          const r = await rest('GET', `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`)
+          if (r === null) return null
+          if (!Number.isSafeInteger(r?.id)) throw new Error(`GitHub gave no id for ${fullName}`)
+          return r.id
+        })(),
+      )
+    }
+    return seen.get(fullName)
+  }
 }
 
 // inspectPair tells what keeps the directory of a name from holding a
-// whole pair: exactly index.json and install.sh, a record the schema takes
-// (vet, which returns cue's problems) of this name, with since no later than
-// tag and a URL the parser reads, and an installer that agrees with it.
-// files maps every file under the directory, by its path inside it, to its
-// bytes (null when they are not known). Each problem is one line; a record
-// the schema refuses is one problem, and nothing is compared with it.
-// record is the record when the schema takes it, else null.
-export async function inspectPair({ name, files, vet }) {
+// whole set: index.json and install.sh, and icon.svg exactly when a record
+// of schema 2 names it; a record the schema takes (vet, which returns cue's
+// problems) of this name, with since no later than tag, an installer that
+// agrees with it and a fit icon (scripts/svg.mjs). files maps every file under the
+// directory, by its path inside it, to its bytes (null when they are not
+// known); resolveId, when given, confirms that the repository an installer
+// of schema 2 downloads from is the record's (compareInstaller). Each problem is one line; a record the schema
+// refuses is one problem, and nothing is compared with it. record is the
+// record when the schema takes it, else null.
+export async function inspectPair({ name, files, vet, resolveId = null }) {
   const dir = recordDir(name)
   const problems = []
-  const result = (record = null) => ({ problems, record })
-  for (const f of [...files.keys()].sort()) if (!FILES.includes(f)) problems.push(`${dir}/${f}: a file the contract does not name; the directory holds ${FILES.join(' and ')} only`)
+  const warnings = []
+  const result = (record = null) => ({ problems, warnings, record })
   const bytes = files.get(RECORD_FILE)
   const script = files.get(SCRIPT_FILE)
+  let record = null
+  let parsed = false
+  if (bytes) {
+    try {
+      record = JSON.parse(bytes.toString('utf8'))
+      parsed = true
+    } catch {}
+  }
+  const iconNamed = parsed && record?.schema !== SCHEMA_V1 && record?.icon === ICON_FILE
+  const named = iconNamed ? FILES : [RECORD_FILE, SCRIPT_FILE]
+  for (const f of [...files.keys()].sort()) if (!named.includes(f)) problems.push(`${dir}/${f}: a file the contract does not name; the directory holds ${RECORD_FILE} and ${SCRIPT_FILE}, and ${ICON_FILE} when the record names it`)
   if (!files.has(SCRIPT_FILE)) problems.push(`${dir}: no ${SCRIPT_FILE}`)
   if (!files.has(RECORD_FILE)) {
     problems.push(`${dir}: no ${RECORD_FILE}`)
@@ -174,10 +304,7 @@ export async function inspectPair({ name, files, vet }) {
     problems.push(`${dir}/${RECORD_FILE}: not readable`)
     return result()
   }
-  let record
-  try {
-    record = JSON.parse(bytes.toString('utf8'))
-  } catch {
+  if (!parsed) {
     problems.push(`${dir}/${RECORD_FILE}: not JSON`)
     return result()
   }
@@ -186,12 +313,24 @@ export async function inspectPair({ name, files, vet }) {
     problems.push(`${dir}/${RECORD_FILE} does not pass schema/install.cue: ${refused.join(' ')}`)
     return result()
   }
-  if (record.name !== name) problems.push(`${dir}/${RECORD_FILE}: the record of ${record.name} in the directory of ${name}`)
+  const own = nameOf(record)
+  if (own !== name) problems.push(`${dir}/${RECORD_FILE}: the record of ${own} in the directory of ${name}`)
   if (compareVersions(record.since, record.tag) > 0) problems.push(`${dir}/${RECORD_FILE}: since ${record.since} is later than tag ${record.tag}`)
-  if (record.project.url !== null && !urlFits(record.project.url)) problems.push(`${dir}/${RECORD_FILE}: project.url ${JSON.stringify(record.project.url)} is not an https URL with a host`)
+  // schema 1 had its own URL; schema 2 takes the #URL of the core, which
+  // the schema has checked
+  if (record.schema === SCHEMA_V1 && record.project.url !== null && !urlFits(record.project.url)) problems.push(`${dir}/${RECORD_FILE}: project.url ${JSON.stringify(record.project.url)} is not an https URL with a host`)
+  if (iconNamed) {
+    if (!files.has(ICON_FILE)) problems.push(`${dir}: no ${ICON_FILE}, which ${RECORD_FILE} names`)
+    else {
+      const icon = files.get(ICON_FILE)
+      const why = icon ? iconProblem(icon) : { code: 'not readable' }
+      if (why) problems.push(`${dir}/${ICON_FILE}: not an icon a hub takes (https://install-action.octolab.org/hubs/): ${why.code}${why.detail === undefined ? '' : ` (${why.detail})`}`)
+    }
+  }
   if (files.has(SCRIPT_FILE)) {
-    const d = script ? disagreement(record, script.toString('utf8')) : `${SCRIPT_FILE} is not readable`
-    if (d) problems.push(`${dir}/${d}`)
+    const c = script ? await compareInstaller(record, script.toString('utf8'), { resolveId }) : { problem: `${SCRIPT_FILE} is not readable`, warning: null }
+    if (c.problem) problems.push(`${dir}/${c.problem}`)
+    if (c.warning) warnings.push(`${dir}/${c.warning}`)
   }
   return result(record)
 }

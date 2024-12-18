@@ -21,7 +21,10 @@ export const CUE_SHA256 = {
   'linux-arm64': '20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451',
 }
 
+// The schema is two files of one package: core.cue, the common core of the
+// hub, and install.cue, the records of the channel.
 export const SCHEMA = fileURLToPath(new URL('../schema/install.cue', import.meta.url))
+export const SCHEMAS = [fileURLToPath(new URL('../schema/core.cue', import.meta.url)), SCHEMA]
 
 const platform = () => {
   const os = { darwin: 'darwin', linux: 'linux' }[process.platform]
@@ -73,13 +76,15 @@ export async function ensureCue({ env = process.env, fetcher = fetch } = {}) {
 }
 
 // vet checks a record against a definition of the schema and returns the
-// problems cue reports, empty when it passes.
+// problems cue reports, empty when it passes. #Record takes both forms, each
+// file by the schema it declares; publish checks what it writes with
+// #RecordV2.
 export function vet(cue, record, definition = '#Record') {
   const dir = mkdtempSync(join(tmpdir(), 'install-record-'))
   try {
     const file = join(dir, 'index.json')
     writeFileSync(file, record)
-    execFileSync(cue, ['vet', '-c', '-d', definition, SCHEMA, file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    execFileSync(cue, ['vet', '-c', '-d', definition, ...SCHEMAS, file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     return []
   } catch (err) {
     if (err.status === undefined || err.status === null) throw err

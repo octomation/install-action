@@ -1,6 +1,8 @@
-// The contract a catalog pins: schema/install.cue, checked with the real cue
-// on records the action builds and on records it must refuse, and the gate's
-// reading of PUB_INSTALL.
+// The contract a catalog pins: schema/core.cue and schema/install.cue,
+// checked with the real cue on records of both forms and on records it must
+// refuse, the directory of a name, and the gate's reading of PUB_INSTALL.
+// The records of schema 1 are what v0.1.0 to v0.3.0 wrote: a catalog keeps
+// reading them until a publication of schema 2 replaces them.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -9,7 +11,7 @@ import { layoutOf } from '../scripts/artifacts.mjs'
 import { ensureCue, SCHEMA, vet } from '../scripts/cue.mjs'
 import { decide, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
 import { render } from '../scripts/installer.mjs'
-import { canonical, cardOf, commands, installRecord, pairProblems, recordPath, scriptPath, urlFits } from '../scripts/record.mjs'
+import { canonical, cardOf, commands, compareInstaller, inspectPair, installRecord as installRecordV2, installRecordV1 as installRecord, pairProblems, recordPath, scriptPath, urlFits } from '../scripts/record.mjs'
 import { fixtureModel } from './fake.mjs'
 
 const HELLO = await fixtureModel(['hello'])
@@ -182,7 +184,7 @@ test('pairProblems: a whole pair has none; each break is one line', async () => 
     assert.equal(p.length, 1, p.join('\n'))
     assert.match(p[0], re)
   }
-  await one(new Map([...pair(), ['icon.svg', null]]), /^catalog\/hello\/icon\.svg: a file the contract does not name; the directory holds index\.json and install\.sh only$/)
+  await one(new Map([...pair(), ['icon.svg', null]]), /^catalog\/hello\/icon\.svg: a file the contract does not name; the directory holds index\.json and install\.sh, and icon\.svg when the record names it$/)
   await one(new Map([...pair()].filter(([f]) => f !== 'install.sh')), /^catalog\/hello: no install\.sh$/)
   await one(new Map([...pair()].filter(([f]) => f !== 'index.json')), /^catalog\/hello: no index\.json$/)
   await one(new Map([...pair(), ['index.json', Buffer.from('{')]]), /^catalog\/hello\/index\.json: not JSON$/)
@@ -198,4 +200,103 @@ test('pairProblems: a whole pair has none; each break is one line', async () => 
   await one(pair({ record: { since: 'v1.2.4' }, render: { since: 'v1.2.4' } }), /^catalog\/hello\/index\.json: since v1\.2\.4 is later than tag v1\.2\.3$/)
   // a record by hand keeps the installer of the action that wrote it
   assert.deepEqual(await problems(pair({ record: { publisher: 'manual' } })), [])
+})
+
+// --- schema 2 ---------------------------------------------------------------------
+
+const CORE = {
+  repository_id: 7,
+  repository: 'octomation/hello',
+  tag: 'v1.2.3',
+  sha: 'f'.repeat(40),
+  published_at: '2026-12-03T10:20:30Z',
+  slogan: 'Says hello',
+  links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3' },
+  project: { title: 'Hello', about: 'Says hello', description: null, emoji: '👋', url: 'https://hello.octolab.org/', kind: 'cli', theme: null, family: null, status: 'active', archived: false, fork: false, upstream: null, license: 'MIT' },
+  icon: 'icon.svg',
+}
+const ICON = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')
+function set2(o = {}) {
+  const m = HELLO
+  const rec = installRecordV2({
+    name: 'hello',
+    core: { ...CORE, ...o.core },
+    since: 'v1.0.0',
+    platforms: m.platforms.map((p) => p.platform),
+    binaries: commands(m),
+    checksum: m.algorithm,
+    layout: layoutOf(m),
+    publisher: 'octomation/install-action@v0.3.1',
+    ...o.record,
+  })
+  const script = render(m, { repository: 'octomation/hello', name: 'hello', generator: 'octomation/install-action@v0.3.1', since: 'v1.0.0', ...o.render })
+  const files = new Map([
+    ['index.json', Buffer.from(canonical(rec))],
+    ['install.sh', Buffer.from(script)],
+  ])
+  if (rec.icon) files.set('icon.svg', ICON)
+  return files
+}
+const vet2 = async (b) => vet(cue, b)
+
+test('schema 2: the record of the core and the channel passes #Record and #RecordV2, not #RecordV1', () => {
+  const bytes = set2().get('index.json')
+  const r = JSON.parse(bytes)
+  assert.deepEqual(Object.keys(r), ['schema', 'profile', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'publisher', 'project', 'icon', 'since', 'platforms', 'binaries', 'checksum', 'layout', 'script', 'version_command', 'notice'])
+  assert.deepEqual(Object.keys(r.project), ['name', 'title', 'about', 'description', 'emoji', 'url', 'kind', 'theme', 'family', 'status', 'archived', 'fork', 'upstream', 'license'])
+  assert.deepEqual(vet(cue, bytes), [])
+  assert.deepEqual(vet(cue, bytes, '#RecordV2'), [])
+  assert.notDeepEqual(vet(cue, bytes, '#RecordV1'), [])
+  const with2 = (o) => vet(cue, Buffer.from(canonical({ ...r, ...o })))
+  assert.deepEqual(with2({ version_command: 'hello --version', notice: 'Needs a terminal.' }), [])
+  assert.notDeepEqual(with2({ version_command: 'sh -c id' }), [], 'not one of the binaries')
+  assert.notDeepEqual(with2({ published_at: null }), [], 'install requires the release')
+  assert.notDeepEqual(with2({ publisher: 'manual' }), [], 'schema 2 is written by the action only')
+  assert.notDeepEqual(with2({ thumb: null }), [], 'install carries no thumb')
+})
+
+test('schema 2: the directory holds icon.svg exactly when the record names it, and the icon of 2.6', async () => {
+  const p2 = (files, name = 'hello') => pairProblems({ name, files, vet: vet2 })
+  assert.deepEqual(await p2(set2()), [])
+  assert.deepEqual(await p2(set2({ core: { icon: null } })), [])
+  const one = async (files, re) => {
+    const p = await p2(files)
+    assert.equal(p.length, 1, p.join('\n'))
+    assert.match(p[0], re)
+  }
+  await one(new Map([...set2()].filter(([f]) => f !== 'icon.svg')), /^catalog\/hello: no icon\.svg, which index\.json names$/)
+  await one(new Map([...set2({ core: { icon: null } }), ['icon.svg', ICON]]), /^catalog\/hello\/icon\.svg: a file the contract does not name/)
+  await one(new Map([...set2(), ['icon.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>')]]), /^catalog\/hello\/icon\.svg: not an icon a hub takes \(https:\/\/install-action\.octolab\.org\/hubs\/\): /)
+})
+
+test('schema 2: an installer that downloads from another name is a warning only when GitHub confirms it is the repository of the record', async () => {
+  const renamed = set2({ core: { repository: 'octolab/hello', links: { release: 'https://github.com/octolab/hello/releases/tag/v1.2.3' } } })
+  const record = JSON.parse(renamed.get('index.json'))
+  const script = renamed.get('install.sh').toString('utf8')
+  const asked = []
+  const ids = (id) => async (n) => (asked.push(n), id)
+  let c = await compareInstaller(record, script, { resolveId: ids(7) })
+  assert.equal(c.problem, null)
+  assert.match(c.warning, /^install\.sh downloads from octomation\/hello, the name of repository 7 at its publication, now octolab\/hello/)
+  assert.deepEqual(asked, ['octomation/hello'], 'OWNER/REPO of the installer, what it downloads from')
+  for (const [resolveId, why] of [
+    [null, 'nothing here can confirm they are one repository'],
+    [ids(8), 'octomation/hello is another repository on GitHub'],
+    [ids(null), 'GitHub has no repository octomation/hello'],
+    [async () => { throw new Error('fetch failed') }, 'GitHub could not confirm they are one repository: fetch failed'],
+  ]) {
+    c = await compareInstaller(record, script, { resolveId })
+    assert.equal(c.warning, null)
+    assert.equal(c.problem, `install.sh does not agree with index.json: install.sh downloads from octomation/hello, index.json is of octolab/hello (repository 7), and ${why}`)
+  }
+  // the same name: nothing is asked
+  asked.length = 0
+  assert.deepEqual(await compareInstaller(JSON.parse(set2().get('index.json')), set2().get('install.sh').toString('utf8'), { resolveId: ids(8) }), { problem: null, warning: null })
+  assert.deepEqual(asked, [])
+  const r = await inspectPair({ name: 'hello', files: renamed, vet: vet2, resolveId: ids(7) })
+  assert.deepEqual(r.problems, [])
+  assert.equal(r.warnings.length, 1)
+  // schema 1 compares the name, as v0.3.0 did
+  const v1 = pair({ record: { repository: 'octolab/hello' } })
+  assert.match((await inspectPair({ name: 'hello', files: v1, vet: vet2, resolveId: ids(7) })).problems.join('\n'), /repository is "octolab\/hello"/)
 })
