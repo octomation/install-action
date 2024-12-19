@@ -54,7 +54,7 @@ tests/fixtures/installers/  the installers of the fixtures, kept byte for byte
 tests/fixtures/maintainer/  the same of octomation/maintainer v0.6.1, for ci and the docs
 tests/fixtures/core/      the reference data of the core (rules, snapshots), see its REVISION
 tests/fixtures/publish/   what the releases of the hub's four installers published: config.yaml, assets.json, the checksums file
-tests/fixtures/hub/       the contract's examples (target, mixed), the target overlay, the installer of v0.3.0 for reminders
+tests/fixtures/hub/       the catalog the four installers make (target) and a mixed one with schema 1 (mixed), the target overlay, the installer of v0.3.0 for reminders
 tests/hub.mjs             the hub end to end without the network; node tests/hub.mjs OUT writes the dry run
 tests/proof.sh            the installer of a published release, proven without touching the machine
 docs/                     the site at install-action.octolab.org: Nextra, see docs/README.md

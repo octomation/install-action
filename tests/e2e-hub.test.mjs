@@ -1,6 +1,6 @@
 // The hub end to end, without the network (tests/hub.mjs): publish of the
 // four installers of the hub on their tags gives the records of
-// tests/fixtures/hub/examples/target (the contract's examples) with the file
+// tests/fixtures/hub/examples/target, the catalog they make, with the file
 // of each version in history/<name>/, the links of the other hubs become
 // the neighbors of a record, the check of a working copy prints its
 // preview, and the check of the hub passes on both states. The mode of the
