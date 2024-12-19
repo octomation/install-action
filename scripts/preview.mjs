@@ -21,7 +21,7 @@ import { expand, layoutOf, readDist, RefusedError, UsageError } from './artifact
 import { isTopicsError, kindAgainstFact, noticeProblem, occupancy, say, serviceOf, versionCommandProblem, versionIn } from './card.mjs'
 import { CONFIG_NAMES, makeModel, parseConfig } from './config.mjs'
 import { axisLines, coreOf } from './core.mjs'
-import { ensureCue } from './cue.mjs'
+import { CueError, ensureCue } from './cue.mjs'
 import { admitted } from './gate.mjs'
 import { client, encodePath } from './github.mjs'
 import { checkName, defaultName, REPOSITORY } from './installer.mjs'
@@ -148,7 +148,7 @@ export async function preview(opts, deps = {}) {
     cfg = parseConfig(await cue(), readFileSync(configPath, 'utf8'), configPath)
     model = await makeModel({ config: { data: cfg, file: configPath }, tag: PREVIEW_TAG }, { ids: opts.ids || [], allowSnapshot: true, cue })
   } catch (err) {
-    if (!(err instanceof RefusedError)) throw err
+    if (!(err instanceof RefusedError || err instanceof CueError)) throw err
     problems.push(`the GoReleaser configuration: ${err.message}`)
   }
   if (cfg) {
@@ -167,7 +167,7 @@ export async function preview(opts, deps = {}) {
       const same = (m) => JSON.stringify([layoutOf(m), commands(m)])
       if (same(built) !== same(model)) warning(`${opts.dist} is stale: what GoReleaser built there is not what ${configPath} makes; run goreleaser release --snapshot --clean again`)
     } catch (err) {
-      if (!(err instanceof RefusedError)) throw err
+      if (!(err instanceof RefusedError || err instanceof CueError)) throw err
       warning(`${opts.dist}: ${err.message}`)
       built = null
     }

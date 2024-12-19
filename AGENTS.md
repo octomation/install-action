@@ -41,7 +41,8 @@ skills/install-action/    the skill: SKILL.md, the AGENTS.md blocks, templates o
 scripts/gate.mjs          the gate: PUB_INSTALL, a JSON object of name to repository id
 scripts/record.mjs        the record catalog/<name>/index.json of schema 2 (and 1, read), its canonical bytes, the directory
 scripts/check.mjs         install-action check: what a catalog runs and publish runs before its commit
-scripts/cue.mjs           cue at a pinned version, sha256-checked: YAML, and the vet of a record
+scripts/cue.mjs           cue v0.18.0, downloaded and checked by sha256; the same file in every hub action
+scripts/schema.mjs        schema/core.cue with schema/install.cue: the vet of a record
 schema/core.cue           the common core of the hub's records, one package with install.cue
 schema/install.cue        #Record of schema 1 or 2, #Version of a history file, #Link: the contract a catalog pins
 examples/catalog/         a catalog that passes the check, written by the tests
@@ -65,7 +66,7 @@ docs/content/changelog/   the release notes, also the bodies of the GitHub relea
 No npm dependencies and no build: the runner runs the sources on its own
 Node.js 24, so there is no `dist/` to keep in step. The one tool it runs is
 `cue`, of the version and sha256 in `scripts/cue.mjs`, downloaded when the
-runner has no such `cue` on `PATH`. The site in `docs/` has dependencies of
+runner has no such `cue` on `PATH`; `CUE_BIN` names another binary. The site in `docs/` has dependencies of
 its own, in `docs/package.json`; the action never loads them. Node 22 or
 later locally.
 
@@ -198,8 +199,9 @@ configuration with the one of GoReleaser's `config.yaml`: a GoReleaser
 release that changes its output or a default shows up there first; refresh
 the fixtures from that run and `DEFAULTS` with it. The records
 of the tests go through the real `cue` against `schema/core.cue` and `schema/install.cue`: the
-`cue` on `PATH` when it is the pinned version, else the pinned release,
-downloaded once and checked by its sha256.
+`cue` of `CUE_BIN`, else the one on `PATH` when it is the pinned version,
+else the pinned release, downloaded once and checked by its sha256: tests
+run cue only through `ensureCue`, never by name.
 
 `tests/proof.sh OWNER/REPO TAG` proves the installer on a published release:
 it clones the tag into a temporary directory, runs GoReleaser there with no

@@ -15,7 +15,8 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { checkCatalog } from '../scripts/check.mjs'
-import { ensureCue, SCHEMAS } from '../scripts/cue.mjs'
+import { ensureCue } from '../scripts/cue.mjs'
+import { SCHEMAS } from '../scripts/schema.mjs'
 import { CATALOG, EXAMPLES, GATE, mixedState, NOW, OVERLAY, PROJECTS, publishAll, PUBLISHER, SNAPSHOTS, WITNESSES } from './hub.mjs'
 import { scratch } from './fake.mjs'
 

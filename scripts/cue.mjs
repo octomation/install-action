@@ -1,16 +1,15 @@
-// Runs the record through the schema with the cue CLI: the schema is the
-// contract, so the action checks it with cue itself, not a port of its rules.
-// The pinned release is downloaded and checked against its sha256 when the
-// runner has no cue of that version.
+// The cue CLI of the OctoLab hub actions: the same file in each of them.
+// A schema is the contract of an action, so the action checks its records
+// with cue itself, not with a port of its rules. ensureCue finds cue of the
+// pinned version, or downloads its release archive and checks it against the
+// sha256 pinned here; cueVet runs cue vet and returns what it reports. The
+// schema of a channel and its checks live next to this file, not in it.
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-import { RefusedError } from './artifacts.mjs'
+import { dirname, join } from 'node:path'
 
 export const CUE_VERSION = 'v0.18.0'
 // sha256 of the release archives, from the digests GitHub reports for them
@@ -21,76 +20,123 @@ export const CUE_SHA256 = {
   'linux-arm64': '20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451',
 }
 
-// The schema is two files of one package: core.cue, the common core of the
-// hub, and install.cue, the records of the channel.
-export const SCHEMA = fileURLToPath(new URL('../schema/install.cue', import.meta.url))
-export const SCHEMAS = [fileURLToPath(new URL('../schema/core.cue', import.meta.url)), SCHEMA]
+// CueError: cue cannot be had, or cue vet could not run.
+export class CueError extends Error {}
 
-const platform = () => {
-  const os = { darwin: 'darwin', linux: 'linux' }[process.platform]
-  const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch]
-  return os && arch ? `${os}-${arch}` : null
+// cuePlatform names a pinned build of Node's platform and arch, or null.
+export function cuePlatform(platform = process.platform, arch = process.arch) {
+  const os = { darwin: 'darwin', linux: 'linux' }[platform]
+  const cpu = { x64: 'amd64', arm64: 'arm64' }[arch]
+  return os && cpu ? `${os}-${cpu}` : null
 }
 
-// onPath returns "cue" when the runner's own cue is the pinned version.
-function onPath() {
+// onPath returns "cue" when the cue on the PATH of env is exactly the
+// pinned version.
+function onPath(env) {
   try {
-    const out = execFileSync('cue', ['version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const out = execFileSync('cue', ['version'], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     return out.split('\n')[0].trim() === `cue version ${CUE_VERSION}` ? 'cue' : null
   } catch {
     return null
   }
 }
 
-// ensureCue returns the path of a cue binary of CUE_VERSION.
-export async function ensureCue({ env = process.env, fetcher = fetch } = {}) {
-  if (env.INSTALL_CUE) return env.INSTALL_CUE
-  const local = onPath()
-  if (local) return local
-  const p = platform()
-  if (!p) throw new RefusedError(`cue ${CUE_VERSION} has no pinned build for ${process.platform}/${process.arch}; run the job on Linux or macOS`)
-  const dir = join(env.RUNNER_TEMP || tmpdir(), `install-action-cue-${CUE_VERSION}`)
-  const bin = join(dir, 'cue')
-  if (existsSync(bin)) return bin
-  const [os, arch] = p.split('-')
-  const name = `cue_${CUE_VERSION}_${os}_${arch}.tar.gz`
-  const res = await fetcher(`https://github.com/cue-lang/cue/releases/download/${CUE_VERSION}/${name}`, { signal: AbortSignal.timeout(120_000) })
-  if (!res.ok) throw new RefusedError(`downloading ${name}: ${res.status}`)
-  const bytes = Buffer.from(await res.arrayBuffer())
-  const sum = createHash('sha256').update(bytes).digest('hex')
-  if (sum !== CUE_SHA256[p]) throw new RefusedError(`${name}: sha256 ${sum} is not the pinned ${CUE_SHA256[p]}`)
-  // processes that download at once (the test files run in parallel) each
-  // unpack into their own directory; the binary appears at bin only whole,
-  // by an atomic rename, so no one runs a file another is still writing
-  mkdirSync(dir, { recursive: true })
-  const own = mkdtempSync(join(dir, 'download-'))
+// trusted: a path of the kind it should be, never a symbolic link, owned by
+// this user and writable by no one else, so no one else can have put a
+// binary there
+function trusted(path, kind) {
+  let st
   try {
-    const archive = join(own, name)
-    writeFileSync(archive, bytes)
-    execFileSync('tar', ['-xzf', archive, '-C', own, 'cue'])
-    renameSync(join(own, 'cue'), bin)
+    st = lstatSync(path)
+  } catch {
+    return false
+  }
+  if (kind === 'dir' ? !st.isDirectory() : !st.isFile()) return false
+  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return false
+  return (st.mode & 0o022) === 0
+}
+
+// step runs one stage of the installation; a failure is a CueError that
+// names the stage
+async function step(what, fn) {
+  try {
+    return await fn()
+  } catch (err) {
+    if (err instanceof CueError) throw err
+    throw new CueError(`${what}: ${String(err.stderr || err.message).trim()}`)
+  }
+}
+
+// ensureCue returns the path of a cue binary of CUE_VERSION: CUE_BIN when it
+// is set, else "cue" when the PATH of env has exactly that version, else the
+// release archive for this machine, checked against its pinned sha256. The
+// binary is kept in RUNNER_TEMP (or the temporary directory), in a cache per
+// version and platform that only this user can write; when that directory
+// is someone else's, the binary goes to a private directory of this run. A
+// failure is a CueError. platform and arch stand for the machine in tests.
+export async function ensureCue({ env = process.env, fetcher = fetch, platform = process.platform, arch = process.arch } = {}) {
+  if (env.CUE_BIN) return env.CUE_BIN
+  const local = onPath(env)
+  if (local) return local
+  const p = cuePlatform(platform, arch)
+  if (!p) throw new CueError(`cue ${CUE_VERSION} has no pinned build for ${platform}/${arch}; run the job on Linux or macOS`)
+  const base = env.RUNNER_TEMP || tmpdir()
+  const cache = join(base, `octolab-cue-${CUE_VERSION}-${p}`)
+  const bin = join(cache, 'cue')
+  try {
+    mkdirSync(cache, { recursive: true, mode: 0o700 })
+  } catch {
+    // judged below, like a directory someone else made
+  }
+  const ours = trusted(cache, 'dir')
+  if (ours && trusted(bin, 'file')) return bin
+  const [os, cpu] = p.split('-')
+  const name = `cue_${CUE_VERSION}_${os}_${cpu}.tar.gz`
+  const res = await step(`downloading ${name}`, () => fetcher(`https://github.com/cue-lang/cue/releases/download/${CUE_VERSION}/${name}`, { signal: AbortSignal.timeout(120_000) }))
+  if (!res.ok) throw new CueError(`downloading ${name}: ${res.status}`)
+  const bytes = await step(`downloading ${name}`, async () => Buffer.from(await res.arrayBuffer()))
+  const sum = createHash('sha256').update(bytes).digest('hex')
+  if (sum !== CUE_SHA256[p]) throw new CueError(`${name}: sha256 ${sum} is not the pinned ${CUE_SHA256[p]}`)
+  // processes that download at once (test files run in parallel) each
+  // unpack into their own private directory; the binary appears at bin only
+  // whole, by an atomic rename, so no one runs a file another is still
+  // writing
+  const own = await step(`unpacking ${name}`, () => mkdtempSync(join(ours ? cache : base, 'octolab-cue-')))
+  let keep = false
+  try {
+    await step(`unpacking ${name}`, () => {
+      const archive = join(own, name)
+      writeFileSync(archive, bytes)
+      execFileSync('tar', ['-xzf', archive, '-C', own, 'cue'], { stdio: ['ignore', 'ignore', 'pipe'] })
+      rmSync(archive, { force: true })
+    })
+    if (!ours) {
+      keep = true
+      return join(own, 'cue')
+    }
+    await step(`caching ${name}`, () => renameSync(join(own, 'cue'), bin))
   } finally {
-    rmSync(own, { recursive: true, force: true })
+    if (!keep) rmSync(own, { recursive: true, force: true })
   }
   return bin
 }
 
-// vet checks a record against a definition of the schema and returns the
-// problems cue reports, empty when it passes. #Record takes both forms, each
-// file by the schema it declares; publish checks what it writes with
-// #RecordV2.
-export function vet(cue, record, definition = '#Record') {
-  const dir = mkdtempSync(join(tmpdir(), 'install-record-'))
+// cueDir is the directory to put first on PATH for a step that runs cue by
+// name, or null when PATH has the pinned cue already.
+export function cueDir(bin) {
+  return bin === 'cue' ? null : dirname(bin)
+}
+
+// cueVet runs `cue vet` with args and returns the lines cue reports, empty
+// when the files pass. A cue that cannot run is a CueError, not a problem of
+// the files.
+export function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
   try {
-    const file = join(dir, 'index.json')
-    writeFileSync(file, record)
-    execFileSync(cue, ['vet', '-c', '-d', definition, ...SCHEMAS, file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    execFileSync(cue, ['vet', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer })
     return []
   } catch (err) {
-    if (err.status === undefined || err.status === null) throw err
-    const text = `${err.stderr || ''}${err.stdout || ''}`.replaceAll(dir, '.').trim()
+    if (err.status === undefined || err.status === null) throw new CueError(`running ${cue} vet: ${err.message}`)
+    const text = `${err.stderr || ''}${err.stdout || ''}`.trim()
     return text ? text.split('\n') : [`cue vet exited with ${err.status}`]
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
   }
 }

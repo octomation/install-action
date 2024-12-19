@@ -22,7 +22,8 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { ensureCue, vet } from './cue.mjs'
+import { ensureCue } from './cue.mjs'
+import { vet } from './schema.mjs'
 import { decide, registryOf, VARIABLE } from './gate.mjs'
 import { HISTORY, inspectHistory } from './history.mjs'
 import { client } from './github.mjs'
