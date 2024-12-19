@@ -123,15 +123,14 @@ test('a file with the common block of another channel: install joins the group i
   assert.ok(t2.indexOf('<!-- /hub:install -->\n\n<!-- hub:skills v1 -->') > 0)
 })
 
-// the neighbours' channel blocks: the real ones from
-// $HUB_BLOCKS/<domain>/contract/agents-block.md when that file exists, else stubs
-const neighbour = (channel, domain) => {
-  const file = process.env.HUB_BLOCKS && join(process.env.HUB_BLOCKS, domain, 'contract/agents-block.md')
-  return file && existsSync(file) ? parseBlock(readFileSync(file, 'utf8')) : other(channel)
-}
+// the neighbours' channel blocks, copies of what their skills write:
+// tests/skill/neighbours, or INSTALL_NEIGHBOURS, another directory with the
+// same files
+const NEIGHBOURS = process.env.INSTALL_NEIGHBOURS || new URL('skill/neighbours/', import.meta.url).pathname
+const neighbour = (file) => parseBlock(readFileSync(join(NEIGHBOURS, file), 'utf8'))
 
 test('four channels in any order give one file', () => {
-  const channels = [neighbour('brew', 'homebrew-tap'), install, neighbour('skills', 'skills'), neighbour('vanity', 'vanity')]
+  const channels = [neighbour('homebrew-tap.md'), install, neighbour('skills.md'), neighbour('vanity.md')]
   const perms = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])))
   for (const start of ['', RELEASING]) {
     const results = new Set(perms(channels).map((order) => order.reduce((md, channel) => insertBlocks(md, { common, channel }).text, start)))
