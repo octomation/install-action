@@ -1,6 +1,6 @@
 ---
 title: The hubs
-description: How install-action takes part in the OctoLab hubs from v0.3.1 - the record's common core, the commands check, link and publish, the axes of the topics, the links between hubs and the neighbors of a record, the history of versions, what a project prepares, the workflows the skill writes, revoking a name, and the move from v0.3.0.
+description: How install-action takes part in the OctoLab hubs from v0.3.1 - the record's common core, the commands check, link and publish, the axes of the topics, the links between hubs and the neighbors of a record, the history of versions, what the hub promises, what a project prepares, the workflows the skill writes, revoking a name, and the move from v0.3.0.
 ---
 
 # The hubs
@@ -11,10 +11,10 @@ nothing in them is written by hand. From v0.3.1 the record of an installer
 carries the same core as the records of the other hubs: one project shows the
 same title, description, kind and slogan everywhere.
 
-The hub does not follow the repositories. A change of the description, the
-topics, the website, an archived flag, a rename or a release title after the
-publication reaches the catalog only when the project publishes again: a new
-release, or the same tag once more by hand.
+The hub does not follow the repositories: a change after the publication
+reaches the catalog only when the project publishes again, a new release
+or the same tag once more by hand. What else the hub promises, and what it
+doesn't, is under [Promises and trade-offs](#promises-and-trade-offs).
 
 ## Three commands
 
@@ -25,6 +25,11 @@ release, or the same tag once more by hand.
 | A value missing or too long | a warning | — | a warning |
 | A kind that contradicts the channel | refused | — | the declared kind and a warning |
 | Fails on | what is checkable before a release | a usage error only | identity, admission, the model against the release, the record and the version file |
+| `decision` | `pass`, `refuse` | `link`, `none` | `publish`, `unchanged`, `history`, `skip` |
+
+`link` and `publish` take the released tag in the input `tag`; empty, the
+latest stable release of the repository (published, neither a draft nor a
+prerelease), read through the API.
 
 The fact of this channel is GoReleaser's `service` block under `brews`: a
 `kind--service` topic without one, or one with another kind, is a
@@ -40,15 +45,17 @@ snapshot's version. Locally, the same function is
 `npx -y github:octomation/install-action#v0.3.1 preview --path .`.
 
 **`link`** prints the link the other hubs put into their records about this
-installer, writes it to `link-file` and sets the output `link`. No link, no
-file: a private repository, a tag that is not a stable `vX.Y.Z`, or a
-release that is missing, a draft or a prerelease.
+installer, writes it to `link-file` and sets the output `link`, with the
+decision `link`. No link, no file, and the decision `none`: a private
+repository, a tag that is not a stable `vX.Y.Z`, or a release that is
+missing, a draft or a prerelease.
 
 **`publish`** writes `index.json`, `install.sh` and, when the icon passes,
 `icon.svg`, and the file of the version in `history/<name>/`, in one
 commit. Publishing the record's tag again reads the repository and the
-release again and rewrites the record; an older tag only adds its version
-to the history; a prerelease is a green `skip`.
+release again and rewrites the record (`publish`), or writes nothing when
+nothing changed (`unchanged`); an older tag only adds its version to the
+history (`history`); a prerelease or a draft is a green `skip`.
 
 ## The axes
 
@@ -86,7 +93,10 @@ project's page is `<catalog-url>/catalog/<name>/`, the current installer
 only, and `platforms` the model of the configuration at the tag.
 `install-action link --hub DIR --catalog-url URL` prints the links of every
 record of a working copy of the hub, by repository id, for a hub that
-builds its first links.
+builds its first links. A repository with several names in the hub gives
+the link of its main one, the rule of every hub: the name that equals the
+repository's name, case aside; else the one whose record has the newest
+tag, a tie by the order of the names. A notice names the others.
 
 `publish` keeps, as the optional `neighbors` of the record, the hubs and
 the fields this catalog shows:
@@ -98,13 +108,27 @@ the fields this catalog shows:
 | `vanity` | `url`, `install` |
 | `changelog` | `url`, `slogan` |
 
-Its own link and unknown hubs or fields go silently; a link without an
-https `url` and a fact the record doesn't take go with a warning; input
-that is not JSON gives a record without `neighbors` and a warning. The
-neighbors are what the publisher passed at the time of the publication: a
-publication that failed in another hub, or a neighbor revoked since, can
-leave them behind, and the next publication corrects them. No neighbor is
-no block, never an error.
+Every hub action reads the links by one rule:
+
+- empty input, input that is not JSON or not an object: a record without
+  `neighbors` and one warning;
+- only the neighbours the catalog declares: its own link, an undeclared hub
+  and an unknown field of a link go silently;
+- `url` is required, an `https://` URL of one line, at most 2048
+  characters; without a good one the whole link goes, with a warning;
+- `install` is an optional list of `{ id, command }`: an element without a
+  string `id` goes with a warning; an `id` outside the open list `brew`, `curl`, `go-install`, `go-get`, `claude`, `codex`,
+  `skills`, `binary` is skipped silently; a known `id` whose `command` is
+  not one line of at most 512 characters goes with a warning, the others
+  stay; nothing left, no `install`; not a list, `install` goes with a
+  warning;
+- each fact is checked alone, and a bad one goes alone with a warning:
+  `since` a stable `vX.Y.Z` without leading zeros, `platforms` a list of
+  `os/arch`, `skills` a list of kebab-case names of at most 64 characters,
+  `name` a package name of the tap, `service` a
+  boolean, `service_url` one line of at most 512 characters, `slogan` one
+  line of 1 to 48 characters that does not end in a single `.`;
+- then the link is cut to the fields of the table above.
 
 ## The history
 
@@ -122,11 +146,37 @@ deleted, and two of the same bytes are kept once.
 
 Publishing an older tag writes only its version file, and the installer of
 its layout when no saved one installs it: the commit is
-`chore(<name>): list <tag>`, the decision `backport`, and the record and
+`chore(<name>): list <tag>`, the decision `history`, and the record and
 `install.sh` stay. Publishing the same tag again keeps `listed_at` and
 `sha`; a tag that points at another commit is a refusal: tags are never
-moved. The catalog's check takes the history too: see
-[The check](/reference/#the-check).
+moved. The catalog's check takes the history too: the file of the record's
+tag equals the record on every common field (`repository_id`, `tag`,
+`sha`, `published_at`, `slogan`, `links.release`, `notes` against the
+`changelog` neighbour, `profile`, `publisher`) and on the fields of the
+channel (`platforms`, `layout`); see [The check](/reference/#the-check).
+
+## Promises and trade-offs
+
+What the hub promises, and what it doesn't:
+
+1. The hub does not follow the repository: a change of the description,
+   topics, website, archived flag, name or release text reaches the card
+   only when the project publishes again (the `Hubs` workflow by hand,
+   empty tag = latest stable release).
+2. What the record says about the neighbours is what the publisher passed
+   at the time of publishing; it may differ from the neighbour catalog (a
+   publish failed there, the neighbour was revoked). Publishing again fixes
+   it.
+3. No data about a neighbour, no neighbour block: a missing link is not an
+   error for the record, the build or the publish.
+4. A revoked name disappears from the catalog: its record, its installer
+   and its history, and the hub serves nothing at `/<name>` after the
+   deploy. An installer already downloaded is revoked by the means of its
+   ecosystem, and a shell script has none: it stays the user's.
+5. The App token of the publish step is minted without `permission-*` and
+   gets all the permissions of the App installation: it needs them to read
+   the admission variable `PUB_INSTALL`. The risk is accepted: every
+   publisher is in the owner's own organizations.
 
 ## What a project prepares
 
@@ -181,18 +231,24 @@ node "$skills"/install-action/scripts/connect.mjs --repo . --dry-run
 ## Revoking a name
 
 Only an owner of the hub's organization revokes, with their own `gh`, whose
-token may write the organization's variables:
+token may write the organization's variables. The command line is the one
+of every hub action's skill:
 
 ```sh
-node revoke.mjs --name <name>[,<name>…] --reason "<why>" [--catalog octolab/install] [--hub <clone of the hub>] [--dry-run]
+node <skill>/scripts/revoke.mjs <name>... --reason <text> [--hub <dir>] [--dry-run] [--no-push]
 ```
 
 `revoke.mjs` of the skill takes the names out of `PUB_INSTALL` and reads the
 variable back, then deletes `catalog/<name>/` and `history/<name>/` in one
 commit, `chore(<names>): revoke` with the reason and the trailers
 `Revoked: <name>`, after the hub's own check passes with the new value, and
-pushes it to `main`. A rerun finishes an interrupted run; `--dry-run` writes
-nothing. An installer a user already downloaded stays theirs.
+pushes it to `main`. `--hub` is a local clone of the hub, else the script
+clones it into a temporary folder; `--dry-run` prints the plan (the change
+of the variable, the directories removed, the commit message) and writes
+nothing; `--no-push` commits locally and does not push. The extra of this
+channel is `--hub-repository <owner/name>`, `octolab/install` by default. A
+rerun finishes an interrupted run. An installer a user already downloaded
+stays theirs.
 
 ## Moving from v0.3.0
 
@@ -202,8 +258,8 @@ For a publisher:
   and removes `release.include_meta`; remove the old install job, and the
   upload and download of `dist`, after the first release through
   `cd.hub.yml`;
-- `publish` refuses `dist` now; `source-tag` still works, `tag` is its new
-  name;
+- `publish` refuses `dist` now, and the tag is the input `tag` (empty: the
+  latest stable release);
 - topics of the axes take a double dash: `kind--cli`, not `kind-cli`.
 
 For a catalog:

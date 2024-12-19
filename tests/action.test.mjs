@@ -61,7 +61,7 @@ async function action(inputs, env = {}) {
     // a pin by commit: the version comes from the action's package.json
     GITHUB_ACTION_REF: 'a'.repeat(40),
     RUNNER_TEMP: tmp,
-    'INPUT_SOURCE-TAG': TAG,
+    INPUT_TAG: TAG,
     'INPUT_CATALOG-REPOSITORY': CATALOG,
     'INPUT_GITHUB-TOKEN': 'source-token',
     'INPUT_DRY-RUN': 'false',
@@ -78,8 +78,11 @@ async function action(inputs, env = {}) {
   return { ...r, outputs, summary: readFileSync(files.GITHUB_STEP_SUMMARY, 'utf8'), tmp }
 }
 
+// the links of the other hubs, as the job links of cd.hub.yml passes them
+const LINKS = JSON.stringify({ changelog: { url: 'https://kamil.samigullin.info/changelog/2026-12-03-hello-v1.2.3/', slogan: 'Says hello' } })
+
 test('publish writes the outputs and the step summary', async () => {
-  const r = await action({ token: 'catalog-token', ids: 'hello' })
+  const r = await action({ token: 'catalog-token', ids: 'hello', links: LINKS })
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.equal(r.outputs.decision, 'publish')
   assert.equal(r.outputs.changed, 'true')
@@ -96,9 +99,17 @@ test('publish writes the outputs and the step summary', async () => {
   assert.equal(readInstaller(gh.file('catalog/hello/install.sh')).generator, `octomation/install-action@v${VERSION}`)
   assert.match(gh.head().message, new RegExp(`\nPublisher: octomation/install-action@v${VERSION.replaceAll('.', '\\.')}$`))
 
-  const again = await action({ token: 'catalog-token', ids: 'hello' })
+  const again = await action({ token: 'catalog-token', ids: 'hello', links: LINKS })
   assert.equal(again.outputs.decision, 'unchanged')
   assert.equal(again.outputs.changed, 'false')
+  assert.equal(again.outputs['catalog-commit'], '', 'no commit written, none named')
+})
+
+test('an empty tag publishes the latest stable release; source-tag is no input any more', async () => {
+  const r = await action({ token: 'catalog-token', ids: 'hello', tag: '', 'source-tag': 'v9.9.9', 'dry-run': 'true' })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^tag: empty input, the latest stable release of octomation\/hello is v1\.2\.3$/m)
+  assert.equal(r.outputs.version, TAG)
 })
 
 test('publish takes no dist since v0.3.1: a usage error that says what replaced it', async () => {
@@ -159,9 +170,11 @@ test('render writes the installer to RUNNER_TEMP, from dist or from the release'
   r = await action({ command: 'render', ids: 'hello' })
   assert.equal(r.status, 0, r.stdout)
   assert.equal(readFileSync(r.outputs['script-file'], 'utf8'), fromDist, 'the release and its dist give one installer')
-  r = await action({ command: 'render', 'source-tag': '' })
-  assert.equal(r.status, 2)
-  assert.match(r.stdout, /render needs the dist or the tag input/)
+  // an empty tag: the latest stable release, read through the API
+  r = await action({ command: 'render', ids: 'hello', tag: '' })
+  assert.equal(r.status, 0, r.stdout)
+  assert.match(r.stdout, /^tag: empty input, the latest stable release of octomation\/hello is v1\.2\.3$/m)
+  assert.equal(readFileSync(r.outputs['script-file'], 'utf8'), fromDist)
   // the input since, as in publish
   r = await action({ command: 'render', dist: 'fixtures/dist', ids: 'hello', since: 'v1.0.0' })
   assert.equal(r.status, 0, r.stdout)

@@ -67,11 +67,10 @@ has an example.
 | `since` | | the oldest release the installer installs, `vX.Y.Z`: the project’s word that every release from it to the tag has the layout of the tag; empty: see [since](/publish/#since-how-far-back-an-installer-goes); `link` gives no `since` without it |
 | `version-command` | | the command that prints the installed version: one of the binaries and plain arguments, `maintainer version`; check runs it on a snapshot build in `dist`; publish checks its form only and writes it as given |
 | `notice` | | one line the catalog shows by the install command, at most 200 characters |
-| `tag` | | the released tag, `vX.Y.Z`, of a published release; empty: `source-tag` |
-| `source-tag` | `github.ref_name` | the name of `tag` before v0.3.1, still accepted; `tag` wins when both are set |
-| `links` | | publish: the links of the other hubs, a JSON object of hub to link, the output `links` of the job `links` of `cd.hub.yml`; the record keeps them as `neighbors` |
+| `tag` | | publish, link and render: the released tag, `vX.Y.Z`, of a published release; empty: the latest stable release of the repository (published, neither a draft nor a prerelease), read through the API |
+| `links` | | publish: the links of the other hubs, a JSON object of hub to link, the output `links` of the job `links` of `cd.hub.yml`; the record keeps them as `neighbors` by the rule of [the hubs](/hubs/#links-and-neighbors); empty: no neighbors and a warning |
 | `link-file` | | link: the file the link is written to, such as `.hub-links/install.json`; no link, no file |
-| `catalog-url` | | link: the https address of the catalog’s site with no path, such as `https://install.octolab.org` |
+| `catalog-url` | | link only, an input of this channel: the https address of the catalog’s site with no path, such as `https://install.octolab.org`, where the link points; the action names no address of its own |
 | `dist` | | check only: the dist directory of `goreleaser release --snapshot`, whose archive for the runner runs `version-command`; render: a dist directory to render from. publish refuses it |
 | `repository` | `github.repository` | render: the repository of the release |
 | `catalog-repository` | | publish: the catalog, `owner/name`; required. check: with `token`, the catalog whose admission it reads |
@@ -82,9 +81,9 @@ has an example.
 
 | Output | |
 |:-------|:--|
-| `decision` | `publish`, `unchanged`, `backport`, `skip`, `link`, `render` or `check` |
-| `changed` | publish: whether this run wrote a catalog commit |
-| `catalog-commit` | publish: the catalog commit this run wrote; the head it read when it wrote nothing; empty with `skip` and a dry run |
+| `decision` | check: `pass` or `refuse`; link: `link` or `none`; publish: `publish`, `unchanged`, `history` or `skip`; render: `render` |
+| `changed` | whether this run wrote a catalog commit; `false` for every command but publish |
+| `catalog-commit` | publish: the catalog commit this run wrote; empty when it wrote none |
 | `link` | link: the link as one line of JSON; empty when there is none |
 | `name` | the installer’s name in the catalog |
 | `script-path` | `catalog/<name>/install.sh` |
@@ -96,15 +95,17 @@ The decisions:
 | `decision` | Meaning | `changed` | `catalog-commit` |
 |:--|:--|:--|:--|
 | `publish` | wrote the installer, the record or the version file; in a dry run, would have | `true`, `false` in a dry run | the new commit; empty in a dry run |
-| `unchanged` | the catalog holds this very installer, record and version file, or the installer of this release by a newer action version | `false` | the head of `main` that holds it |
-| `backport` | the catalog installs a newer release: this older one is listed in `history/<name>/`, or was already | `true` when it wrote the version file, else `false` | the new commit, or the head that holds it; empty in a dry run |
-| `skip` | a prerelease, by its tag or on GitHub | `false` | empty |
-| `link` | `command: link` printed the link, or said why there is none | | |
-| `render` | `command: render` wrote the installer to `script-file` | | |
-| `check` | `command: check` passed; a refusal fails the step | | |
+| `unchanged` | the catalog holds this very installer, record and version file, or the installer of this release by a newer action version | `false` | empty |
+| `history` | the catalog installs a newer release: this older one is listed in `history/<name>/`, or was already | `true` when it wrote the version file, else `false` | the new commit; empty when it wrote none and in a dry run |
+| `skip` | a prerelease, by its tag or on GitHub, or a draft | `false` | empty |
+| `link` | `command: link` printed the link | `false` | |
+| `none` | `command: link` gave no link and said why | `false` | |
+| `render` | `command: render` wrote the installer to `script-file` | `false` | |
+| `pass` | `command: check` passed | `false` | |
+| `refuse` | `command: check` refused: the step fails | `false` | |
 
-A failure sets no outputs: the step fails, and an `::error::` annotation
-names the reason. [Troubleshooting](/troubleshooting/) lists them.
+A failure sets no outputs, but for `refuse` of `check`: the step fails, and
+an `::error::` annotation names the reason. [Troubleshooting](/troubleshooting/) lists them.
 
 Use the outputs in a later step:
 
@@ -371,12 +372,13 @@ of `#Link`:
 
 It takes the inputs of `publish` that shape the installer, `name`,
 `since`, `config`, `ids` and `tag`, and `catalog-url` and `link-file`.
-There is no link, no file and an empty output for a private repository, a
-tag that is not a stable `vX.Y.Z`, or a release that is missing, a draft or
-a prerelease; the step logs why and stays green.
+An empty `tag` is the latest stable release. There is no link, no file, an
+empty output and the decision `none` for a private repository, a tag that
+is not a stable `vX.Y.Z`, or a release that is missing, a draft or a
+prerelease; the step logs why and stays green.
 
 ```text
-install-action link --catalog-url URL --tag TAG [--repository OWNER/NAME]
+install-action link --catalog-url URL [--tag TAG] [--repository OWNER/NAME]
                     [--name NAME] [--since TAG] [--config PATH] [--ids ID,...]
                     [--output FILE]
 install-action link --hub DIR --catalog-url URL [--output FILE]
@@ -385,8 +387,10 @@ install-action link --hub DIR --catalog-url URL [--output FILE]
 `--hub` reads the records of a working copy of the catalog, of both
 schemas, and prints `#HubLinks`: the links of every record by
 `repository_id`, each with its `repository` and the `since` of its record;
-a repository with several names gives the one whose record has the newest
-tag.
+a repository with several names gives the link of its main one, the rule
+of every hub: the name equal to the repository's name, case aside, else
+the one whose record has the newest tag, a tie by the order of the names;
+a notice on stderr names the others.
 
 ## The check
 
@@ -441,8 +445,9 @@ the root (`.` by default):
   is named after its `tag` and has the record’s `repository_id`, or
   `install.<layout>.sh`;
 - the file of the record’s tag agrees with the record: `repository_id`,
-  `tag`, `sha`, `published_at`, `slogan`, `links.release`, `publisher`,
-  `platforms` and `layout`;
+  `tag`, `sha`, `published_at`, `slogan`, `links.release`, `notes` (the
+  record's `changelog` neighbour, `url` and `slogan`), `profile`,
+  `publisher`, `platforms` and `layout`;
 - the `installer` of each version exists, is an installer of the same
   name, has the version’s layout, and its `since` is no later than the tag;
 - a history without a record is a refusal: revoking a name removes both.

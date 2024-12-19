@@ -348,7 +348,7 @@ release again and rewrites the record: the way to bring a new description,
 new topics or a new release title to the catalog without a release, since
 the catalog doesn’t follow the repository. Publishing an older tag adds its
 version to `history/<name>/`, `chore(maintainer): list v0.6.0`, and leaves
-the current installer as it is: a `backport`. A rerun is always safe: the
+the current installer as it is: the decision `history`. A rerun is always safe: the
 same release and action give the same bytes, `unchanged`.
 
 To try a publication first, a workflow of your own can pass `dry-run: true`

@@ -14,10 +14,10 @@ action’s own directories of the catalog, `catalog/<name>/` and
 
 ## 1. The inputs
 
-The action checks its inputs: `token`, `catalog-repository` and the tag are
-required (`tag`, or `source-tag`, its name before v0.3.1, which defaults to
-`github.ref_name`; `tag` wins when both are set), `name` must be a valid
-catalog name, `since` a release tag no later than the tag, `dry-run` is
+The action checks its inputs: `token` and `catalog-repository` are
+required; the tag is the input `tag`, and an empty one is the latest stable
+release of the repository (published, neither a draft nor a prerelease),
+read through the API; `name` must be a valid catalog name, `since` a release tag no later than the tag, `dry-run` is
 `true` or `false`. `dist` is refused: since v0.3.1 the model is the one of
 `.goreleaser.yml` at the tag, checked against the release. A usage error
 exits with code 2.
@@ -32,8 +32,10 @@ With `github-token`, the workflow’s own token by default, the action reads
 the GitHub release of the tag in the workflow’s repository:
 
 - a release GitHub marks as a prerelease is a `skip` too, with a notice;
-- a draft fails: publish it first;
+- a draft is a `skip` with a notice: publish it, then run the job again;
 - a missing release fails: the job ran before GoReleaser published it.
+  GitHub shows a draft only to a token that may push to the repository; to
+  any other token a draft is a missing release.
 
 Then it reads the project’s GoReleaser configuration at the tag through
 the API: the first of `.goreleaser.yml`, `.goreleaser.yaml`,
@@ -184,7 +186,7 @@ and the installer agrees with it, as
 |:--|:--|
 | empty | `publish`: writes the installer and the record |
 | a record of another repository id, or none readable | `publish`: replaces what is there, with a notice: the gate gave the name to this repository |
-| a whole pair of a newer release | `backport`: writes the file of this version into `history/<name>/`, or nothing when it is there; the record stays |
+| a whole pair of a newer release | `history`: writes the file of this version into `history/<name>/`, or nothing when it is there; the record stays |
 | a whole pair of this release by a newer action version | `unchanged`: success, a notice, nothing written |
 | the bytes this run would write, and the version file | `unchanged`: success, nothing written |
 | a pair of this release or an older one, by this or an older version | `publish`: writes what differs, the version file too |
@@ -245,7 +247,7 @@ What the action has seen is a publication: the release it checked. The range is 
   a file the installer would ask for, and when the record it replaces is of
   another layout and not older than the claim.
 - **A late publication** of an older release, under a record of a newer
-  tag, is a `backport`, which lists it in the history; but when its layout
+  tag, is a `history`, which lists it in the history; but when its layout
   differs from the record’s and it is not older than the record’s
   `since`, the range is wrong about it:
   the run writes nothing and fails with
@@ -272,7 +274,7 @@ repository id, left by an earlier owner of the name, are deleted too.
 
 An older tag, published after a newer one, writes only its version file,
 and the installer of its layout when no saved one installs it, in a
-commit `chore(<name>): list <tag>`; the decision is `backport`. A version
+commit `chore(<name>): list <tag>`; the decision is `history`. A version
 file of the same tag with another `sha` is a refusal: a tag is never
 moved. [The hubs](/hubs/#the-history) has the rest.
 
@@ -327,7 +329,7 @@ logs the installer, the record and the version file as diffs against the
 files in the catalog. The
 decision is the one a real run would take, a refusal of the gate included;
 `changed` is `false`, `catalog-commit` is empty for a `publish` and a
-`backport`, and the
+`history`, and the
 step summary says `(dry run)`.
 
 ## The log and the summary
@@ -370,8 +372,9 @@ the step outputs.
 
 The catalog installs stable releases only, and the installer installs the
 latest release by default: GitHub’s latest, which is never a prerelease or a
-draft. A prerelease is a `skip`, by its tag or by GitHub’s mark: a notice,
-a green job, and nothing written; `link` gives no link for it either. The
+draft. A prerelease or a draft is a `skip`, by its tag or by GitHub’s
+mark: a notice, a green job, and nothing written; `link` gives no link for
+it either (`decision: none`). The
 installer still installs a
 prerelease when its tag is given, `sh -s -- v1.3.0-rc.1`, if it is not
 before `since` and the release has the same file names.

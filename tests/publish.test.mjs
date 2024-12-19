@@ -46,7 +46,7 @@ after(() => gh.close())
 
 const logs = []
 const opts = (o = {}) => ({
-  sourceTag: TAG,
+  tag: TAG,
   callerRepository: SOURCE,
   catalog: CATALOG,
   ids: ['hello'],
@@ -61,7 +61,9 @@ const deps = () => ({
   wait: async () => {},
 })
 const run = (o, d = {}) => publish(opts(o), { ...deps(), ...d })
-const warnings = () => logs.filter((l) => l.startsWith('warning: '))
+// these runs pass no links: the warning about it is told by its own test
+const NO_LINKS = 'warning: links: none given; the record goes without neighbors'
+const warnings = () => logs.filter((l) => l.startsWith('warning: ') && l !== NO_LINKS)
 const RECORD = 'catalog/hello/index.json'
 const SCRIPT = 'catalog/hello/install.sh'
 const record = () => JSON.parse(gh.file(RECORD))
@@ -164,7 +166,7 @@ test('the model is held against the published release: each archive an asset, it
   // sha512: the archives are hashed here, whatever the digests say
   gh.release(SOURCE, 'v1.2.4', variant('v1.2.4', { algorithm: 'sha512' }))
   gh.requests.length = 0
-  assert.equal((await run({ sourceTag: 'v1.2.4', dryRun: true })).decision, 'publish')
+  assert.equal((await run({ tag: 'v1.2.4', dryRun: true })).decision, 'publish')
   assert.equal(gh.requests.filter((r) => r.url.startsWith('/storage/')).length, platforms + 1)
   assert.equal(gh.commits.length, 1)
 })
@@ -175,7 +177,7 @@ test('a rerun of the same release with the same action writes nothing', async ()
   const out = await run()
   assert.equal(out.decision, 'unchanged')
   assert.equal(out.changed, false)
-  assert.equal(out['catalog-commit'], gh.head().oid)
+  assert.equal(out['catalog-commit'], '', 'nothing committed: no commit to name')
   assert.equal(gh.commits.length, commits)
 })
 
@@ -204,12 +206,12 @@ test('the whole pair of the same release by a newer action is kept', async () =>
   assert.ok(logs.includes('notice: catalog/hello holds the installer of v1.2.3 by octomation/install-action@v0.2.0, newer than octomation/install-action@v0.1.0; nothing to do. The input since v1.0.0 is not applied: publish v1.2.3 with octomation/install-action@v0.2.0 or a newer version to apply it'))
 })
 
-test('an older release than the catalog installs is a backport: the file of its version in the history, the record stays', async () => {
+test('an older release than the catalog installs goes into the history: the file of its version in the history, the record stays', async () => {
   await run()
   const pair = [gh.file(RECORD), gh.file(SCRIPT)]
   gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
-  const out = await run({ sourceTag: 'v1.2.2' })
-  assert.equal(out.decision, 'backport')
+  const out = await run({ tag: 'v1.2.2' })
+  assert.equal(out.decision, 'history')
   assert.equal(out.changed, true)
   assert.deepEqual([gh.file(RECORD), gh.file(SCRIPT)], pair, 'the record and the installer stay')
   assert.equal(gh.head().message.split('\n')[0], 'chore(hello): list v1.2.2')
@@ -221,7 +223,7 @@ test('an older release than the catalog installs is a backport: the file of its 
   assert.ok(logs.some((l) => /installs octomation\/hello v1\.2\.3; v1\.2\.2 is older: this run writes its version into history\/hello\/, the record stays/.test(l)))
   // again: nothing to write
   const commits = gh.commits.length
-  assert.equal((await run({ sourceTag: 'v1.2.2' })).decision, 'backport')
+  assert.equal((await run({ tag: 'v1.2.2' })).decision, 'history')
   assert.equal(gh.commits.length, commits)
 })
 
@@ -233,7 +235,7 @@ test('a new layout saves the installer of the old one in the history, and the ol
   const oldLayout = record().layout
   gh.release(SOURCE, 'v1.3.0', variant('v1.3.0', { wrap: false }))
   now = new Date('2026-12-02T00:00:00Z')
-  assert.equal((await run({ sourceTag: 'v1.3.0' }, at)).decision, 'publish')
+  assert.equal((await run({ tag: 'v1.3.0' }, at)).decision, 'publish')
   assert.notEqual(record().layout, oldLayout)
   const old = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(old.installer, `history/hello/install.${oldLayout}.sh`)
@@ -244,7 +246,7 @@ test('a new layout saves the installer of the old one in the history, and the ol
   assert.equal(cur.listed_at, '2026-12-02T00:00:00Z')
   // the layout comes back: the saved installer of the old layout is still used by v1.2.3
   gh.release(SOURCE, 'v1.4.0', retagged('v1.4.0'))
-  assert.equal((await run({ sourceTag: 'v1.4.0' })).decision, 'publish')
+  assert.equal((await run({ tag: 'v1.4.0' })).decision, 'publish')
   assert.equal(record().layout, oldLayout)
   assert.equal(JSON.parse(gh.file('history/hello/v1.2.3.json')).installer, `history/hello/install.${oldLayout}.sh`, 'v1.2.3 is older than since v1.4.0')
   assert.match(JSON.parse(gh.file('history/hello/v1.3.0.json')).installer, /^history\/hello\/install\.[0-9a-f]{64}\.sh$/)
@@ -295,22 +297,43 @@ test('the same tag again with other inputs that change the artifact is refused',
   assert.deepEqual(record().binaries, ids)
 })
 
-test('a prerelease, by its tag or on GitHub, is skipped', async () => {
-  let out = await run({ sourceTag: 'v1.2.3-rc.1' })
+test('a prerelease, by its tag or on GitHub, and a draft are skipped', async () => {
+  let out = await run({ tag: 'v1.2.3-rc.1' })
   assert.equal(out.decision, 'skip')
   gh.releases.clear()
   gh.release(SOURCE, TAG, releaseFiles(), { prerelease: true })
   out = await run()
   assert.equal(out.decision, 'skip')
   assert.ok(logs.some((l) => /is a prerelease on GitHub/.test(l)))
+  gh.releases.clear()
+  gh.release(SOURCE, TAG, releaseFiles(), { draft: true })
+  out = await run()
+  assert.deepEqual([out.decision, out.changed, out['catalog-commit']], ['skip', false, ''])
+  assert.ok(logs.some((l) => /the release is a draft/.test(l)))
   assert.equal(gh.file(SCRIPT), null)
+})
+
+test('an empty tag is the latest stable release of the repository: no draft, no prerelease', async () => {
+  gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
+  gh.release(SOURCE, 'v1.3.0', retagged('v1.3.0'), { prerelease: true })
+  gh.release(SOURCE, 'v1.4.0', retagged('v1.4.0'), { draft: true })
+  gh.release(SOURCE, 'v1.5.0-rc.1', retagged('v1.5.0-rc.1'))
+  const out = await run({ tag: '' })
+  assert.equal(out.version, TAG)
+  assert.ok(logs.includes(`tag: empty input, the latest stable release of ${SOURCE} is ${TAG}`))
+  gh.releases.clear()
+  await assert.rejects(run({ tag: '' }), /octomation\/hello has no stable vX\.Y\.Z release to publish/)
+})
+
+test('no links is a warning, and the record goes without neighbors', async () => {
+  await run()
+  assert.ok(logs.includes(NO_LINKS))
+  assert.equal('neighbors' in record(), false)
 })
 
 test('what the release lacks is refused before anything is written', async () => {
   gh.releases.clear()
   await assert.rejects(run(), /no published release v1\.2\.3; run the installer job after GoReleaser/)
-  gh.release(SOURCE, TAG, releaseFiles(), { draft: true })
-  await assert.rejects(run(), /no published release/)
   gh.release(SOURCE, TAG, releaseFiles({ 'hello-v1.2.3-linux-armv7.tar.gz': null }))
   await assert.rejects(run(), /the release has no hello-v1\.2\.3-linux-armv7\.tar\.gz, which the model of \.goreleaser\.yml at v1\.2\.3 names; the installer would download nothing/)
   gh.release(SOURCE, TAG, releaseFiles({ [SUMS]: null }))
@@ -337,13 +360,13 @@ test('without dist the configuration is read at the tag, the first of the names 
   assert.equal(gh.commits.length, 1)
 })
 
-test('the configuration is read again on each run: unchanged, repair, backport, retry', async () => {
+test('the configuration is read again on each run: unchanged, repair, history, retry', async () => {
   assert.equal((await run()).decision, 'publish')
   assert.equal((await run()).decision, 'unchanged')
   gh.push({ [SCRIPT]: null }, 'lost')
   assert.equal((await run()).decision, 'publish')
   gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
-  assert.equal((await run({ sourceTag: 'v1.2.2' })).decision, 'backport')
+  assert.equal((await run({ tag: 'v1.2.2' })).decision, 'history')
   gh.moveBeforeCommit = 2
   assert.equal((await run({ publisher: 'octomation/install-action@v0.1.1' })).decision, 'publish')
   assert.equal(installer().generator, 'octomation/install-action@v0.1.1')
@@ -363,7 +386,7 @@ test('a release decides nothing: a template in skip or checksum.disable is refus
       const files = retagged(tag)
       files.config = config
       gh.release(SOURCE, tag, files)
-      await assert.rejects(run({ sourceTag: tag }), re, tag)
+      await assert.rejects(run({ tag: tag }), re, tag)
     }
   }
   assert.equal(gh.commits.length, 1)
@@ -405,7 +428,7 @@ test('usage errors: the caller, the catalog, the name, the tag', async () => {
     [{ catalog: 'a/b/c' }, /catalog-repository a\/b\/c/],
     [{ catalog: '' }, /catalog-repository is required/],
     [{ name: 'A' }, /kebab-case/],
-    [{ sourceTag: 'main' }, /release tags look like vX\.Y\.Z/],
+    [{ tag: 'main' }, /release tags look like vX\.Y\.Z/],
   ]) {
     await assert.rejects(run(o), (err) => err instanceof UsageError && re.test(err.message), String(re))
   }
@@ -736,7 +759,7 @@ async function publishOther(tag, files = retagged(tag)) {
   gh.release(OTHER, tag, files)
   gh.repo(OTHER, { id: 5 })
   gh.variables = [registry({ hello: 5 })]
-  assert.equal((await run({ callerRepository: OTHER, sourceTag: tag, name: 'hello' })).decision, 'publish')
+  assert.equal((await run({ callerRepository: OTHER, tag: tag, name: 'hello' })).decision, 'publish')
   gh.variables = [registry()]
   logs.length = 0
 }
@@ -757,14 +780,14 @@ test('a renamed or moved repository keeps its directory: the record holds its id
   const moved = 'octolab/hello'
   gh.release(moved, 'v1.2.4', retagged('v1.2.4'))
   gh.repo(moved)
-  const out = await run({ callerRepository: moved, sourceTag: 'v1.2.4', name: 'hello' })
+  const out = await run({ callerRepository: moved, tag: 'v1.2.4', name: 'hello' })
   assert.equal(out.decision, 'publish')
   assert.equal(installer().source, moved)
   assert.equal(record().repository, moved)
   assert.ok(!logs.some((l) => /holds the installer of/.test(l)))
 })
 
-test('after a rename on GitHub, the pair stays whole: an older tag is a backport into the history, the next one keeps since and the new name', async () => {
+test('after a rename on GitHub, the pair stays whole: an older tag goes into the history, the next one keeps since and the new name', async () => {
   await run()
   const moved = 'octolab/hello'
   // GitHub answers the old name with the renamed repository; install.sh keeps the old name
@@ -773,10 +796,10 @@ test('after a rename on GitHub, the pair stays whole: an older tag is a backport
   gh.release(moved, 'v1.2.4', retagged('v1.2.4'))
   logs.length = 0
   const commits = gh.commits.length
-  assert.equal((await run({ callerRepository: moved, sourceTag: 'v1.2.2', name: 'hello' })).decision, 'backport')
+  assert.equal((await run({ callerRepository: moved, tag: 'v1.2.2', name: 'hello' })).decision, 'history')
   assert.equal(gh.commits.length, commits + 1, 'the file of v1.2.2')
   assert.equal(record().repository, SOURCE, 'the record stays')
-  const out = await run({ callerRepository: moved, sourceTag: 'v1.2.4', name: 'hello' })
+  const out = await run({ callerRepository: moved, tag: 'v1.2.4', name: 'hello' })
   assert.equal(out.decision, 'publish')
   assert.equal(record().since, TAG, 'the layout holds: since stays')
   assert.equal(installer().since, TAG)
@@ -831,14 +854,14 @@ test('a damaged pair of a newer action is written again, with a warning', async 
 
 test('a damaged pair under a newer tag fails: rerun the release of that tag', async () => {
   gh.release(SOURCE, 'v1.2.4', retagged('v1.2.4'))
-  await run({ sourceTag: 'v1.2.4' })
+  await run({ tag: 'v1.2.4' })
   gh.push({ [SCRIPT]: null }, 'the installer goes')
   const commits = gh.commits.length
   await assert.rejects(run(), (err) => err instanceof RefusedError && /^catalog\/hello holds the record of v1\.2\.4, newer than v1\.2\.3, and the pair is not whole: catalog\/hello: no install\.sh\. This run cannot make the installer of v1\.2\.4: rerun the release of v1\.2\.4$/.test(err.message))
   assert.equal(gh.commits.length, commits)
   // the rerun of v1.2.4 repairs it
-  assert.equal((await run({ sourceTag: 'v1.2.4' })).decision, 'publish')
-  assert.equal((await run()).decision, 'backport')
+  assert.equal((await run({ tag: 'v1.2.4' })).decision, 'publish')
+  assert.equal((await run()).decision, 'history')
 })
 
 test('the gate is read again at each attempt: one that changes between two refuses', async () => {
@@ -856,7 +879,7 @@ test('the gate is read again at each attempt: one that changes between two refus
 async function release(tag, files, o = {}) {
   gh.release(SOURCE, tag, files)
   logs.length = 0
-  const out = await run({ sourceTag: tag, ...o })
+  const out = await run({ tag: tag, ...o })
   return { out, record: record() }
 }
 
@@ -936,9 +959,9 @@ test('layouts A, B, A with B never published: the claim, the late B, the correct
   }
   assert.equal(refused?.status, 1)
   assert.equal(refused.stderr, 'hello: error: this installer installs hello from v1.2.0; older releases are at http://127.0.0.1:9/octomation/hello/releases\n')
-  // and stays unchanged on the next run; B is a backport now
+  // and stays unchanged on the next run; B goes into the history now
   assert.equal((await release('v1.2.0', A2)).out.decision, 'unchanged')
-  assert.equal((await release('v1.1.0', B)).out.decision, 'backport')
+  assert.equal((await release('v1.1.0', B)).out.decision, 'history')
 })
 
 test('a name that came from another repository starts at its own tag, whatever its layout', async () => {
@@ -963,7 +986,7 @@ test('a claim is refused later than the tag, with a release in the range that la
   await release('v1.0.0', retagged('v1.0.0'))
   await release('v1.1.0', variant('v1.1.0', { algorithm: 'sha512' }))
   gh.release(SOURCE, 'v1.2.0', retagged('v1.2.0'))
-  await assert.rejects(run({ sourceTag: 'v1.2.0', since: 'v1.0.0' }), (err) => err.message === 'since v1.0.0: the installer of v1.1.0 in catalog/hello is of another layout than v1.2.0, and v1.1.0 is not older than v1.0.0; set since to a release after v1.1.0')
+  await assert.rejects(run({ tag: 'v1.2.0', since: 'v1.0.0' }), (err) => err.message === 'since v1.0.0: the installer of v1.1.0 in catalog/hello is of another layout than v1.2.0, and v1.1.0 is not older than v1.0.0; set since to a release after v1.1.0')
   // a claim after it is the project's word
   const r = await release('v1.2.0', retagged('v1.2.0'), { since: 'v1.2.0' })
   assert.equal(r.record.since, 'v1.2.0')

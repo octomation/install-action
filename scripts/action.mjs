@@ -12,10 +12,12 @@ import { fileURLToPath } from 'node:url'
 
 import { RefusedError, UsageError } from './artifacts.mjs'
 import { renderCommand, splitIds } from './cli.mjs'
+import { client } from './github.mjs'
+import { REPOSITORY } from './installer.mjs'
 import { link } from './link.mjs'
 import { fromEnv } from './offline.mjs'
 import { preview } from './preview.mjs'
-import { publish } from './publish.mjs'
+import { latestRelease, publish } from './publish.mjs'
 import { scriptPath } from './record.mjs'
 
 // VERSION is the action's own version, from package.json: the Publisher of
@@ -55,9 +57,9 @@ const boolean = (name, env) => {
   return v === 'true'
 }
 
-// tagOf is the released tag: the input tag, else source-tag, its name
-// before v0.3.1, which defaults to the ref of the workflow.
-const tagOf = (env) => input('tag', env) || input('source-tag', env)
+// The input tag is the released tag; empty, publish, link and render take
+// the latest stable release of the repository, read through the API.
+const tagOf = (env) => input('tag', env)
 
 export async function main(env = process.env, deps = {}) {
   const command = input('command', env) || 'publish'
@@ -73,7 +75,6 @@ export async function main(env = process.env, deps = {}) {
     switch (command) {
       case 'publish': {
         const missing = ['token', 'catalog-repository'].filter((n) => !input(n, env))
-        if (!tagOf(env)) missing.push('tag')
         if (missing.length) throw new UsageError(`publish needs the input(s): ${missing.join(', ')}`)
         if (input('dist', env)) throw new UsageError('publish takes no dist since v0.3.1: the model is the one of .goreleaser.yml at the tag, checked against the assets and the checksums of the release; remove the input and the upload of dist')
         const dryRun = boolean('dry-run', env)
@@ -81,7 +82,7 @@ export async function main(env = process.env, deps = {}) {
           {
             token: input('token', env),
             githubToken: input('github-token', env),
-            sourceTag: tagOf(env),
+            tag: tagOf(env),
             callerRepository: env.GITHUB_REPOSITORY,
             catalog: input('catalog-repository', env),
             repositoryId: env.GITHUB_REPOSITORY_ID,
@@ -119,7 +120,7 @@ export async function main(env = process.env, deps = {}) {
         )
         if (!r.link) {
           console.log(`::notice::${escape(`no link: ${r.why}`)}`)
-          writeOutputs({ decision: 'link', link: '' }, env)
+          writeOutputs({ decision: 'none', changed: false, link: '' }, env)
           break
         }
         const text = JSON.stringify(r.link)
@@ -130,7 +131,7 @@ export async function main(env = process.env, deps = {}) {
           mkdirSync(dirname(at(file)), { recursive: true })
           writeFileSync(at(file), `${text}\n`)
         }
-        writeOutputs({ decision: 'link', link: text }, env)
+        writeOutputs({ decision: 'link', changed: false, link: text }, env)
         break
       }
       case 'check': {
@@ -155,21 +156,28 @@ export async function main(env = process.env, deps = {}) {
           { warn: (m) => console.log(`::warning::${escape(m)}`), ...deps },
         )
         console.log(`preview of ${r.preview.project.name}, as the catalog would get it without the release:\n${JSON.stringify(r.preview, null, 2)}`)
-        writeOutputs({ decision: 'check', name: r.preview.project.name, 'script-path': scriptPath(r.preview.project.name) }, env)
+        writeOutputs({ decision: r.problems.length ? 'refuse' : 'pass', changed: false, name: r.preview.project.name, 'script-path': scriptPath(r.preview.project.name) }, env)
         if (r.problems.length) throw new RefusedError(`check refuses:\n${r.problems.join('\n')}`)
         break
       }
       case 'render': {
-        // the dist directory when given, else the release of source-tag
+        // the dist directory when given, else the release of the tag: the
+        // latest stable one when the input is empty
         const dist = input('dist', env)
-        const tag = tagOf(env)
-        if (!dist && !tag) throw new UsageError('render needs the dist or the tag input')
+        const repository = input('repository', env) || env.GITHUB_REPOSITORY
+        let tag = tagOf(env)
+        if (!dist && !tag) {
+          if (!REPOSITORY.test(repository || '')) throw new UsageError(`render needs the dist or the tag input, or the repository (owner/name) to read its latest release, not ${repository || 'none'}`)
+          tag = await latestRelease((deps.sourceClient || client(input('github-token', env))).rest, repository)
+          if (!tag) throw new RefusedError(`${repository} has no stable vX.Y.Z release to render`)
+          console.log(`tag: empty input, the latest stable release of ${repository} is ${tag}`)
+        }
         const { script, model, name, since } = await renderCommand(
           {
             dist: at(dist),
             release: dist ? '' : tag,
             config: dist ? '' : input('config', env),
-            repository: input('repository', env) || env.GITHUB_REPOSITORY,
+            repository,
             name: input('name', env),
             ids: splitIds(input('ids', env)),
             since: input('since', env),
@@ -183,6 +191,7 @@ export async function main(env = process.env, deps = {}) {
         console.log(`wrote ${file}`)
         const out = {
           decision: 'render',
+          changed: false,
           name,
           'script-path': scriptPath(name),
           'script-file': file,

@@ -1,9 +1,11 @@
 // The release model: what an installer needs to know about the releases of
 // a project, and what GoReleaser built for one of them. scripts/config.mjs
 // makes the model from the GoReleaser configuration; the artifacts.json and
-// metadata.json GoReleaser writes to its dist directory (and uploads with
-// release.include_meta) are the witness it is compared with. Both go
-// through choose. See docs/content/model.md for the contract.
+// metadata.json GoReleaser writes to a local dist directory are the witness
+// render --dist and check compare it with (publish reads no dist: it holds
+// the model against the assets and the checksums of the published
+// release). Both go through choose. See docs/content/model.md for the
+// contract.
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'

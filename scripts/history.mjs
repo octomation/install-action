@@ -13,7 +13,7 @@
 // down to the neighbours and fields this catalog declares.
 
 import { RefusedError } from './artifacts.mjs'
-import { AXIS_VALUE, isLine, isUrl } from './core.mjs'
+import { isLine, isUrl } from './core.mjs'
 import { layoutOf } from './artifacts.mjs'
 import { readInstaller } from './installer.mjs'
 import { canonical, compareVersions, parseVersion, scriptPath } from './record.mjs'
@@ -34,55 +34,113 @@ const refuse = (message) => {
 
 // --- the neighbours -----------------------------------------------------------------
 
-// The neighbours this catalog shows and the fields it takes; the facts are
-// checked one by one.
-const SLOGAN = (s) => isLine(s) && [...s].length <= 48 && !/(^|[^.])\.$/.test(s)
-const COMMANDS = (xs) => {
-  if (!Array.isArray(xs)) return undefined
-  const good = xs.filter((c) => c && typeof c === 'object' && !Array.isArray(c) && typeof c.id === 'string' && AXIS_VALUE.test(c.id) && isLine(c.command) && c.command.length <= 512).map((c) => ({ id: c.id, command: c.command }))
-  return good.length ? good : undefined
-}
+// The rule every hub action applies to the links it is given, the same in
+// each: the keys are the neighbours the catalog declares, the rest (this
+// channel's own link, an undeclared channel, an unknown field of a link, a
+// command of an unknown id) goes silently; a link without a good url goes
+// whole, a bad command alone, a bad fact alone, each with a warning; then a
+// link is cut to the fields this catalog declares for its neighbour.
+
+// The neighbours this catalog shows and the fields it takes from each.
 export const DECLARED = {
-  brew: { install: COMMANDS, name: (s) => (isLine(s) && [...s].length <= 128 ? s : undefined), service: (b) => (typeof b === 'boolean' ? b : undefined) },
-  skills: {},
-  vanity: { install: COMMANDS },
-  changelog: { slogan: (s) => (SLOGAN(s) ? s : undefined) },
+  brew: ['install', 'name', 'service'],
+  skills: [],
+  vanity: ['install'],
+  changelog: ['slogan'],
+}
+// The ids of the open list of install commands; another id is skipped.
+export const COMMAND_IDS = ['brew', 'curl', 'go-install', 'go-get', 'claude', 'codex', 'skills', 'binary']
+
+const runes = (s) => [...s].length
+const STABLE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const PLATFORM = /^[a-z0-9]+\/[a-z0-9_]+$/
+const SKILL = /^[a-z0-9]+(-[a-z0-9]+)*$/
+// a skill name stays within the 64 characters the skills hub allows
+const SKILL_MAX = 64
+const PACKAGE = /^[a-z0-9]+([.@+-][a-z0-9]+)*$/
+const list = (re) => (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string' && re.test(x)) && new Set(v).size === v.length
+
+// The facts a link may carry, each checked alone.
+const FACTS = {
+  since: (v) => typeof v === 'string' && STABLE.test(v),
+  platforms: list(PLATFORM),
+  skills: (v) => list(SKILL)(v) && v.every((x) => x.length <= SKILL_MAX),
+  name: (v) => typeof v === 'string' && PACKAGE.test(v),
+  service: (v) => typeof v === 'boolean',
+  service_url: (v) => isLine(v) && runes(v) <= 512,
+  slogan: (v) => isLine(v) && runes(v) <= 48 && !/(^|[^.])\.$/.test(v),
+}
+
+// a link's url: https, one line, at most 2048 characters
+const goodUrl = (v) => typeof v === 'string' && isLine(v) && v.length <= 2048 && isUrl(v)
+
+// commandsOf keeps the commands of known ids whose command is good, in
+// their order: the list, or null when none is left or there is no list.
+function commandsOf(xs, at, warn) {
+  if (!Array.isArray(xs)) {
+    warn(`${at}.install: not a list; dropped`)
+    return null
+  }
+  const kept = []
+  for (const c of xs) {
+    if (!c || typeof c !== 'object' || Array.isArray(c) || typeof c.id !== 'string') {
+      warn(`${at}.install: an element without an id; dropped`)
+      continue
+    }
+    if (!COMMAND_IDS.includes(c.id)) continue
+    if (!(isLine(c.command) && runes(c.command) <= 512)) {
+      warn(`${at}.install: the ${c.id} command is not one line of at most 512 characters; dropped`)
+      continue
+    }
+    kept.push({ id: c.id, command: c.command })
+  }
+  return kept.length ? kept : null
 }
 
 // neighborsOf reads the input links: { neighbors, notes }, neighbors null
-// when nothing is left. warn names what it drops: a link without a good
-// url whole, a bad fact alone; an unknown field and an undeclared
-// neighbour, this channel's own link included, go silently.
+// when nothing is left. Empty, not JSON or not an object: no neighbors and
+// a warning.
 export function neighborsOf(input, warn = () => {}) {
-  if (input === undefined || input === null || input === '') return { neighbors: null, notes: null }
+  const none = { neighbors: null, notes: null }
+  if (input === undefined || input === null || input === '') {
+    warn('links: none given; the record goes without neighbors')
+    return none
+  }
   let links = input
   if (typeof input === 'string') {
     try {
       links = JSON.parse(input)
     } catch (err) {
       warn(`links: not JSON (${err.message}); the record goes without neighbors`)
-      return { neighbors: null, notes: null }
+      return none
     }
   }
   if (!links || typeof links !== 'object' || Array.isArray(links)) {
     warn('links: not a JSON object of hub to link; the record goes without neighbors')
-    return { neighbors: null, notes: null }
+    return none
   }
   const neighbors = {}
-  for (const [hub, facts] of Object.entries(DECLARED)) {
-    if (!(hub in links)) continue
+  for (const [hub, fields] of Object.entries(DECLARED)) {
     const l = links[hub]
-    if (!l || typeof l !== 'object' || Array.isArray(l) || !(typeof l.url === 'string' && isUrl(l.url))) {
-      warn(`links.${hub}: no https url; the link is dropped`)
+    if (l === undefined) continue
+    const at = `links.${hub}`
+    if (!l || typeof l !== 'object' || Array.isArray(l) || !goodUrl(l.url)) {
+      warn(`${at}: no https url of one line and at most 2048 characters; the link is dropped`)
       continue
     }
-    const out = { url: l.url }
-    for (const [fact, read] of Object.entries(facts)) {
-      if (!(fact in l)) continue
-      const v = read(l[fact])
-      if (v === undefined) warn(`links.${hub}.${fact}: not a value the record takes; the fact is dropped`)
-      else out[fact] = v
+    const good = { url: l.url }
+    if (l.install !== undefined) {
+      const install = commandsOf(l.install, at, warn)
+      if (install) good.install = install
     }
+    for (const [fact, ok] of Object.entries(FACTS)) {
+      if (l[fact] === undefined) continue
+      if (ok(l[fact])) good[fact] = l[fact]
+      else warn(`${at}.${fact}: not a value a link takes; the fact is dropped`)
+    }
+    // cut down to the fields this catalog declares for the neighbour
+    const out = { url: good.url }
+    for (const f of fields) if (good[f] !== undefined) out[f] = good[f]
     neighbors[hub] = out
   }
   const notes = neighbors.changelog ? { url: neighbors.changelog.url, ...(neighbors.changelog.slogan && { slogan: neighbors.changelog.slogan }) } : null
@@ -229,17 +287,26 @@ export function planHistory(opts) {
 
 // --- the check --------------------------------------------------------------------
 
-// COMMON are the fields the file of the record's tag shares with the record.
+// COMMON are the fields the file of the record's tag shares with the
+// record: [name, of the file, of the record]; notes of the file is the
+// changelog neighbour of the record, { url, slogan }.
+const same = (get) => [get, get]
 const COMMON = [
-  ['repository_id', (r) => r.repository_id],
-  ['tag', (r) => r.tag],
-  ['sha', (r) => r.sha],
-  ['published_at', (r) => r.published_at],
-  ['slogan', (r) => r.slogan ?? null],
-  ['links.release', (r) => r.links?.release],
-  ['publisher', (r) => r.publisher],
-  ['platforms', (r) => r.platforms],
-  ['layout', (r) => r.layout],
+  ['repository_id', ...same((r) => r.repository_id)],
+  ['tag', ...same((r) => r.tag)],
+  ['sha', ...same((r) => r.sha)],
+  ['published_at', ...same((r) => r.published_at)],
+  ['slogan', ...same((r) => r.slogan ?? null)],
+  ['links.release', ...same((r) => r.links?.release)],
+  [
+    'notes',
+    (v) => (v.notes ? { url: v.notes.url, ...(v.notes.slogan !== undefined && { slogan: v.notes.slogan }) } : null),
+    (r) => (r.neighbors?.changelog ? { url: r.neighbors.changelog.url, ...(r.neighbors.changelog.slogan !== undefined && { slogan: r.neighbors.changelog.slogan }) } : null),
+  ],
+  ['profile', ...same((r) => r.profile)],
+  ['publisher', ...same((r) => r.publisher)],
+  ['platforms', ...same((r) => r.platforms)],
+  ['layout', ...same((r) => r.layout)],
 ]
 
 // inspectHistory checks history/<name>/: { problems, warnings }. files maps
@@ -301,7 +368,7 @@ export async function inspectHistory({ name, files, record, script, vet, resolve
     else {
       const v = parse(files.get(f))
       if (v) {
-        const differ = COMMON.filter(([, get]) => JSON.stringify(get(v)) !== JSON.stringify(get(record))).map(([k]) => k)
+        const differ = COMMON.filter(([, ofFile, ofRecord]) => JSON.stringify(ofFile(v)) !== JSON.stringify(ofRecord(record))).map(([k]) => k)
         if (differ.length) problems.push(`${dir}/${f} does not agree with the record: ${differ.join(', ')}`)
       }
     }

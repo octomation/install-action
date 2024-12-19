@@ -105,10 +105,9 @@ in the history.
 | `since` | | the oldest release the installer installs, the project's word; empty: the action keeps its own |
 | `version-command` | | the command that prints the installed version, `maintainer version`; `check` runs it on a snapshot `dist`, `publish` writes it as given |
 | `notice` | | one line the catalog shows by the install command, at most 200 characters |
-| `tag` | | the released tag, `vX.Y.Z`, of a published release; empty: `source-tag` |
-| `source-tag` | `github.ref_name` | the name of `tag` before v0.3.1, still accepted |
+| `tag` | | the released tag, `vX.Y.Z`, of a published release; empty: the latest stable release, read through the API |
 | `links` | | `publish`: the links of the other hubs, the output of the job `links` of `cd.hub.yml`; kept as `neighbors` |
-| `link-file`, `catalog-url` | | `link`: the file the link is written to, and the https address of the catalog's site |
+| `link-file`, `catalog-url` | | `link`: the file the link is written to, and the https address of the catalog's site (an input of this channel: the action names no address of its own) |
 | `dist` | | `check`: a snapshot dist whose archive runs `version-command`; `render`: a dist to render from; `publish` refuses it |
 | `repository` | `github.repository` | `render` only: the repository of the release |
 | `catalog-repository` | | the catalog, `owner/name`: required to publish |
@@ -117,9 +116,9 @@ in the history.
 
 | Output | |
 |:-------|:--|
-| `decision` | `publish`, `unchanged`, `backport`, `skip`, `link`, `render` or `check`: see below |
+| `decision` | `check`: `pass` or `refuse`; `link`: `link` or `none`; `publish`: `publish`, `unchanged`, `history` or `skip`, see below; `render`: `render` |
 | `changed` | whether this run wrote a catalog commit |
-| `catalog-commit` | the catalog commit this run wrote; the head it read when it wrote nothing |
+| `catalog-commit` | the catalog commit this run wrote; empty when it wrote none |
 | `link` | `link` only: the link as one line of JSON; empty when there is none |
 | `name` | the installer's name in the catalog |
 | `script-path` | `catalog/<name>/install.sh` |
@@ -130,9 +129,10 @@ in the history.
 
 1. Checks the inputs (exit 2 on a usage error). A prerelease tag `vX.Y.Z-…`
    ends here, successfully, as `skip`.
-2. Reads the published release of the tag with `github-token`; a release
-   GitHub marks as a prerelease is a `skip` too, a draft or a missing
-   release fails. Reads the configuration at the tag through the API.
+2. Reads the published release of the tag with `github-token` (an empty
+   `tag`: the latest stable release); a release GitHub marks as a
+   prerelease, or a draft, is a `skip` too, a missing release fails. Reads
+   the configuration at the tag through the API.
 3. Makes the release model from the configuration, with the defaults of
    GoReleaser v2.20.3: one archive per platform (the most compatible
    variant, the most portable of several formats), its name with
@@ -160,7 +160,7 @@ in the history.
 | the same bytes, and the version file | `unchanged`: success, nothing written |
 | a pair of an older release, or of this one by an older action version | `publish` |
 | a whole pair of this release by a newer action version | `unchanged`: success, a notice, nothing written |
-| a whole pair of a newer release | `backport`: writes only `history/<name>/<tag>.json`, `chore(<name>): list <tag>` |
+| a whole pair of a newer release | `history`: writes only `history/<name>/<tag>.json`, `chore(<name>): list <tag>` |
 | a pair that is not whole, of this release or an older one | `publish`: writes it again, with a warning |
 | a pair that is not whole, of a newer release | failure: rerun the release of that tag |
 
@@ -285,11 +285,13 @@ icon as opaque files.
   every record of a catalog.
 - The catalog does not follow the repositories: a new description or new
   topics reach it when the project publishes again, a new release or the
-  same tag by hand.
+  same tag by hand. [The hubs](https://install-action.octolab.org/hubs/#promises-and-trade-offs)
+  lists what the hub promises and what it doesn't.
 - [`skills/install-action/`](skills/install-action/) connects a project:
   the hub blocks of `AGENTS.md`, `cd.hub.yml`, the job `hub`, `hub-check`,
-  and what is left to the owner of the catalog; its `revoke.mjs` takes a
-  name out of the catalog for its owner. Until it is on the skills hub,
+  and what is left to the owner of the catalog; its `revoke.mjs`,
+  `node revoke.mjs <name>... --reason <text> [--hub <dir>] [--dry-run] [--no-push]`,
+  takes names out of the catalog for its owner. Until it is on the skills hub,
   copy it:
 
   ```bash

@@ -46,8 +46,13 @@ Inputs, only when needed, the same for `check`, `link` and `publish`:
 repository name is taken or doesn't fit). A second run without them keeps the
 values the areas hold.
 
-The areas call the action pinned by the commit of its tag. In the repository
-of install-action itself (`action.yml` at the root, `origin` fetching and
+The areas call the action pinned by the commit of its tag, with the version
+in a comment (`@<sha> # vX.Y.Z`), and the npx command of the block
+`hub:install` takes the same commit (`#<sha> … # vX.Y.Z`): the script resolves the
+tag of this skill's version with `git ls-remote` at every run. Without the
+network or the tag it writes the tag, marked on the same line
+(`octomation/install-action@vX.Y.Z # pin: sha after release`), and says so;
+the next run with the network pins the commit. In the repository of install-action itself (`action.yml` at the root, `origin` fetching and
 pushing to github.com/octomation/install-action) they call it by path,
 `uses: ./`: the code of the release commit, which no SHA of that commit can
 name.
@@ -120,25 +125,61 @@ id, an archive of the model the release lacks or whose sum differs from the
 checksums file, the record itself. When the hub does not admit the name, the
 message carries the command for an owner of the hub's organization. Print it;
 run it only with the owner's OK. Then rerun the failed job:
-`gh run rerun <run-id> --failed`. A prerelease tag is skipped, not refused.
+`gh run rerun <run-id> --failed`. A prerelease or a draft is skipped
+(`decision: skip`, a green step), not refused.
 
 To publish a released tag again (the card after a change of the repository,
 or an older tag into the history): run the `Hubs` workflow by hand with the
-tag; empty means the latest stable release.
+tag; empty means the latest stable release. The decision says what happened:
+`publish` (a new version, or the record changed), `unchanged` (nothing new,
+no commit), `history` (an older tag: only its file in `history/<name>/`),
+`skip`.
 
-## 4. Revoke
+## 4. Promises and trade-offs
 
-Only when an owner of the hub's organization asks, with their own `gh`:
+What the hub promises, and what it doesn't; tell the user when it matters:
+
+1. The hub does not follow the repository: a change of the description,
+   topics, website, archived flag, name or release text reaches the card
+   only when the project publishes again (the `Hubs` workflow by hand, empty
+   tag = latest stable release).
+2. What the record says about the neighbours is what the publisher passed at
+   the time of publishing; it may differ from the neighbour catalog (a
+   publish failed there, the neighbour was revoked). Publishing again fixes
+   it.
+3. No data about a neighbour, no neighbour block: a missing link is not an
+   error for the record, the build or the publish.
+4. A revoked name disappears from the catalog: its record, its installer and
+   its history, and the hub serves nothing at `/<name>` after the deploy. An
+   installer already downloaded is revoked by the means of its ecosystem,
+   and a shell script has none: it stays the user's.
+5. The App token of the publish step is minted without `permission-*` and
+   gets all the permissions of the App installation: it needs them to read
+   the admission variable `PUB_INSTALL`. The risk is accepted: every
+   publisher is in the owner's own organizations.
+
+## 5. Revoke
+
+Only when an owner of the hub's organization asks, with their own `gh`
+(writing organization variables needs `admin:org`):
 
 ```sh
-node <this skill>/scripts/revoke.mjs --name <name> --reason "<why>" --dry-run
-node <this skill>/scripts/revoke.mjs --name <name> --reason "<why>" [--hub <clone of the hub>]
+node <this skill>/scripts/revoke.mjs <name>... --reason <text> [--hub <dir>] [--dry-run] [--no-push]
 ```
 
-It takes the name out of `PUB_INSTALL`, then deletes `catalog/<name>/` and
-`history/<name>/` in one commit after the hub's own check, the reason in the
-message, and pushes it. A rerun finishes an interrupted run. Show the dry run
-to the owner first; run it only with their OK.
+`--hub` is a local clone of the hub; without it the script clones the hub
+into a temporary folder. `--dry-run` prints the plan (the change of
+`PUB_INSTALL`, the directories removed, the commit message) and writes
+nothing; without it the script acts. `--no-push` commits in the clone and
+does not push; a run without it pushes that commit. The extra of this
+channel: `--hub-repository <owner/name>`, the hub, `octolab/install` by
+default.
+
+It takes the names out of `PUB_INSTALL` and reads the variable back, then
+deletes `catalog/<name>/` and `history/<name>/` in one commit after the hub's
+own check, the reason in the message, and pushes it. A rerun finishes an
+interrupted run. Show the dry run to the owner first; run it only with their
+OK.
 
 ## Getting this skill
 

@@ -189,7 +189,8 @@ function changesOf(files, current) {
 
 // --- since: how far back the installer goes -------------------------------------------
 
-// releasesOf lists the releases of the source repository, every page.
+// releasesOf lists the stable releases of the source repository, every
+// page: published, neither a draft nor a prerelease, a tag vX.Y.Z.
 async function releasesOf(rest, repository) {
   const all = []
   for (let page = 1; page <= 50; page++) {
@@ -199,6 +200,14 @@ async function releasesOf(rest, repository) {
     if (res.length < 100) break
   }
   return all.filter((r) => !r.draft && !r.prerelease && parseVersion(r.tag_name))
+}
+
+// latestRelease is the tag of the newest stable release of a repository,
+// the tag of a run with an empty input tag; null when it has none. A tag
+// without its release is not one: the installer needs the release.
+export async function latestRelease(rest, repository) {
+  const tags = (await releasesOf(rest, repository)).map((r) => r.tag_name)
+  return tags.sort(compareVersions).at(-1) ?? null
 }
 
 // checkClaim refuses a since the project claims, before anything is read in
@@ -268,8 +277,18 @@ const sourceCommit = (rest, repository, tag) => tagCommit(rest, repository, tag)
 export async function load(opts, deps = {}) {
   const src = deps.sourceClient || client(opts.githubToken)
   const caller = opts.callerRepository
-  const tag = opts.sourceTag
-  const release = await sourceRelease(src.rest, caller, tag)
+  const tag = opts.tag
+  const release = await src.rest('GET', `/repos/${encodePath(caller)}/releases/tags/${encodePath(tag)}`)
+  // a draft or a prerelease is no release the catalog installs: nothing to
+  // publish, and no failure. GitHub answers a draft's tag with 404; the
+  // list of releases shows drafts to a token that may push
+  const draft = `${caller} ${tag}: the release is a draft: the installer installs published stable releases only`
+  if (!release) {
+    const listed = await src.rest('GET', `/repos/${encodePath(caller)}/releases?per_page=100`)
+    if (Array.isArray(listed) && listed.some((r) => r.draft && r.tag_name === tag)) return { skip: draft }
+    refuse(`${caller}: no published release ${tag}; run the installer job after GoReleaser has published it`)
+  }
+  if (release.draft) return { skip: draft }
   if (release.prerelease) return { skip: `${caller} ${tag} is a prerelease on GitHub: the installer installs stable releases only` }
   const source = await sourceConfig(src.rest, caller, tag, opts.config)
   const cue = deps.cue || (() => ensureCue())
@@ -312,7 +331,8 @@ export function checkedVersionCommand({ command, binaries, warn, log = () => {} 
 
 // --- publish ------------------------------------------------------------------------
 
-// publish runs one publication. opts: sourceTag, callerRepository,
+// publish runs one publication. opts: tag (empty: the latest stable
+// release of the caller), callerRepository,
 // repositoryId, catalog, name, since, versionCommand, notice, config, ids,
 // links, githubToken, token, dryRun, publisher. deps replace the API
 // clients, cue, the clock (now),
@@ -330,7 +350,7 @@ export async function publish(opts, deps = {}) {
   const cue = deps.cue || (() => ensureCue())
   const catalog = opts.catalog
   const caller = opts.callerRepository
-  const tag = opts.sourceTag
+  let tag = opts.tag
   const claim = opts.since || ''
   const publisher = opts.publisher || 'octomation/install-action'
   if (!REPOSITORY.test(caller || '')) throw new UsageError(`the caller repository ${caller} is not owner/name`)
@@ -338,6 +358,12 @@ export async function publish(opts, deps = {}) {
   if (!REPOSITORY.test(catalog)) throw new UsageError(`catalog-repository ${catalog} is not owner/name`)
   const name = checkName(opts.name || defaultName(caller.split('/')[1]))
   const dir = recordDir(name)
+  const src = deps.sourceClient || client(opts.githubToken)
+  if (!tag) {
+    tag = await latestRelease(src.rest, caller)
+    if (!tag) refuse(`${caller} has no stable vX.Y.Z release to publish`)
+    log(`tag: empty input, the latest stable release of ${caller} is ${tag}`)
+  }
   const base = { name, 'script-path': scriptPath(name), version: tag }
   const done = (decision, fields) => {
     log(`decision: ${decision}${opts.dryRun ? ' (dry run, nothing written)' : ''}`)
@@ -348,13 +374,12 @@ export async function publish(opts, deps = {}) {
     notice(`${tag} is a prerelease: the installer installs stable releases only, nothing to publish`)
     return done('skip')
   }
-  if (!parseVersion(tag)) throw new UsageError(`source-tag ${tag}: release tags look like vX.Y.Z`)
+  if (!parseVersion(tag)) throw new UsageError(`tag ${tag}: release tags look like vX.Y.Z`)
   if (claim && !parseVersion(claim)) throw new UsageError(`since ${claim}: release tags look like vX.Y.Z`)
   if (claim && compareVersions(claim, tag) > 0) throw new UsageError(`since ${claim} is later than ${tag}: an installer installs from a release up to its own`)
 
   const cat = deps.catalogClient || client(opts.token)
-  const src = deps.sourceClient || client(opts.githubToken)
-  const loaded = await load(opts, { ...deps, sourceClient: src })
+  const loaded = await load({ ...opts, tag }, { ...deps, sourceClient: src })
   if (loaded.skip) {
     notice(loaded.skip)
     return done('skip')
@@ -424,7 +449,7 @@ export async function publish(opts, deps = {}) {
     if (gate.status !== 'admitted') refuse(gate.reason)
     log(`${catalog} admits ${name} from ${caller} (repository ${repo.id})`)
     const current = await readDirectory(cat.rest, catalog, name, head)
-    const unchanged = () => done('unchanged', { 'catalog-commit': head, ...summary })
+    const unchanged = () => done('unchanged', summary)
 
     // a record of another repository, or none readable, is replaced
     // whatever its tag: the gate gave the name to this repository
@@ -457,13 +482,13 @@ export async function publish(opts, deps = {}) {
         const writes = await stage({ name, head, current, history, plan, files: null })
         if (!writes) {
           log(`${historyDir(name)} already holds ${tag}`)
-          return done('backport', { 'catalog-commit': head, ...summary })
+          return done('history', summary)
         }
         notice(`${catalog} installs ${prior.repository} ${prior.tag}; ${tag} is older: this run writes its version into ${historyDir(name)}/, the record stays`)
-        if (opts.dryRun) return done('backport', summary)
+        if (opts.dryRun) return done('history', summary)
         const made = await commit(writes, `chore(${name}): list ${tag}`)
         if (!made) continue
-        return done('backport', { changed: true, 'catalog-commit': made.oid, ...summary })
+        return done('history', { changed: true, 'catalog-commit': made.oid, ...summary })
       }
       // the same tag again: its commit is the one the record holds (a record
       // without history, by an older action, is held to it too)

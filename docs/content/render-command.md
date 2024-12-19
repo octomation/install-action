@@ -115,8 +115,8 @@ further than the tag, where the command takes `--since` or the tag.
 ## In a workflow
 
 `command: render` writes the installer to a file on the runner, from the
-`dist` input or from the configuration and the release of the tag (`tag`,
-else `source-tag`), and publishes nothing:
+`dist` input or from the configuration and the release of the tag (`tag`;
+empty, the latest stable release of `repository`), and publishes nothing:
 
 ```yaml
 - name: Render the installer
@@ -196,7 +196,7 @@ release.
 ## Links for the other hubs
 
 ```text
-install-action link --catalog-url URL --tag TAG [--repository OWNER/NAME]
+install-action link --catalog-url URL [--tag TAG] [--repository OWNER/NAME]
                     [--name NAME] [--since TAG] [--config PATH] [--ids ID,...]
                     [--output FILE]
 install-action link --hub DIR --catalog-url URL [--output FILE]
@@ -205,13 +205,15 @@ install-action link --hub DIR --catalog-url URL [--output FILE]
 prints the link the other hubs put into their records about the installer
 of `TAG`, one JSON object: the project’s page `<catalog-url>/catalog/<name>/`,
 the command `curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin`,
-`--since` when given, and the platforms of the configuration at `TAG`. No
-link prints nothing, writes no `--output`, says why on stderr and exits 0:
+`--since` when given, and the platforms of the configuration at `TAG`;
+without `--tag`, of the latest stable release. No link prints nothing, writes no `--output`, says why on stderr and exits 0:
 a private repository, a tag that is not a stable `vX.Y.Z`, or a release
 that is missing, a draft or a prerelease. `--hub` reads the records of a
 working copy of the catalog and prints the links of all of them by
 `repository_id`, each with its `repository` and the `since` of its
-record. [The link](/reference/#the-link) has the fields.
+record; a repository with several names gives the link of its main one
+(the name equal to the repository's, else the newest tag), and a line
+`notice: …` names the others. [The link](/reference/#the-link) has the fields.
 
 ```bash
 npx -y github:octomation/install-action#v0.3.1 link --hub . --catalog-url https://install.octolab.org

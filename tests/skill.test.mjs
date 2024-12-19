@@ -201,6 +201,9 @@ test('connect: cd.hub.yml from the skeleton with the areas of install, the job h
   try {
     const first = connect({ repo: dir, inputs: { since: 'v0.6.2', 'version-command': 'tool version' } })
     assert.ok(first.changed)
+    // the npx command of the block hub:install is pinned like the areas
+    const agents = readFileSync(join(dir, 'AGENTS.md'), 'utf8')
+    assert.ok(agents.includes(`\`npx -y github:octomation/install-action#${TAGS.commit} preview --path . --dist dist # v${version()}\` with the same inputs.`), agents)
     const hub = wf(dir, 'cd.hub.yml')
     // the skeleton, byte for byte, around the areas
     const areas = /^ *# hub:(link|publish):install v1\n[\s\S]*?^ *# \/hub:\1:install\n/gm
@@ -302,8 +305,9 @@ test('connect without the network or the tag pins the tag and says so; a run tha
       try {
         const first = connect({ repo: dir, pinRemote: remote })
         const hub = wf(dir, 'cd.hub.yml')
-        assert.equal(hub.match(/^\s+uses: octomation\/install-action@\S+$/gm).length, 2)
-        assert.ok(hub.match(/^\s+uses: octomation\/install-action\S*.*$/gm).every((l) => l.trim() === `uses: octomation/install-action@${tag}`))
+        assert.ok(readFileSync(join(dir, 'AGENTS.md'), 'utf8').includes(`\`npx -y github:octomation/install-action#${tag} preview --path . --dist dist\``))
+        assert.equal(hub.match(/^\s+uses: octomation\/install-action@\S+ # pin: sha after release$/gm).length, 2)
+        assert.ok(hub.match(/^\s+uses: octomation\/install-action\S*.*$/gm).every((l) => l.trim() === `uses: octomation/install-action@${tag} # pin: sha after release`))
         const note = first.notes.find((n) => n.includes('not its commit'))
         assert.ok(note && note.includes(remote === none.dir ? `no tag ${tag}` : 'git ls-remote'), first.notes.join('\n'))
         assert.equal(connect({ repo: dir, pinRemote: remote }).changed, false, 'the same fallback twice changes nothing')

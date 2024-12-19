@@ -174,8 +174,8 @@ const CASES = [
     result: 'A notice and a green run: a rerun with an older pin never takes the newer installer back.',
   },
   {
-    id: 'backport', label: 'A newer release', state: 'catalog/maintainer holds the pair of v0.7.0.',
-    decision: 'backport', changed: true, tone: 'note',
+    id: 'history', label: 'A newer release', state: 'catalog/maintainer holds the pair of v0.7.0.',
+    decision: 'history', changed: true, tone: 'note',
     log: `::notice::octolab/install installs ${REPO} v0.7.0; v0.6.1 is older: this run writes its version into history/maintainer/, the record stays`,
     result: 'Writes history/maintainer/v0.6.1.json alone, chore(maintainer): list v0.6.1: a patch of an older line never takes the name from the newest release.',
   },

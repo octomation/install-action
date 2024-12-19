@@ -60,7 +60,7 @@ export async function publishAll(root, { cue = () => ensureCue(), links = {}, no
   for (const p of PROJECTS) {
     const { lines, deps } = collect()
     const out = await publish(
-      { sourceTag: p.tag, callerRepository: p.repository, repositoryId: String(p.id), catalog: CATALOG, name: p.name, links: links[p.name] || '', publisher: PUBLISHER },
+      { tag: p.tag, callerRepository: p.repository, repositoryId: String(p.id), catalog: CATALOG, name: p.name, links: links[p.name] || '', publisher: PUBLISHER },
       { ...clients, ...deps, cue, now: () => now, runVersion: async () => ({ status: 'no-platform', output: '' }) },
     )
     runs.push({ name: p.name, out, lines })

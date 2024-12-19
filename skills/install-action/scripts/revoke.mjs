@@ -4,8 +4,8 @@
 // owner's own credentials (gh; the token needs to write the organization's
 // variables) and the owner's git.
 //
-//   node revoke.mjs --name N[,N…] --reason TEXT [--catalog OWNER/NAME]
-//                   [--hub DIR] [--dry-run]
+//   node revoke.mjs <name>... --reason TEXT [--hub DIR] [--dry-run]
+//                   [--no-push] [--hub-repository OWNER/NAME]
 //
 // In this order:
 //   1. the names leave PUB_INSTALL (PATCH, read back); a value is never
@@ -19,7 +19,11 @@
 // A second run finishes an interrupted one: a name already out of the
 // variable, or already out of the hub, is not an error. --hub takes a clone
 // of the hub, clean and on main; without it the hub is cloned into a
-// temporary directory. --dry-run writes nothing, on GitHub or in git.
+// temporary directory. --dry-run prints the plan (the change of the
+// variable, the directories deleted, the commit message) and writes
+// nothing, on GitHub or in git. --no-push commits in the clone and stops
+// there: a run without it pushes that commit. --hub-repository names the
+// hub, octolab/install by default.
 //
 // The installer a user already downloaded stays theirs: /<name> of
 // the hub answers nothing after the deploy.
@@ -46,6 +50,10 @@ const version = () => /^\s*version:\s*"?([0-9.]+)"?/m.exec(readFileSync(join(her
 export class RevokeError extends Error {}
 const fail = (m) => {
   throw new RevokeError(m)
+}
+// misuse is an error of the command line: exit 2
+const misuse = (m) => {
+  throw Object.assign(new RevokeError(m), { usage: true })
 }
 
 // api calls GitHub with the owner's token.
@@ -78,10 +86,10 @@ const git = (dir, ...args) => {
   }
 }
 
-export async function revoke({ names, reason, catalog = 'octolab/install', hub, dryRun = false, env = process.env, log = console.log }) {
-  if (!names.length || names.some((n) => !NAME.test(n))) fail(`--name: names of the hub, such as maintainer; got ${names.join(',') || 'none'}`)
-  if (!reason || /[\r\n]/.test(reason)) fail('--reason: one line, why the names are revoked; the commit keeps it')
-  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(catalog)) fail(`--catalog ${catalog}: OWNER/NAME`)
+export async function revoke({ names, reason, catalog = 'octolab/install', hub, dryRun = false, push = true, env = process.env, log = console.log }) {
+  if (!names.length || names.some((n) => !NAME.test(n))) misuse(`names: the names of the hub as arguments, such as maintainer; got ${names.map((n) => JSON.stringify(n)).join(' ') || 'none'}`)
+  if (!reason || /[\r\n]/.test(reason)) misuse('--reason: one line, why the names are revoked; the commit keeps it')
+  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(catalog)) misuse(`--hub-repository ${catalog}: OWNER/NAME`)
   const org = catalog.split('/')[0]
   const api = apiOf(env)
 
@@ -143,6 +151,10 @@ export async function revoke({ names, reason, catalog = 'octolab/install', hub, 
     if (!dryRun && !ahead.length) git(dir, 'merge', '--quiet', '--ff-only', 'origin/main')
     const paths = names.flatMap((n) => [`catalog/${n}`, `history/${n}`]).filter((p) => existsSync(join(dir, p)))
     if (!paths.length && ahead.length) {
+      if (!push) {
+        log(`${catalog}: the revoke commit is in ${dir} already, not pushed (--no-push); run again without it to push`)
+        return { changed: false }
+      }
       // the hub may have moved since: the commit goes on top of it, checked again
       git(dir, 'rebase', '--quiet', 'origin/main')
       const again = checkHub(dir, JSON.stringify(next), env, log)
@@ -155,16 +167,6 @@ export async function revoke({ names, reason, catalog = 'octolab/install', hub, 
       log(`${catalog}: holds none of ${names.join(', ')}; nothing to commit`)
       return { changed: false }
     }
-    if (dryRun) {
-      log(`${catalog}: would delete ${paths.join(', ')} in one commit, after the check of the hub (the clone as it is, not fetched)`)
-      return { changed: false }
-    }
-    git(dir, 'rm', '-r', '--quiet', ...paths)
-    const check = checkHub(dir, JSON.stringify(next), env, log)
-    if (check.status !== 0) {
-      git(dir, 'reset', '--quiet', '--hard', 'HEAD')
-      fail(`the check of the hub refuses the hub without ${names.join(', ')}; nothing committed:\n${check.output.trim()}`)
-    }
     const message = [
       `chore(${names.join(', ')}): revoke`,
       '',
@@ -175,7 +177,21 @@ export async function revoke({ names, reason, catalog = 'octolab/install', hub, 
       ...names.map((n) => `Revoked: ${n}`),
       `Publisher: octomation/install-action@v${version()} (revoke)`,
     ].join('\n')
+    if (dryRun) {
+      log(`${catalog}: would delete ${paths.join(', ')} in one commit, after the check of the hub (the clone as it is, not fetched)${push ? ', and push it' : ', not pushed (--no-push)'}; the message:\n${message.replace(/^/gm, '  ')}`)
+      return { changed: false }
+    }
+    git(dir, 'rm', '-r', '--quiet', ...paths)
+    const check = checkHub(dir, JSON.stringify(next), env, log)
+    if (check.status !== 0) {
+      git(dir, 'reset', '--quiet', '--hard', 'HEAD')
+      fail(`the check of the hub refuses the hub without ${names.join(', ')}; nothing committed:\n${check.output.trim()}`)
+    }
     git(dir, 'commit', '--quiet', '-m', message)
+    if (!push) {
+      log(`${catalog}: deleted ${paths.join(', ')} in ${git(dir, 'rev-parse', '--short', 'HEAD')} in ${dir}, not pushed (--no-push); run again without it to push`)
+      return { changed: true }
+    }
     git(dir, 'push', '--quiet', 'origin', 'main')
     log(`${catalog}: deleted ${paths.join(', ')} in ${git(dir, 'rev-parse', '--short', 'HEAD')}, pushed; the hub deploys it after its own check`)
     return { changed: true }
@@ -224,10 +240,11 @@ function isMain() {
 
 if (isMain()) {
   const args = process.argv.slice(2)
-  const usage = 'usage: node revoke.mjs --name N[,N…] --reason TEXT [--catalog OWNER/NAME] [--hub DIR] [--dry-run]'
+  const usage = 'usage: node revoke.mjs <name>... --reason TEXT [--hub DIR] [--dry-run] [--no-push] [--hub-repository OWNER/NAME]'
   const opts = {}
+  const names = []
   for (let i = 0; i < args.length; i++) {
-    if (['--name', '--reason', '--catalog', '--hub'].includes(args[i])) {
+    if (['--reason', '--hub', '--hub-repository'].includes(args[i])) {
       if (!args[i + 1] || args[i + 1].startsWith('--')) {
         console.error(`${args[i]} needs a value; ${usage}`)
         process.exit(2)
@@ -236,16 +253,20 @@ if (isMain()) {
     } else if (args[i] === '--help' || args[i] === '-h') {
       console.log(usage)
       process.exit(0)
-    } else if (args[i] !== '--dry-run') {
+    } else if (args[i] === '--dry-run' || args[i] === '--no-push') {
+      opts[args[i]] = true
+    } else if (args[i].startsWith('-')) {
       console.error(`${usage}; unknown: ${args[i]}`)
       process.exit(2)
+    } else {
+      names.push(args[i])
     }
   }
   try {
-    await revoke({ names: (opts['--name'] || '').split(',').filter(Boolean), reason: opts['--reason'], catalog: opts['--catalog'], hub: opts['--hub'], dryRun: args.includes('--dry-run') })
+    await revoke({ names, reason: opts['--reason'], catalog: opts['--hub-repository'], hub: opts['--hub'], dryRun: Boolean(opts['--dry-run']), push: !opts['--no-push'] })
   } catch (err) {
     if (!(err instanceof RevokeError)) throw err
     console.error(err.message)
-    process.exitCode = err.message.startsWith('--') ? 2 : 1
+    process.exitCode = err.usage ? 2 : 1
   }
 }

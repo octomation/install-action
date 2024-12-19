@@ -196,8 +196,8 @@ export const canonical = (record) =>
 // schema 1 is compared as v0.3.0 did, the repository by its name; a record
 // written by hand ("manual") keeps the installer of the action that wrote
 // it. A record of schema 2 is compared by its repository_id: the installer
-// downloads from its OWNER/REPO, the name at its publication, and describe
-// follows a rename in the record. OWNER/REPO that differs from repository
+// downloads from its OWNER/REPO, the name at its publication, and the next
+// publication follows a rename in the record. OWNER/REPO that differs from repository
 // is a warning only when resolveId confirms it is the same repository:
 // GitHub answers GET /repos/OWNER/REPO of a renamed repository by its old
 // name, with its id. resolveId(owner/name) returns that id, null when

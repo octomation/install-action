@@ -130,7 +130,7 @@ neither is built by Sushi today.
   `darwin/amd64 is not supported by octopot/sushi v0.3.1; supported: darwin/arm64`.
 - **The catalog.** One installer, `catalog/sushi/install.sh`, with its
   record, served at `install.octolab.org/sushi`.
-- **The decisions.** Publish, unchanged, backport, skip, and the refusals,
+- **The decisions.** Publish, unchanged, history, skip, and the refusals,
   exactly as for a GoReleaser release.
 
 Homebrew stays the recommended way to install Sushi; the installer is for a

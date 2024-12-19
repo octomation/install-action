@@ -60,7 +60,7 @@ tests/proof.sh            the installer of a published release, proven without t
 docs/                     the site at install-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
 .github/scripts/pages.mjs  the Pages guardrails of cd.docs and doctor
-.github/settings.json     the Pages domain, with HTTPS enforced
+.github/settings.json     the Pages domain, with HTTPS enforced; actions pinned by SHA required
 ```
 
 No npm dependencies and no build: the runner runs the sources on its own
@@ -121,10 +121,12 @@ changelog, kept in this repository on its own (no shared module):
   one commit, and reads nothing else of the catalog but the ref of `main`.
   A publication of the record's tag rewrites the record, the installer and
   the file of the version from the repository and the release as they are
-  now (`listed_at` and `sha` stay; another `sha` is a refusal); one of an
-  older tag writes only its version file, `backport`; a prerelease is
-  `skip`. Nothing rewrites a record between publications: the hub does not
-  follow the repositories;
+  now (`listed_at` and `sha` stay; another `sha` is a refusal), `publish`,
+  or writes nothing, `unchanged`; one of an older tag writes only its
+  version file, `history`; a prerelease or a draft is `skip`. An empty
+  input `tag` is the latest stable release, read through the API. Nothing
+  rewrites a record between publications: the hub does not follow the
+  repositories;
 - the record: `catalog/<name>/index.json`, schema 2, built at run time
   with the core of the hub (`scripts/core.mjs`): the
   description on GitHub gives the emoji and what the project is, the https
@@ -146,8 +148,9 @@ changelog, kept in this repository on its own (no shared module):
   the contract, `#Record` takes schema 1 and 2, and
   `install-action check [--root DIR] [--gate required]` its check. The npm
   package ships both (`files` in `package.json`) with `examples/catalog/`,
-  and a catalog pins `github:octomation/install-action#vX.Y.Z` and runs the
-  check before it deploys: the files of each directory, the schema, a fit icon (`scripts/svg.mjs`), the
+  and a catalog pins the package `github:octomation/install-action` to the
+  commit of a release tag, with the version in a comment, and runs the check before it
+  deploys: the files of each directory, the schema, a fit icon (`scripts/svg.mjs`), the
   directory is the name, `since` no later than `tag`, the installer agrees
   with its record (the `OWNER/REPO` it downloads from is the record's
   repository, or an earlier name GitHub confirms by the id:
@@ -240,12 +243,17 @@ the site's npm packages in `docs/` weekly, on Monday. Overrides in
 `.github/self-control.md` says why each is there and when to drop it.
 
 Workflow rules: `permissions: contents: read` at the top, wider only on the
-job that needs it; every `uses:` pinned by the commit SHA with the tag in a
-comment (`@<sha> # vX.Y.Z`), here and in the skill's templates, the
-actionlint image by its digest, Node.js, Go and GoReleaser to exact patch
-versions; the templates hold only `__PIN__`: `connect.mjs` resolves the
-tag of the skill's version to its commit at every run (`git ls-remote`, an
-annotated tag peeled) and writes `@<sha> # vX.Y.Z`, or `@vX.Y.Z` with a note
+job that needs it. Every `uses:` in the workflows and templates is pinned
+to a full commit SHA with the version in a comment (`@<sha> # vX.Y.Z`);
+`npx github:owner/repo#<sha>` likewise. Dependabot moves the `uses:` pins;
+the connection skill writes the publisher's pins on the action itself.
+`.github/settings.json` requires it of the repository
+(`actions.sha_pinning_required`). The actionlint image is pinned by its
+digest, Node.js, Go and GoReleaser to exact patch versions; the templates
+hold only `__PIN__`, and the block `hub:install` the skill's version:
+`connect.mjs` resolves the tag of the skill's version to its commit at
+every run (`git ls-remote`, an annotated tag peeled) and writes
+`@<sha> # vX.Y.Z` and `npx …#<sha> … # vX.Y.Z`, or the tag with a note
 without the network or the tag, which the next run replaces; in this
 repository itself the areas call `./`; `persist-credentials: false` on every checkout; no `${{ }}`
 inside `run:`, values reach the shell through `env:`.
@@ -286,9 +294,10 @@ GitHub, not the project: it says what to fix, and the rerun is the same.
 
 ## Versions
 
-A release is a signed tag `vX.Y.Z`, never moved or deleted. Consumers pin the
-tag and Dependabot proposes the next one, so tag every change that consumers
-should get, and only those. No floating major tag: nothing pins it.
+A release is a signed tag `vX.Y.Z`, never moved or deleted. Consumers pin
+the commit of the tag (`@<sha> # vX.Y.Z`, written by the skill) and
+Dependabot proposes the next one, so tag every change that consumers should
+get, and only those. No floating major tag: nothing pins it.
 
 The version describes the contract for the workflows that call the action
 and for the catalogs that pin its schema and run its check: its inputs,

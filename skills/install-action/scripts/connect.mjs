@@ -37,17 +37,30 @@ const RELEASER = /uses:\s*["']?(goreleaser\/goreleaser-action|softprops\/action-
 
 // pin is the reference of this action the areas take: the commit of
 // the tag of this skill's version, @<sha> # vX.Y.Z, resolved by tagCommit at
-// every run; without the network or the tag, the tag itself, @vX.Y.Z, and a
-// note: the next run with the network pins the commit. In the repository of
+// every run; without the network or the tag, the tag itself marked on the
+// same line, @vX.Y.Z # pin: sha after release, and a note: the next run
+// with the network pins the commit. In the repository of
 // this action itself the areas call it by path, ./: the code of the
 // commit the release is made from, which no SHA of that same commit could
-// name. { uses, note }
+// name. The block hub:install takes the same commit for its npx command,
+// in the repository of this action too. { uses, npx: { tag, sha }, note }
+export const PIN_MARK = '# pin: sha after release'
 export function pin({ self = false, remote } = {}) {
-  if (self) return { uses: './', note: null }
   const tag = `v${version()}`
   const r = tagCommit(tag, { remote })
-  if (r.sha) return { uses: `octomation/install-action@${r.sha} # ${tag}`, note: null }
-  return { uses: `octomation/install-action@${tag}`, note: `the areas take octomation/install-action@${tag}, the tag, not its commit: ${r.why}; run the skill again with the network to pin the commit` }
+  const npx = { tag, sha: r.sha }
+  if (r.sha) return { uses: self ? './' : `octomation/install-action@${r.sha} # ${tag}`, npx, note: null }
+  const why = `the tag, not its commit: ${r.why}; run the skill again with the network to pin the commit`
+  if (self) return { uses: './', npx, note: `the block hub:install runs npx github:octomation/install-action#${tag}, ${why}` }
+  return { uses: `octomation/install-action@${tag} ${PIN_MARK}`, npx, note: `the areas take octomation/install-action@${tag} ${PIN_MARK}, ${why}` }
+}
+
+// pinNpx pins the npx commands of a text of the skill: #vX.Y.Z of
+// github:octomation/install-action becomes the commit of the tag, with
+// # vX.Y.Z at the end of the command, before the closing backtick of
+// inline code; without the commit, the tag of the skill's version.
+export function pinNpx(text, { tag, sha }) {
+  return text.replace(/(github:octomation\/install-action)#v\d+\.\d+\.\d+\b([^`\n]*)/g, (_, a, rest) => (sha ? `${a}#${sha}${rest.replace(/\s+$/, '')} # ${tag}` : `${a}#${tag}${rest}`))
 }
 
 // REMOTE: where the tags of this action are read; INSTALL_ACTION_PIN_REMOTE
@@ -114,9 +127,13 @@ export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 
   const read = (f) => (writes.has(f) ? writes.get(f) : existsSync(join(repo, f)) ? readFileSync(join(repo, f), 'utf8') : null)
   const refuse = (why) => ({ changed: false, refused: true, notes: [...notes, why] })
 
-  // AGENTS.md: the blocks, and og.png as thumb.png
+  const self = isSelf(repo)
+  const pinned = pin({ self, remote: pinRemote })
+
+  // AGENTS.md: the blocks, and og.png as thumb.png; the npx command of the
+  // block hub:install pinned by the commit like the areas
   const common = parseBlock(readFileSync(join(skill, 'blocks/presentation.md'), 'utf8'))
-  const channel = parseBlock(readFileSync(join(skill, 'blocks/install.md'), 'utf8'))
+  const channel = parseBlock(pinNpx(readFileSync(join(skill, 'blocks/install.md'), 'utf8'), pinned.npx))
   const before = read('AGENTS.md') ?? ''
   if (read('AGENTS.md') === null) notes.push('AGENTS.md: created')
   const blocks = insertBlocks(before, { common, channel })
@@ -133,9 +150,7 @@ export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 
       .map(([k, v]) => `${' '.repeat(indent)}${k}: ${yamlScalar(v)}\n`)
       .join('')
   const [owner, name] = catalog.split('/')
-  const self = isSelf(repo)
   if (self) notes.push(`the repository of ${SELF} itself: its areas call the action by path, uses: ./, the code of the release commit`)
-  const pinned = pin({ self, remote: pinRemote })
   if (pinned.note) notes.push(pinned.note)
   const fill = (t) =>
     t

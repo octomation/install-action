@@ -45,8 +45,11 @@ test('publish of the four installers gives the records of the examples, value fo
     const sha = json(join(SNAPSHOTS, p.repository.replace('/', '__'), 'release.json')).sha
     assert.equal(m, `chore(${p.name}): install ${p.tag}\n\nPlatforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64\nSource: ${p.repository}@${sha}\nPublisher: ${PUBLISHER}`)
   }
-  // a whole card warns of no more than the pairs of 2.7 of its snapshot
-  const warnings = Object.fromEntries(published.runs.map((r) => [r.name, r.lines.filter((l) => l.startsWith('warning: '))]))
+  // a whole card warns of no more than the pairs of 2.7 of its snapshot,
+  // and of the links these runs do not pass
+  const noLinks = 'warning: links: none given; the record goes without neighbors'
+  for (const r of published.runs) assert.ok(r.lines.includes(noLinks), r.name)
+  const warnings = Object.fromEntries(published.runs.map((r) => [r.name, r.lines.filter((l) => l.startsWith('warning: ') && l !== noLinks)]))
   assert.deepEqual(warnings.maintainer, ['warning: octomation/maintainer v0.6.2: project.description: warning, no-paragraph: put one paragraph under the heading of README.md'])
   assert.deepEqual(warnings.reminders, ['warning: tact-app/reminders v0.1.0: icon: warning, no-file: add docs/public/icon.svg'])
   assert.deepEqual([warnings.indexit, warnings.pulse], [[], []])
@@ -92,10 +95,14 @@ test('the links of the other hubs become neighbors, cut down to what the catalog
     vanity: { url: links.vanity.url, install: links.vanity.install },
     changelog: links.changelog,
   })
-  assert.ok(m.lines.includes('warning: links.skills: no https url; the link is dropped'), m.lines.join('\n'))
+  assert.deepEqual(
+    m.lines.filter((l) => l.startsWith('warning: links')),
+    ['warning: links.skills: no https url of one line and at most 2048 characters; the link is dropped', 'warning: links.vanity.service: not a value a link takes; the fact is dropped'],
+  )
   assert.deepEqual(json(join(root, 'history/maintainer/v0.6.2.json')).notes, { url: links.changelog.url, slogan: 'Room to breathe' })
-  // an indexit without links goes without neighbors
+  // an indexit without links goes without neighbors, with a warning
   assert.equal('neighbors' in json(join(dir(root, 'indexit'), 'index.json')), false)
+  assert.ok(run.runs.find((r) => r.name === 'indexit').lines.includes('warning: links: none given; the record goes without neighbors'))
   const again = await publishAll(root, { links: { maintainer: JSON.stringify(links) } })
   for (const { name, out } of again.runs) assert.equal(out.decision, 'unchanged', name)
   // links that are not JSON: a warning, the record without neighbors
@@ -146,6 +153,11 @@ test('the check of the hub checks the history: the schema of each file, its tag 
   assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json: the file of v0\.6\.1$/m)
   p = await broken((root) => change(root, (v) => (v.slogan = 'Another slogan')))
   assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json does not agree with the record: slogan$/m)
+  // notes is the record's changelog neighbour; profile is common too
+  p = await broken((root) => change(root, (v) => (v.notes = { url: 'https://example.org/changelog/v0.6.2/' })))
+  assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json does not agree with the record: notes$/m)
+  p = await broken((root) => change(root, (v) => (v.profile = 'derived')))
+  assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json does not agree with the record: profile$/m)
   p = await broken((root) => change(root, (v) => (v.repository_id = 1)))
   assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json: repository 1, the record is of repository 325270885$/m)
   p = await broken((root) => change(root, (v) => (v.installer = `history/maintainer/install.${'a'.repeat(64)}.sh`)))
@@ -307,11 +319,19 @@ test('the action without the network: publish, link, check and link --hub from i
   }
   assert.deepStrictEqual(json(linkFile), link)
   assert.match(readFileSync(outputs, 'utf8'), /^link=\{"url":"https:\/\/install\.octolab\.org\/catalog\/maintainer\/"/m)
+  assert.match(readFileSync(outputs, 'utf8'), /^decision=link\nchanged=false\n/m)
+  // an empty tag: the latest stable release
+  const latest = join(d, 'links/latest.json')
+  r = run({ command: 'link', 'catalog-url': 'https://install.octolab.org', since: 'v0.6.2', 'link-file': latest }, { GITHUB_REPOSITORY: 'octomation/maintainer' })
+  assert.equal(r.status, 0, r.stdout)
+  assert.deepStrictEqual(json(latest), link)
   const none = join(d, 'links/none.json')
-  r = run({ command: 'link', tag: 'v0.6.2-rc.1', 'catalog-url': 'https://install.octolab.org', 'link-file': none }, { GITHUB_REPOSITORY: 'octomation/maintainer' })
+  const noneOutputs = join(d, 'none-outputs')
+  r = run({ command: 'link', tag: 'v0.6.2-rc.1', 'catalog-url': 'https://install.octolab.org', 'link-file': none }, { GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_OUTPUT: noneOutputs })
   assert.equal(r.status, 0, r.stdout)
   assert.match(r.stdout, /::notice::no link: v0\.6\.2-rc\.1 is no stable vX\.Y\.Z/)
   assert.equal(existsSync(none), false)
+  assert.equal(readFileSync(noneOutputs, 'utf8'), 'decision=none\nchanged=false\nlink=\n')
   r = run({ command: 'link', tag: 'v0.6.2', 'catalog-url': 'https://install.octolab.org/x' }, { GITHUB_REPOSITORY: 'octomation/maintainer' })
   assert.equal(r.status, 2)
   // link --hub over what publish wrote
@@ -319,9 +339,16 @@ test('the action without the network: publish, link, check and link --hub from i
   assert.equal(hub.status, 0, hub.stderr)
   assert.deepStrictEqual(JSON.parse(hub.stdout), { 325270885: { repository: 'octomation/maintainer', ...link } })
   // check on the working copy
-  r = run({ command: 'check' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
+  const checkOutputs = join(d, 'check-outputs')
+  r = run({ command: 'check' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: checkOutputs })
   assert.equal(r.status, 0, r.stdout)
+  assert.match(readFileSync(checkOutputs, 'utf8'), /^decision=pass\nchanged=false\n/)
   assert.match(r.stdout, /^preview of maintainer, as the catalog would get it without the release:\n\{/m)
+  // a refusal fails the step and says refuse
+  const refused = join(d, 'refused-outputs')
+  r = run({ command: 'check', 'version-command': 'sh -c id' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: refused })
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(readFileSync(refused, 'utf8'), /^decision=refuse\nchanged=false\n/)
   // check is of the repository the workflow runs in: its id, as publish checks it;
   // the input repository is render's
   r = run({ command: 'check', repository: 'octopot/indexit' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '42' })

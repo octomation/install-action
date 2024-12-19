@@ -28,7 +28,7 @@ export const USAGE = `usage: install-action render [--dist DIR | --release TAG [
        install-action preview [--path DIR] [--repository OWNER/NAME] [--name NAME]
                               [--config PATH] [--dist DIR] [--ids ID,...] [--since TAG]
                               [--version-command CMD] [--notice TEXT]
-       install-action link --catalog-url URL --tag TAG [--repository OWNER/NAME]
+       install-action link --catalog-url URL [--tag TAG] [--repository OWNER/NAME]
                            [--name NAME] [--since TAG] [--config PATH] [--ids ID,...]
                            [--output FILE]
        install-action link --hub DIR --catalog-url URL [--output FILE]
@@ -76,12 +76,15 @@ installer, one JSON object: the page of the project in the catalog
 (<catalog-url>/catalog/<name>/), the command curl -sSf <catalog-url>/<name>
 | sh -s -- -b ~/.local/bin, the input --since when given, and the
 platforms of the GoReleaser configuration at TAG, read through the API
-(GITHUB_TOKEN, if set). No link prints nothing, writes no --output and
-says why on stderr, exit 0: a private repository, a tag that is no stable
-vX.Y.Z, a release that is missing, a draft or a prerelease. link --hub
-reads the records of a working copy of the hub at DIR and prints the links
-of all of them by repository_id, each with its repository and the since of
-its record.`
+(GITHUB_TOKEN, if set); without --tag, the latest stable release. No link
+prints nothing, writes no --output and says why on stderr, exit 0: a
+private repository, a tag that is no stable vX.Y.Z, a release that is
+missing, a draft or a prerelease. link --hub reads the records of a
+working copy of the hub at DIR and prints the links of all of them by
+repository_id, each with its repository and the since of its record; a
+repository with several names gives the link of its main one (the name
+equal to the repository's, else the newest tag), and a notice names the
+others.`
 
 // originRepository reads owner/name from the origin remote of a checkout.
 export function originRepository(cwd) {
@@ -351,8 +354,9 @@ async function linkCommand(args, { out, err, env, deps = {} }) {
   }
   try {
     if (values.hub !== undefined) {
-      const { links, skipped } = hubLinks(values.hub, values['catalog-url'])
+      const { links, skipped, notices } = hubLinks(values.hub, values['catalog-url'])
       for (const s of skipped) err.write(`warning: ${s}\n`)
+      for (const n of notices) err.write(`notice: ${n}\n`)
       await write(links)
       err.write(`${Object.keys(links).length} link(s)\n`)
       return 0

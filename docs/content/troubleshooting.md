@@ -31,7 +31,7 @@ again, if it is meant to be stable.
 
 **`<catalog> installs <owner>/<repo> <newer>; <tag> is older: this run writes its version into history/<name>/, the record stays`**, **`history/<name> already holds <tag>`**
 
-A `backport`: the catalog installs a newer release, and this older one
+The decision `history`: the catalog installs a newer release, and this older one
 doesn’t take its place; it is listed in the history, in a commit
 `chore(<name>): list <tag>`, or was already. Nothing to fix.
 
@@ -53,13 +53,19 @@ claim is not applied: publish with the newer version to apply it.
 
 ## The inputs
 
-**`publish needs the input(s): token, catalog-repository, tag`**, **`catalog-repository is required: the catalog the installer is published to, owner/name`**
+**`publish needs the input(s): token, catalog-repository`**, **`catalog-repository is required: the catalog the installer is published to, owner/name`**
 
 `token` is the catalog token: pass `${{ steps.hub.outputs.token }}` of
 the mint step. `catalog-repository` names the catalog, such as
-`octolab/install`: there is no default. The tag, `tag` or `source-tag`, is
-empty only when `github.ref_name` is, so pass it explicitly, as `cd.hub.yml`
-does with `${{ needs.tag.outputs.tag }}`.
+`octolab/install`: there is no default. The tag needs no input: an empty
+`tag` is the latest stable release; `cd.hub.yml` passes
+`${{ needs.tag.outputs.tag }}`.
+
+**`<owner>/<repo> has no stable vX.Y.Z release to publish`**
+
+The input `tag` is empty and the repository has no published stable
+release, or none the `github-token` can read. Pass the tag, or publish the
+release first.
 
 **`publish takes no dist since v0.3.1: the model is the one of .goreleaser.yml at the tag, checked against the assets and the checksums of the release; remove the input and the upload of dist`**
 
@@ -79,11 +85,12 @@ when the card should change without a release.
 
 Pass the catalog as `owner/name`, such as `octolab/install`.
 
-**`source-tag <tag>: release tags look like vX.Y.Z`**
+**`tag <tag>: release tags look like vX.Y.Z`**
 
-The tag, of the input `tag` or `source-tag`, is not a stable version, or
-the job runs on a branch, where `github.ref_name` is the branch name: pass
-`tag`, as `cd.hub.yml` does.
+The input `tag` is not a stable version. Pass the released tag, as
+`cd.hub.yml` does, or leave it empty for the latest stable release. A
+workflow that still passes `source-tag` gets the runner's warning about an
+unexpected input: the action reads only `tag`.
 
 **`since <since>: release tags look like vX.Y.Z`**, **`since <since> is later than <tag>: an installer installs from a release up to its own`**
 
@@ -132,11 +139,13 @@ The release doesn’t exist yet, or the token can’t see it. Give the job
 `needs: [ release ]`, and keep `github-token` able to read the repository:
 the workflow’s token with `contents: read` is.
 
-**`<owner>/<repo> <tag>: the release is a draft; publish it first`**
+**`<owner>/<repo> <tag>: the release is a draft: the installer installs published stable releases only`**, **`<owner>/<repo> <tag>: the release is a draft; publish it first`**
 
-GoReleaser’s `release.draft: true` leaves the release unpublished, and the
-installer can’t download a draft’s assets. Publish the release, then run the
-job again.
+A notice and a green `skip` of `publish`, a refusal of `render --release`: GoReleaser’s `release.draft: true` leaves the
+release unpublished, and the installer can’t download a draft’s assets.
+Publish the release, then run the job again. GitHub shows a draft only to a
+token that may push to the repository; to any other token it is a missing
+release, the message above.
 
 **`<owner>/<repo> <tag>: no GoReleaser configuration (.goreleaser.yml, .goreleaser.yaml, goreleaser.yml, goreleaser.yaml); set the input config to its path`**, **`<owner>/<repo> <tag>: no <path>; set the input config to the path of the GoReleaser configuration`**
 
@@ -465,17 +474,19 @@ published. The hint says what to change, such as `keep one kind--… topic` or
 A warning: the topic `kind--…` contradicts the channel, GoReleaser’s
 `service` block under `brews`. Fix the topic, or the configuration.
 
-**`links: not JSON (<reason>); the record goes without neighbors`**, **`links: not a JSON object of hub to link; the record goes without neighbors`**
+**`links: none given; the record goes without neighbors`**, **`links: not JSON (<reason>); the record goes without neighbors`**, **`links: not a JSON object of hub to link; the record goes without neighbors`**
 
-A warning: the input `links` is not the output of the job `links` of
-`cd.hub.yml`. The record has no `neighbors`; the installer is published.
-Pass `${{ needs.links.outputs.links }}`, or leave the input out.
+A warning: the input `links` is empty, or not the output of the job
+`links` of `cd.hub.yml`. The record has no `neighbors`; the installer is
+published. Pass `${{ needs.links.outputs.links }}`.
 
-**`links.<hub>: no https url; the link is dropped`**, **`links.<hub>.<fact>: not a value the record takes; the fact is dropped`**
+**`links.<hub>: no https url of one line and at most 2048 characters; the link is dropped`**, **`links.<hub>.install: not a list; dropped`**, **`links.<hub>.install: an element without an id; dropped`**, **`links.<hub>.install: the <id> command is not one line of at most 512 characters; dropped`**, **`links.<hub>.<fact>: not a value a link takes; the fact is dropped`**
 
-A warning: the link of another hub, or one of its facts, is not one the
-record takes. The rest of `neighbors` is written. The fix is in that hub’s
-action; the next publication takes the corrected link.
+A warning: the link of another hub, one of its commands or one of its
+facts is not one a link may carry. The rest of `neighbors` is written. The
+fix is in that hub’s action; the next publication takes the corrected
+link. A command of an id outside the shared list, an unknown field and a
+hub this catalog does not show go without a word.
 
 **`version-command "<command>" is not one of the binaries with plain arguments, separated by single spaces; …`**, **`version-command "<command>" runs <bin>, which is not one of the binaries: <binaries>; …`**, **`notice is longer than 200 characters; the record goes without a notice`**, **`notice is not one line: …; the record goes without a notice`**
 
@@ -681,16 +692,17 @@ one of [the gate](#the-gate)’s messages.
 
 ## Link
 
-**`no link: <tag> is no stable vX.Y.Z: the catalog installs stable releases only`**, **`no link: <owner>/<repo> is private: nothing private goes into the links of the hubs`**, **`no link: <owner>/<repo> has no published release <tag>`**, **`no link: <owner>/<repo> <tag> is a prerelease on GitHub: the catalog installs stable releases only`**, **`no link: <owner>/<repo> could not be read`**
+**`no link: <tag> is no stable vX.Y.Z: the catalog installs stable releases only`**, **`no link: <owner>/<repo> is private: nothing private goes into the links of the hubs`**, **`no link: <owner>/<repo> has no published release <tag>`**, **`no link: <owner>/<repo> <tag> is a prerelease on GitHub: the catalog installs stable releases only`**, **`no link: <owner>/<repo> has no stable vX.Y.Z release`**, **`no link: <owner>/<repo> could not be read`**
 
-A notice, and a green step: there is no link, no `link-file` and an empty
-output `link`, so the other hubs get no block about this installer. That
+A notice, and a green step with the decision `none`: there is no link, no
+`link-file` and an empty output `link`, so the other hubs get no block
+about this installer. That
 is the rule for a private repository or a release the catalog does not
 install. The last one is the API or the token: rerun the job. The step
 `Link install` is `continue-on-error: true`, so a failure of it never
 stops the publications.
 
-**`catalog-url "<url>": the https address of the catalog's site, such as https://install.octolab.org, with no path`**, **`tag: the released tag the link is of`**
+**`catalog-url "<url>": the https address of the catalog's site, such as https://install.octolab.org, with no path`**
 
 A usage error of `command: link`: pass `catalog-url` as the skill writes
 it, and the tag.
@@ -728,7 +740,9 @@ The usage follows the message. The commands are `render`, `check`,
 
 `link --hub DIR --catalog-url URL` takes the root of a checkout of the
 catalog and nothing else. A line `warning: <file>: not a record of schema 1
-or 2 of <name>` names a record it skipped.
+or 2 of <name>` names a record it skipped. A line `notice: <owner>/<repo>
+(repository <id>) has <n> names in the hub: the link is of <name>, the main
+one; not of <names>` is not an error: one repository, one link.
 
 **`preview: the installer of <tag> made from <file> with the defaults of GoReleaser v2.20.3; nothing GoReleaser built is compared with it`**
 

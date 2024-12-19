@@ -86,13 +86,11 @@ inputs:
     required: false
   tag:
     description: >-
-      The released tag, vX.Y.Z, whose GitHub release is published. Empty:
-      source-tag.
+      publish, link and render: the released tag, vX.Y.Z, whose GitHub
+      release is published. Empty: the latest stable release of the
+      repository (published, neither a draft nor a prerelease), read
+      through the API.
     required: false
-  source-tag:
-    description: The name of tag before v0.3.1; tag wins when both are set.
-    required: false
-    default: ${{ github.ref_name }}
   links:
     description: >-
       publish: the links the other hubs' actions gave, a JSON object of hub
@@ -100,9 +98,10 @@ inputs:
       of the job links of cd.hub.yml. The record keeps, as neighbors, the
       hubs and fields the catalog of installers shows: brew url, install,
       name, service; skills url; vanity url, install; changelog url,
-      slogan. An unknown field goes silently, a bad fact or a link without
-      an https url with a warning; empty or not JSON: no neighbors, a
-      warning.
+      slogan. This channel's own link, an undeclared hub, an unknown field
+      and a command of an unknown id go silently; a link without an https
+      url, a bad command or a bad fact goes with a warning; empty, not JSON
+      or not an object: no neighbors, a warning.
     required: false
   link-file:
     description: >-
@@ -111,10 +110,11 @@ inputs:
     required: false
   catalog-url:
     description: >-
-      link: the https address of the catalog's site with no path, such as
-      https://install.octolab.org. The catalog serves the page of the
-      project at <catalog-url>/catalog/<name>/ and the installer at
-      <catalog-url>/<name>.
+      link only, an input of this channel: the https address of the
+      catalog's site with no path, such as https://install.octolab.org,
+      where the link points. The catalog serves the page of the project at
+      <catalog-url>/catalog/<name>/ and the installer at <catalog-url>/<name>;
+      the action names no address of its own, so link is told where.
     required: false
   repository:
     description: render. The repository of the release, owner/name; the workflow's repository by default.
@@ -137,18 +137,24 @@ inputs:
 outputs:
   decision:
     description: >-
-      What the run did: publish (wrote the installer, its record and the
-      file of its version), unchanged (the catalog holds them already),
-      backport (the catalog installs a newer release: the file of this
-      older version in the history, written or already there), skip (a
-      prerelease), link (command link), render (command render), check
-      (command check).
+      What the run decided. check: pass, or refuse (the step fails). link:
+      link, or none (no link: a private repository, a tag that is no
+      stable vX.Y.Z, a release that is missing, a draft or a prerelease).
+      publish: publish (wrote the installer, its record and the file of
+      its version, or would in a dry run), unchanged (the catalog holds
+      them already: nothing written), history (the catalog installs a
+      newer release: the file of this older version in the history,
+      written or already there), skip (a prerelease or a draft: nothing to
+      publish). render: render.
   changed:
-    description: publish. Whether this run wrote a catalog commit.
+    description: >-
+      Whether this run wrote a catalog commit: true when publish or history
+      wrote one; false otherwise (a dry run, any other decision or
+      command).
   catalog-commit:
     description: >-
-      publish. The catalog commit this run wrote; the head it read when it
-      wrote nothing; empty with skip and a dry run.
+      publish. The catalog commit this run wrote; empty when it wrote none
+      (unchanged, skip, a dry run, history already there).
   link:
     description: >-
       link. The link as one line of JSON; empty when there is none.

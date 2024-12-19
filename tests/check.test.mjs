@@ -45,7 +45,7 @@ const quiet = { log: () => {}, notice: () => {}, warn: () => {}, wait: async () 
 gh.release(SOURCE, TAG, releaseFiles())
 gh.variables = [registry({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID })]
 // each publication may touch its own directory only
-const publishAs = (name, ids) => ((gh.scope = new Set([name])), publish({ sourceTag: TAG, callerRepository: SOURCE, catalog: CATALOG, name, ids, publisher: PUBLISHER }, { ...gh.clients(), ...quiet, now: () => new Date('2026-12-06T12:00:00Z') }))
+const publishAs = (name, ids) => ((gh.scope = new Set([name])), publish({ tag: TAG, callerRepository: SOURCE, catalog: CATALOG, name, ids, publisher: PUBLISHER }, { ...gh.clients(), ...quiet, now: () => new Date('2026-12-06T12:00:00Z') }))
 gh.repo(SOURCE)
 await publishAs('hello', ['hello'])
 gh.repo(SOURCE, { description: null, homepage: null, topics: [], license: null })
@@ -235,7 +235,7 @@ test('publish runs the check on the directory as its commit leaves it, and write
   gh.commits.splice(1)
   const commits = gh.commits.length
   await assert.rejects(
-    publish({ sourceTag: TAG, callerRepository: SOURCE, catalog: CATALOG, ids: ['hello'], publisher: PUBLISHER }, { ...gh.clients(), ...quiet, cue: async () => cue }),
+    publish({ tag: TAG, callerRepository: SOURCE, catalog: CATALOG, ids: ['hello'], publisher: PUBLISHER }, { ...gh.clients(), ...quiet, cue: async () => cue }),
     (err) => err instanceof RefusedError && err.message === 'catalog/hello would not pass install-action check after this commit:\ncatalog/hello/index.json does not pass schema/install.cue: #Record.layout: invalid value',
   )
   assert.equal(gh.commits.length, commits)

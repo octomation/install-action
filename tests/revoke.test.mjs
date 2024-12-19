@@ -75,14 +75,14 @@ test('revoke: the variable first, then one commit after the check; dry run write
   value = gate
   assert.ok(existsSync(join(hub, 'history/pulse')))
 
-  let r = await run(['--name', 'pulse', '--reason', 'Moved to another hub.', '--hub', hub, '--dry-run'])
+  let r = await run(['pulse', '--reason', 'Moved to another hub.', '--hub', hub, '--dry-run'])
   assert.equal(r.status, 0, r.out)
   assert.match(r.out, /PUB_INSTALL of octolab: would take out pulse/)
-  assert.match(r.out, /would delete catalog\/pulse, history\/pulse in one commit/)
+  assert.match(r.out, /would delete catalog\/pulse, history\/pulse in one commit, after the check of the hub \(the clone as it is, not fetched\), and push it; the message:\n  chore\(pulse\): revoke\n  \n  Moved to another hub\.\n/)
   assert.equal(value, gate)
   assert.ok(!requests.some((q) => q.method !== 'GET'))
 
-  r = await run(['--name', 'pulse', '--reason', 'Moved to another hub.', '--hub', hub])
+  r = await run(['pulse', '--reason', 'Moved to another hub.', '--hub', hub])
   assert.equal(r.status, 0, r.out)
   assert.ok(!Object.hasOwn(JSON.parse(value), 'pulse'))
   assert.equal(Object.keys(JSON.parse(value)).length, Object.keys(JSON.parse(gate)).length - 1)
@@ -93,7 +93,7 @@ test('revoke: the variable first, then one commit after the check; dry run write
   // no value of the variable in the output
   for (const id of Object.values(JSON.parse(gate))) assert.ok(!r.out.includes(String(id)), r.out)
 
-  r = await run(['--name', 'pulse', '--reason', 'Moved to another hub.', '--hub', hub])
+  r = await run(['pulse', '--reason', 'Moved to another hub.', '--hub', hub])
   assert.equal(r.status, 0, r.out)
   assert.match(r.out, /admits none of pulse already/)
   assert.match(r.out, /holds none of pulse; nothing to commit/)
@@ -101,19 +101,27 @@ test('revoke: the variable first, then one commit after the check; dry run write
 
   // interrupted after the variable: the rerun commits
   value = JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(value)).filter(([n]) => n !== 'indexit')))
-  r = await run(['--name', 'indexit', '--reason', 'Archived.', '--hub', hub])
+  r = await run(['indexit', '--reason', 'Archived.', '--hub', hub])
   assert.equal(r.status, 0, r.out)
   assert.equal(git(remote, 'rev-list', '--count', 'main'), '3')
 
-  // a push that fails: the commit stays local; the rerun pushes it
+  // --no-push: the commit stays local; a push that fails keeps it local
+  // too; the rerun pushes it
+  r = await run(['reminders', '--reason', 'Gone.', '--hub', hub, '--no-push'])
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.out, /deleted catalog\/reminders, history\/reminders in [0-9a-f]+ in .*, not pushed \(--no-push\)/)
+  assert.equal(git(remote, 'rev-list', '--count', 'main'), '3')
+  r = await run(['reminders', '--reason', 'Gone.', '--hub', hub, '--no-push'])
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.out, /the revoke commit is in .* already, not pushed \(--no-push\)/)
   const hook = join(remote, 'hooks', 'pre-receive')
   writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-  r = await run(['--name', 'reminders', '--reason', 'Gone.', '--hub', hub])
+  r = await run(['reminders', '--reason', 'Gone.', '--hub', hub])
   assert.equal(r.status, 1)
   assert.match(r.out, /git push failed .*; the commit stays local: run again, it pushes it/)
   assert.equal(git(remote, 'rev-list', '--count', 'main'), '3')
   rmSync(hook)
-  r = await run(['--name', 'reminders', '--reason', 'Gone.', '--hub', hub])
+  r = await run(['reminders', '--reason', 'Gone.', '--hub', hub])
   assert.equal(r.status, 0, r.out)
   assert.match(r.out, /the revoke commit of an interrupted run is pushed now/)
   assert.equal(git(remote, 'rev-list', '--count', 'main'), '4')
@@ -124,24 +132,24 @@ test('revoke: the variable first, then one commit after the check; dry run write
   git(other, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'elsewhere')
   git(other, 'push', '--quiet', 'origin', 'main')
   const head = git(hub, 'rev-parse', 'HEAD')
-  r = await run(['--name', 'maintainer', '--reason', 'x', '--hub', hub, '--dry-run'])
+  r = await run(['maintainer', '--reason', 'x', '--hub', hub, '--dry-run'])
   assert.equal(r.status, 0, r.out)
   assert.equal(git(hub, 'rev-parse', 'HEAD'), head)
   assert.equal(git(hub, 'rev-parse', 'origin/main'), head, 'no fetch')
 
   // a clone of another repository, or with commits of its own ahead: refused
   git(hub, 'remote', 'set-url', 'origin', remote.replace('octolab', 'fork'))
-  r = await run(['--name', 'maintainer', '--reason', 'x', '--hub', hub, '--dry-run'])
+  r = await run(['maintainer', '--reason', 'x', '--hub', hub, '--dry-run'])
   assert.equal(r.status, 1)
   assert.match(r.out, /origin fetches from .*fork.*, not octolab\/install/)
   git(hub, 'remote', 'set-url', 'origin', remote)
   git(hub, 'remote', 'set-url', '--push', 'origin', remote.replace('octolab', 'fork'))
-  r = await run(['--name', 'maintainer', '--reason', 'x', '--hub', hub, '--dry-run'])
+  r = await run(['maintainer', '--reason', 'x', '--hub', hub, '--dry-run'])
   assert.equal(r.status, 1)
   assert.match(r.out, /origin pushes to .*fork.*, not octolab\/install/)
   git(hub, 'config', '--unset', 'remote.origin.pushurl')
   git(hub, 'commit', '--quiet', '--allow-empty', '-m', 'mine')
-  r = await run(['--name', 'maintainer', '--reason', 'x', '--hub', hub])
+  r = await run(['maintainer', '--reason', 'x', '--hub', hub])
   assert.equal(r.status, 1)
   assert.match(r.out, /main has 1 commit\(s\) ahead of origin that are not this revoke/)
   git(hub, 'reset', '--quiet', '--hard', 'HEAD~1')
@@ -153,14 +161,21 @@ test('revoke: the variable first, then one commit after the check; dry run write
   git(hub, 'add', '.')
   git(hub, 'commit', '--quiet', '-m', 'stray')
   git(hub, 'push', '--quiet', 'origin', 'main')
-  r = await run(['--name', 'maintainer', '--reason', 'Gone.', '--hub', hub])
+  r = await run(['maintainer', '--reason', 'Gone.', '--hub', hub])
   assert.equal(r.status, 1, r.out)
   assert.match(r.out, /the check of the hub refuses the hub without maintainer; nothing committed/)
   assert.ok(existsSync(join(hub, 'catalog/maintainer')))
   assert.equal(git(hub, 'status', '--porcelain'), '')
 
-  r = await run(['--name', 'Bad Name', '--reason', 'x', '--hub', hub])
+  r = await run(['Bad Name', '--reason', 'x', '--hub', hub])
   assert.equal(r.status, 2)
+  // the names are arguments: none is a usage error, and so is --name
+  r = await run(['--reason', 'x', '--hub', hub])
+  assert.equal(r.status, 2)
+  assert.match(r.out, /names: the names of the hub as arguments/)
+  r = await run(['--name', 'maintainer', '--reason', 'x', '--hub', hub])
+  assert.equal(r.status, 2)
+  assert.match(r.out, /unknown: --name/)
 })
 
 test('the check of revoke runs npx of the commit of the tag, or of the tag with a line that says why', async () => {

@@ -46,8 +46,8 @@ import (
 	// The name in the catalog: the directory catalog/<name>/.
 	name!: #Name
 	// The card of the project, from the description and the homepage of its
-	// repository; describe brings it up to date, repository stays as named
-	// at the time of the record.
+	// repository at the time of the record, as repository is named then; a
+	// publication of schema 2 replaces the record.
 	project!: #ProjectV1
 	// The repository the installer installs from, as it was named then.
 	repository!: =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$" & !~"/\\.\\.?$"
@@ -173,9 +173,10 @@ import (
 }
 
 // The neighbours a catalog of installers shows, and the fields it takes
-// from each. A link is thin: an https url, the
-// commands, a few facts; publish drops an unknown field silently, a bad
-// fact alone and a link without a good url whole, with a warning.
+// from each. A link is thin: an https url, the commands, a few facts;
+// publish drops an unknown field and a command of an unknown id silently,
+// a bad command or a bad fact alone and a link without a good url whole,
+// with a warning.
 #Neighbors: {
 	// The Homebrew tap: the card, the command brew, the name of the
 	// package, whether it is a service.
@@ -201,8 +202,10 @@ import (
 	}
 }
 
-// The commands to install, the main one first. An id the catalog does not
-// know is skipped by the catalog, not by the record.
+// The commands to install, the main one first. publish keeps the ids of the
+// open list every hub shares (brew, curl, go-install, go-get, claude,
+// codex, skills, binary) and skips another silently; a catalog skips an id
+// it does not show.
 #Commands: [...#Command] & list.MinItems(1)
 #Command: {
 	id!:      #AxisValue
