@@ -192,7 +192,7 @@ one release. Here are the header and the platform function of
 octomation/maintainer v0.6.1, as the render command prints them:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.0 render \
+npx --yes github:octomation/install-action#v0.3.1 render \
   --dist tests/fixtures/maintainer --repository octomation/maintainer
 ```
 
@@ -265,7 +265,7 @@ it say from which release, and which action wrote it:
 |:--|:--|
 | `# source:` | the repository whose releases it installs |
 | `# version:` | the release it was generated from |
-| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.0` |
+| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.1` |
 | `SINCE=` | the oldest release it installs |
 
 The record next to it, `catalog/<name>/index.json`, says the same for the
@@ -278,8 +278,11 @@ The names are those of the configuration, with the tag and the version
 left as `${TAG}` and `${VERSION}`: the same script installs every release
 from `SINCE` on, as long as the project keeps its configuration, and so
 its archives, platforms and checksums file, the same. A release that
-changes them starts a new range, and its release job publishes its own
-installer; see [the release model](/model/#the-projects-side).
+changes them starts a new range, and its publication writes its own
+installer; the one it replaces stays in the catalog’s history,
+`history/<name>/install.<layout>.sh`, for the releases of the earlier
+layout. See [the release model](/model/#the-projects-side) and
+[the history](/reference/#the-history).
 
 ### Why the bytes are deterministic
 

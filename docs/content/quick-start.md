@@ -1,6 +1,6 @@
 ---
 title: Get started
-description: Publish the installer of a GoReleaser project to install.octolab.org with its next release, step by step. The configuration the installer is made from and GoReleaser's include_meta, the Releaser secrets and the catalog's admission in PUB_INSTALL, the install job and its catalog input, the project's card on GitHub, the first release, a dispatch to publish a tag again, and the action as a step of the release job.
+description: Publish the installer of a GoReleaser project to install.octolab.org with its next release, step by step. The configuration the installer is made from and the checksums file of the release, the Releaser secrets and the catalog's admission in PUB_INSTALL, the workflows the skill writes (cd.hub.yml with the link step and the install job, the hub job of the release workflow, hub-check in CI), the project's card from the repository, its README and icon, command check before the tag, the first release, publishing a tag again, and the action as a step of the release job.
 ---
 
 # Get started
@@ -13,27 +13,23 @@ curl -sSf https://install.octolab.org/<name> | sh -s -- -b /usr/local/bin
 ```
 
 installs the latest release, and the catalog has your script. It takes four
-steps, and the first three are done once per repository. The project must
+steps, and the first three are done once per repository; a check before
+each tag keeps the fourth from failing. The project must
 release with [GoReleaser](https://goreleaser.com/) v2. The page publishes to
 octolab/install, the catalog behind `install.octolab.org`; another catalog
 works the same way with its own repository, site and App.
 
-## 1. Keep the configuration, and let GoReleaser upload its metadata
+## 1. Keep the configuration
 
 The action makes the installer from your GoReleaser configuration,
-`.goreleaser.yml` of `version: 2`, as godownloader did: the archives, their
-names, formats and binaries, and the checksums file, with GoReleaser’s
-defaults where the configuration says nothing. Then it checks its reading
-against what GoReleaser built for the release, from two files GoReleaser
-writes to its `dist` directory, `metadata.json` and `artifacts.json`. With
-`include_meta`, GoReleaser uploads both with the release:
-
-```yaml
-release:
-  # metadata.json and artifacts.json: what install-action checks the
-  # installer against
-  include_meta: true
-```
+`.goreleaser.yml` of `version: 2` at the tag, as godownloader did: the
+archives, their names, formats and binaries, and the checksums file, with
+GoReleaser’s defaults where the configuration says nothing. Then it checks
+its reading against the published release: every archive the installer
+would download must be an asset of the release, with the sum the release’s
+checksums file gives. Nothing else is needed: no `dist` handed between
+jobs, no `release.include_meta`, which an immutable release refuses
+anyway.
 
 The release must hold what the installer downloads: an archive or an
 uploaded binary per platform, and one checksums file that lists every
@@ -47,9 +43,9 @@ To see the installer before a release, render it from the configuration,
 or from a snapshot:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.0 render --config .goreleaser.yml --tag v0.6.1
+npx --yes github:octomation/install-action#v0.3.1 render --config .goreleaser.yml --tag v0.6.1
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.3.0 render --dist dist
+npx --yes github:octomation/install-action#v0.3.1 render --dist dist
 ```
 
 ## 2. Make the Releaser credentials available
@@ -110,23 +106,39 @@ variable with the App’s Variables: read: a token minted with
 
 ## 3. Add the job
 
-Add a job to the workflow that already runs on your release tags, after the
-release job:
+The skill `skills/install-action/` of this repository writes the workflows
+([The hubs](/hubs/#the-skill) says how to get it):
+
+```sh
+node <the skill>/scripts/connect.mjs --repo . --dry-run   # what would change
+node <the skill>/scripts/connect.mjs --repo .
+```
+
+It writes three things, and shows the diff of each:
+
+- `.github/workflows/cd.hub.yml`, the workflow `Hubs` that every OctoLab
+  hub shares: a job `tag` that resolves the tag, a job `links` with the
+  step `Link install`, and the job `install` that publishes;
+- the job `hub` in the workflow that runs on your release tags, after the
+  job that makes the release, which calls `cd.hub.yml` with the tag;
+- the job `hub-check` with the step `Check install` in the workflow that
+  runs on pull requests (see [Check before the tag](#check-before-the-tag)).
+
+The job `install`, as the skill writes it into `cd.hub.yml`:
 
 ```yaml
-  # a job of its own: if publishing fails after the release is out, rerun
-  # only this job; the catalog installs stable releases only
+  # hub:publish:install v1
   install:
-    name: Publishing the installer
-    needs: [ release ]
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    name: Install
+    needs: [ tag, links ]
+    if: ${{ !cancelled() && needs.tag.result == 'success' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-
     steps:
-      # without the Releaser credentials (a project generated from a template,
-      # a private repository on the Free plan) warn and end successfully
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.tag.outputs.tag }}
+          persist-credentials: false
+      # without the Releaser credentials warn and end successfully
       - name: Check the Releaser credentials
         id: preflight
         env:
@@ -136,45 +148,70 @@ release job:
           if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
             echo 'ready=true' >> "${GITHUB_OUTPUT}"
           else
-            echo '::warning title=Install::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; set them as organization or repository secrets to publish the installer to install.octolab.org. Nothing was published.'
+            echo '::warning title=Install::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available; nothing was published.'
             echo 'ready=false' >> "${GITHUB_OUTPUT}"
           fi
-      - name: Mint the catalog token
+      # no permission-* inputs: the token gets every permission of the App's
+      # installation, Variables: read among them, which the admission needs
+      - name: Mint the hub token
         if: steps.preflight.outputs.ready == 'true'
-        id: catalog
-        uses: actions/create-github-app-token@v3.4.0
+        id: hub
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
           private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
           owner: octolab
           repositories: install
-          # no permission-* inputs: the token inherits the App's Contents:
-          # write and Variables: read, which the gate needs
-      - name: Publish the installer to install.octolab.org
+      - name: Publish the installer
         if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/install-action@v0.3.0
+        uses: octomation/install-action@v0.3.1
         with:
-          token: ${{ steps.catalog.outputs.token }}
+          command: publish
+          tag: ${{ needs.tag.outputs.tag }}
+          links: ${{ needs.links.outputs.links }}
+          token: ${{ steps.hub.outputs.token }}
           catalog-repository: octolab/install
-          # name: tool # when the repository name is taken or doesn't fit
+  # /hub:publish:install
 ```
 
-The job needs no checkout and no Go: it reads the configuration at the
-tag, the release and the two files GoReleaser uploaded with it through the
-API, with the workflow’s own token. It is a job of its own for a reason: when publishing fails after the
-release is out, rerun this job only. Its `if` keeps prereleases out; the
-action would end a prerelease green anyway, with a notice.
+and the step `Link install` of the job `links`, which runs before every
+hub publishes and gives the others the link of your installer:
+
+```yaml
+      # hub:link:install v1
+      - name: Link install
+        continue-on-error: true
+        uses: octomation/install-action@v0.3.1
+        with:
+          command: link
+          tag: ${{ needs.tag.outputs.tag }}
+          link-file: .hub-links/install.json
+          catalog-url: https://install.octolab.org
+      # /hub:link:install
+```
+
+The skill pins every action by its commit with the tag in a comment; the
+action itself, as `@<sha> # v0.3.1`. The job reads the configuration, the
+repository and the release through the API, with the workflow’s own token:
+it needs no Go and no GoReleaser. It is a job of its own for a reason: when
+publishing fails after the release is out, rerun this job only.
 
 `catalog-repository` names the catalog the installer goes to, and is
 required; it is all the job says about the catalog. The action writes
-`catalog/<name>/install.sh` and its record there; where it is served is the
-catalog’s decision, and octolab/install serves it at
-`https://install.octolab.org/<name>`. A
-configuration at another path than `.goreleaser.yml` is named with the
-`config` input.
+`catalog/<name>/install.sh`, its record and the file of the version in
+`history/<name>/` there; where it is served is the catalog’s decision, and
+octolab/install serves it at `https://install.octolab.org/<name>`. The
+inputs `name`, `since`, `version-command` and `notice`, when you need them,
+go to `connect.mjs` (`--name tool`, `--since v0.5.0`, …), which writes them
+into the areas of `check`, `link` and `publish` alike; a configuration at
+another path than `.goreleaser.yml` is the input `config`.
 
-In octomation/maintainer, `.github/workflows/cd.yml` has the jobs `skill`
-and `vanity` of the same shape after `release`; `install` is the third.
+Text outside the `# hub:` areas is yours. Without a release workflow, one
+that a push of tags starts and that runs GoReleaser, the skill refuses and
+writes nothing: add it, then run the skill again. Without CI it writes
+`ci.hub.yml`. When it cannot
+find the one job that makes the release, it says so and changes nothing:
+add `templates/hub.job.yml` of the skill by hand.
 
 ## Names the catalog already has
 
@@ -196,53 +233,90 @@ godownloader scripts octolab/install serves today:
 
 What a catalog serves under a name that had a script is the catalog’s
 decision, not the action’s: octolab/install serves the installer of the
-first publication at the same address. Which names a catalog serves is its
-owner’s decision too, when the name is admitted in `PUB_INSTALL`.
+first publication at the same address. Which names a catalog serves is up to
+its owner too, when the name is admitted in `PUB_INSTALL`.
 
 A godownloader script installed any tag; the first publication of an
 installer starts its range at its own release, so the address would stop
 installing older ones. A project whose old script installed older releases
 publishes the first time with the `since` input set to the oldest release
-of the same layout, through the [dispatch](#publish-a-tag-again); the
-action checks that each release in between has the files the installer
+of the same layout, and [publishes the tag again](#publish-a-tag-again);
+the action checks that each release in between has the files the installer
 asks for, and keeps that `since` with every next release of the same
 layout.
 
 ## The card
 
-What install.octolab.org says about the project comes from its repository
-on GitHub: the description, `<emoji> <text>`, and the homepage, when it is
-an https URL. octomation/maintainer’s description,
-`👨‍🔧 Contribution assistant for open-source projects.`, gives the emoji
-`👨‍🔧` and the text after it. No file in the repository: edit the
-description in **About** on the repository’s page, and the next publication
-brings it.
+What install.octolab.org says about the project comes from the repository
+itself, the same card every OctoLab hub shows:
 
-The action writes them, with the release, its platforms and its binaries,
-into `catalog/maintainer/index.json`, in the commit of the installer.
-[The record](/reference/#the-record) lists every field. A repository with no
-description or homepage gets `null` there, and the installer is published
-all the same.
+- the description, `<emoji> <what it is>.`, and the homepage, when it is an
+  https URL: octomation/maintainer’s description,
+  `👨‍🔧 Contribution assistant for open-source projects.`, gives the emoji
+  `👨‍🔧` and the text after it;
+- topics of the axes, with a double dash: one `kind--…`, one `theme--…`, at
+  most one `family--…`, and `status--…` when the project is not active;
+- `README.md` that opens with `# Name` and a paragraph about the project
+  before the first subheading: the title and the description;
+- `docs/public/icon.svg`: a square mark, at most 64 KiB, no scripts or
+  external references, copied beside the record;
+- for every release, the title `<tag> — Slogan.`: the slogan.
+
+The action reads them at the tag and writes them, with the release, its
+platforms and its binaries, into `catalog/maintainer/index.json`, and the
+icon into `catalog/maintainer/icon.svg`, in the commit of the installer.
+[The record](/reference/#the-record) lists every field, and
+[The hubs](/hubs/#what-a-project-prepares) what a project prepares. A value
+that is missing or declared wrongly gets `null` there, with a warning, and
+the installer is published all the same.
+
+## Check before the tag
+
+`command: check` runs on the working copy, before the tag: it prints the
+record the catalog would get, without the release fields, a line per axis,
+`axis kind: cli`, and its warnings, and refuses what would be wrong at the
+release, such as two `kind--` topics, an icon with a script or a
+configuration the model doesn’t read. The skill puts it into the job
+`hub-check` of your CI, which runs on every pull request and push to
+`main`:
+
+```yaml
+      # hub:check:install v1
+      - name: Check install
+        if: ${{ !cancelled() }}
+        uses: octomation/install-action@v0.3.1
+        with:
+          command: check
+      # /hub:check:install
+```
+
+Locally, the same check is
+`npx -y github:octomation/install-action#v0.3.1 preview --path .`. With
+`version-command`, only a local check runs the command, on a snapshot
+build: `goreleaser release --snapshot --clean`, then `preview --path .
+--dist dist`; without one it warns. The publication runs no binary: it
+writes the command as given.
 
 ## 4. Release
 
-Push the tag as usual. GoReleaser publishes the release, then the job writes
-the installer. Its step summary names the installer, the release, the
-decision and the platforms:
+Push the tag as usual. GoReleaser publishes the release, the job `hub`
+calls `cd.hub.yml`, and the job `install` writes the installer. Its step
+summary names the installer, the release, the decision and the platforms:
 
 | Installer | Release | Decision | Platforms |
 |:--|:--|:--|:--|
 | catalog/maintainer/install.sh | v0.6.1 | publish | darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 |
 
 In octolab/install, `main` has a new commit signed by the App, with
-`catalog/maintainer/index.json` and `catalog/maintainer/install.sh`:
+`catalog/maintainer/index.json`, `catalog/maintainer/install.sh`,
+`catalog/maintainer/icon.svg` and `history/maintainer/v0.6.1.json`:
 
 ```text
 chore(maintainer): install v0.6.1
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
-Publisher: octomation/install-action@v0.3.0
+Publisher: octomation/install-action@v0.3.1
 ```
 
 Once octolab/install deploys, a few minutes later, the script installs the
@@ -262,99 +336,36 @@ action checks that each of them has the files the installer asks for. See
 
 ## Publish a tag again
 
-Rerun the job, or dispatch a workflow that passes the tag as `source-tag`:
-on a branch, `github.ref_name` is the branch name. A workflow of its own,
-`.github/workflows/install.yml`, publishes any released tag again, or tries
-it dry first:
+Rerun the failed job, or run the `Hubs` workflow by hand, **Actions → Hubs →
+Run workflow**, with the tag; an empty tag is the latest stable release:
 
-```yaml
-name: Installer
-
-on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: The released tag to publish the installer of, e.g. v1.2.3.
-        type: string
-        required: true
-      since:
-        description: The oldest release of the same layout the installer installs, e.g. v1.0.0; empty keeps the action's own.
-        type: string
-        required: false
-      dry-run:
-        description: Decide and log the installer without writing it.
-        type: boolean
-        default: true
-
-concurrency:
-  group: install-${{ inputs.tag }}
-  cancel-in-progress: false
-
-permissions:
-  contents: read
-
-jobs:
-  install:
-    name: Publishing the installer
-    runs-on: ubuntu-24.04
-
-    steps:
-      # the credentials check of the job above
-      - name: Check the Releaser credentials
-        id: preflight
-        env:
-          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-        run: |
-          if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
-            echo 'ready=true' >> "${GITHUB_OUTPUT}"
-          else
-            echo '::warning title=Install::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; set them as organization or repository secrets to publish the installer to install.octolab.org. Nothing was published.'
-            echo 'ready=false' >> "${GITHUB_OUTPUT}"
-          fi
-      - name: Mint the catalog token
-        if: steps.preflight.outputs.ready == 'true'
-        id: catalog
-        uses: actions/create-github-app-token@v3.4.0
-        with:
-          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-          owner: octolab
-          repositories: install
-          # no permission-* inputs: the token inherits the App's Contents:
-          # write and Variables: read, which the gate needs
-      - name: Publish the installer to install.octolab.org
-        if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/install-action@v0.3.0
-        with:
-          token: ${{ steps.catalog.outputs.token }}
-          catalog-repository: octolab/install
-          source-tag: ${{ inputs.tag }}
-          since: ${{ inputs.since }}
-          dry-run: ${{ inputs.dry-run }}
+```sh
+gh workflow run cd.hub.yml -f tag=v0.6.1
 ```
 
-With `dry-run`, the action does everything but write: it reads the release,
-builds the model, renders the installer, reads its directory in the catalog, decides and logs
-the installer and the record as diffs against the files in the catalog. The step summary says
-`(dry run)`. A rerun is always safe: the same release and action give the
-same bytes, `unchanged`, and an older release than the catalog installs is a
-`backport`, a notice and a green run. [What the action does](/publish/) has
-every case.
+Publishing the tag the catalog installs reads the repository and the
+release again and rewrites the record: the way to bring a new description,
+new topics or a new release title to the catalog without a release, since
+the catalog doesn’t follow the repository. Publishing an older tag adds its
+version to `history/<name>/`, `chore(maintainer): list v0.6.0`, and leaves
+the current installer as it is: a `backport`. A rerun is always safe: the
+same release and action give the same bytes, `unchanged`.
+
+To try a publication first, a workflow of your own can pass `dry-run: true`
+to the action: it does everything but write, and logs the installer, the
+record and the version file as diffs against the files in the catalog.
+[What the action does](/publish/) has every case.
 
 ## A step of the release job
 
-To keep `metadata.json` and `artifacts.json` off the release, leave
-`include_meta` out and run the action as a step of the release job, right
-after GoReleaser, with `dist: dist`. The action then reads `config.yaml`,
-the configuration as GoReleaser ran it, and both files from the directory
-GoReleaser just wrote, and still reads the release through the API: it
-must be published, not a draft, and hold every file the installer
-downloads.
+The action may also run as a step of the release job, right after
+GoReleaser: it reads the configuration at the tag and the release through
+the API as the job of its own does, and needs the release published, not a
+draft, with every file the installer downloads.
 
 ```yaml
       - name: Publish the release
-        uses: goreleaser/goreleaser-action@v7.3.0
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: v2.20.3
@@ -364,7 +375,7 @@ downloads.
       - name: Mint the catalog token
         if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
         id: catalog
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
           private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
@@ -374,21 +385,16 @@ downloads.
           # write and Variables: read, which the gate needs
       - name: Publish the installer to install.octolab.org
         if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-        uses: octomation/install-action@v0.3.0
+        uses: octomation/install-action@v0.3.1
         with:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install
-          dist: dist
 ```
 
-The price is the rerun: a failure here fails the release job, and a rerun
-of it runs GoReleaser again. The job of its own, with `include_meta`, is the
-recommended way.
-
-A workflow that builds in one job and publishes in another, passing `dist`
-between them as an artifact, uploads `dist/config.yaml` with
-`dist/metadata.json` and `dist/artifacts.json`: with `dist`, the action
-reads all three.
+The price is the rerun, and the other hubs: a failure here fails the
+release job, a rerun of it runs GoReleaser again, and the record gets no
+`neighbors`, since no `links` job ran before it. The job `install` of
+`cd.hub.yml` is rerun alone.
 
 ## Next
 
@@ -396,6 +402,8 @@ reads all three.
   decision.
 - [The release model](/model/): what the action reads of the
   configuration, and what it refuses.
+- [The hubs](/hubs/): the card, the links between hubs, the history and
+  revoking a name.
 - [What the installer does](/installer/): flags, platforms, checksums and
   formats.
 - [Troubleshooting](/troubleshooting/): what each refusal means and how to fix it.

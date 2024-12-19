@@ -32,9 +32,9 @@ export function Command({ children, label, prompt = '$' }) {
 const CHECKS = [
   ['v0.6.1', 'a published release, not a prerelease'],
   ['.goreleaser.yml', '4 archives, checksums.txt, sha256, at v0.6.1'],
-  ['artifacts.json', 'GoReleaser built what the configuration says'],
-  ['assets', 'every file it downloads is in the release'],
-  ['index.json', 'the record passes schema/install.cue'],
+  ['assets', 'every archive it downloads is in the release'],
+  ['checksums.txt', 'each archive has the sum the release gives'],
+  ['index.json', 'the record passes schema/core.cue and install.cue'],
   ['PUB_INSTALL', 'octolab/install admits maintainer for this repository'],
   ['catalog/maintainer', 'no installer yet: since v0.6.1'],
   ['check', 'the pair passes install-action check'],
@@ -57,12 +57,12 @@ export function ReleaseStage() {
           <div className="ia-job is-done ia-beat" style={{ '--d': 1.2 }}>
             <span className="ia-job-dot" aria-hidden="true" />
             <span><b>cd</b> · Releasing</span>
-            <small>goreleaser release: 4 archives, checksums.txt, metadata.json, artifacts.json</small>
+            <small>goreleaser release: 4 archives, checksums.txt</small>
           </div>
           <div className="ia-job ia-beat" style={{ '--d': 2 }}>
             <span className="ia-job-dot" aria-hidden="true" />
-            <span><b>cd</b> · Publishing the installer</span>
-            <small>uses: octomation/install-action@v0.3.0</small>
+            <span><b>Hubs</b> · Install</span>
+            <small>uses: octomation/install-action@v0.3.1</small>
           </div>
         </section>
 
@@ -92,7 +92,9 @@ export function ReleaseStage() {
             <p className="ia-diff-file">catalog/maintainer/install.sh</p>
             <p className="is-add">+# source: octomation/maintainer</p>
             <p className="is-add">+# version: v0.6.1</p>
-            <p className="is-add">+# generator: octomation/install-action@v0.3.0</p>
+            <p className="is-add">+# generator: octomation/install-action@v0.3.1</p>
+            <p className="ia-diff-file">history/maintainer/v0.6.1.json</p>
+            <p className="is-add">+  "installer": "catalog/maintainer/install.sh"</p>
           </div>
           <p className="ia-tag ia-beat" style={{ '--d': 9.8 }}><span aria-hidden="true">⌁</span> install.octolab.org/maintainer</p>
         </section>
@@ -115,23 +117,24 @@ const s = (x) => <span className="s">{x}</span>
 
 export function JobFigure() {
   return (
-    <figure className="ia-tile" aria-label="The install job of a release workflow, shortened">
+    <figure className="ia-tile" aria-label="The install job of cd.hub.yml, shortened">
       <pre className="ia-yaml" tabIndex={0}>
         {k('install')}:{'\n'}
-        {'  '}{k('name')}: Publishing the installer{'\n'}
-        {'  '}{k('needs')}: [ release ]{'\n'}
+        {'  '}{k('name')}: Install{'\n'}
+        {'  '}{k('needs')}: [ tag, links ]{'\n'}
         {'  '}{k('runs-on')}: ubuntu-24.04{'\n'}
         {'  '}{k('steps')}:{'\n'}
-        {'    '}- <span className="c"># no checkout, no Go: the release is read through the API</span>{'\n'}
-        {'      '}{k('id')}: catalog{'\n'}
-        {'      '}{k('uses')}: {s('actions/create-github-app-token@v3.4.0')}{'\n'}
+        {'    '}- {k('id')}: hub{'\n'}
+        {'      '}{k('uses')}: {s('actions/create-github-app-token@f418cff… # v3.4.0')}{'\n'}
         {'      '}{k('with')}: <span className="c"># the Releaser App, for octolab/install</span>{'\n'}
         {'        '}{k('owner')}: octolab{'\n'}
         {'        '}{k('repositories')}: install{'\n'}
         {'        '}<span className="c"># no permission-*: Contents write, Variables read</span>{'\n'}
-        <span className="hl">{'    '}- {k('uses')}: {s('octomation/install-action@v0.3.0')}</span>{'\n'}
+        <span className="hl">{'    '}- {k('uses')}: {s('octomation/install-action@v0.3.1')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
-        <span className="hl">{'        '}{k('token')}: {'${{ steps.catalog.outputs.token }}'}</span>{'\n'}
+        <span className="hl">{'        '}{k('tag')}: {'${{ needs.tag.outputs.tag }}'}</span>{'\n'}
+        <span className="hl">{'        '}{k('links')}: {'${{ needs.links.outputs.links }}'}</span>{'\n'}
+        <span className="hl">{'        '}{k('token')}: {'${{ steps.hub.outputs.token }}'}</span>{'\n'}
         <span className="hl">{'        '}{k('catalog-repository')}: octolab/install</span>
       </pre>
     </figure>
@@ -146,7 +149,7 @@ const CASES = [
   {
     id: 'new', label: 'No installer yet', state: 'The catalog has no catalog/maintainer/.',
     decision: 'publish', changed: true, tone: 'ok',
-    result: 'Writes catalog/maintainer/index.json and install.sh in one commit signed by the App, chore(maintainer): install v0.6.1. The installer installs from v0.6.1 on.',
+    result: 'Writes catalog/maintainer/index.json, install.sh and history/maintainer/v0.6.1.json in one commit signed by the App, chore(maintainer): install v0.6.1. The installer installs from v0.6.1 on.',
   },
   {
     id: 'older', label: 'An older release', state: 'catalog/maintainer holds the installer of v0.6.0, of the same layout.',
@@ -156,7 +159,7 @@ const CASES = [
   {
     id: 'same', label: 'The same bytes', state: 'catalog/maintainer holds exactly the pair this run renders.',
     decision: 'unchanged', changed: false, tone: 'ok',
-    log: 'catalog/maintainer already holds this installer and its record',
+    log: 'catalog/maintainer already holds this installer and its record, and history/maintainer its version',
     result: 'Nothing to write. Rerunning a finished job is safe: the same release and action give the same bytes.',
   },
   {
@@ -165,22 +168,22 @@ const CASES = [
     result: 'Rewrites it: the # generator: line, the publisher of the record, and whatever the new version changed.',
   },
   {
-    id: 'newer-action', label: 'A newer action', state: 'catalog/maintainer holds the pair of v0.6.1, written by install-action v0.4.0; this run pins v0.3.0.',
+    id: 'newer-action', label: 'A newer action', state: 'catalog/maintainer holds the pair of v0.6.1, written by install-action v0.5.0; this run pins v0.3.1.',
     decision: 'unchanged', changed: false, tone: 'note',
-    log: '::notice::catalog/maintainer holds the installer of v0.6.1 by octomation/install-action@v0.4.0, newer than octomation/install-action@v0.3.0; nothing to do',
+    log: '::notice::catalog/maintainer holds the installer of v0.6.1 by octomation/install-action@v0.5.0, newer than octomation/install-action@v0.3.1; nothing to do',
     result: 'A notice and a green run: a rerun with an older pin never takes the newer installer back.',
   },
   {
     id: 'backport', label: 'A newer release', state: 'catalog/maintainer holds the pair of v0.7.0.',
-    decision: 'backport', changed: false, tone: 'note',
-    log: `::notice::octolab/install already installs ${REPO} v0.7.0; v0.6.1 is older, nothing to do`,
-    result: 'A notice and a green run: a patch of an older line never takes the name from the newest release.',
+    decision: 'backport', changed: true, tone: 'note',
+    log: `::notice::octolab/install installs ${REPO} v0.7.0; v0.6.1 is older: this run writes its version into history/maintainer/, the record stays`,
+    result: 'Writes history/maintainer/v0.6.1.json alone, chore(maintainer): list v0.6.1: a patch of an older line never takes the name from the newest release.',
   },
   {
     id: 'stray', label: 'A stray file', state: 'catalog/maintainer holds index.json, install.sh and notes.txt.',
     decision: 'publish', changed: true, tone: 'note',
-    log: '::warning::catalog/maintainer is not a whole pair: catalog/maintainer/notes.txt: a file the contract does not name; the directory holds index.json and install.sh only. This run writes it again',
-    result: 'Writes the pair and deletes notes.txt in the same commit: the directory holds the two files the contract names.',
+    log: '::warning::catalog/maintainer is not a whole pair: catalog/maintainer/notes.txt: a file the contract does not name; the directory holds index.json and install.sh, and icon.svg when the record names it. This run writes it again',
+    result: 'Writes the pair and deletes notes.txt in the same commit: the directory holds only the files the contract names.',
   },
   {
     id: 'other', label: 'Another repository', state: 'catalog/maintainer holds the record of acme/maintainer; PUB_INSTALL admits maintainer for octomation/maintainer.',
@@ -307,7 +310,7 @@ const HEADER = [
   ['usage', '#   curl -sSf URL | sh -s -- [-b bindir] [-d] [-x] [tag]', 'How to run it, from whatever URL the catalog serves it at: it names no address.'],
   ['source', '# source: octomation/maintainer', 'The repository whose releases it installs.'],
   ['version', '# version: v0.6.1', 'The release it was made from: its names are that release’s, with ${VERSION} and ${TAG}.'],
-  ['generator', '# generator: octomation/install-action@v0.3.0', 'The action that wrote it: a new version rewrites it on the next run.'],
+  ['generator', '# generator: octomation/install-action@v0.3.1', 'The action that wrote it: a new version rewrites it on the next run.'],
   ['generated', '# … from the GoReleaser configuration of octomation/maintainer v0.6.1. DO NOT EDIT', 'Made from .goreleaser.yml: a fix goes into the configuration or into the action, never into the catalog.'],
   ['strict', 'set -eu', 'Any failed step stops the script before it installs anything.'],
   ['since', "SINCE='v0.6.1'", 'The oldest release it installs; an older tag gets the address of the release page instead of a failed download.'],

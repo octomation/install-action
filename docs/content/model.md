@@ -1,6 +1,6 @@
 ---
 title: The release model
-description: How the action makes the installer from a project's GoReleaser configuration, with the defaults of GoReleaser v2.20.3. Where the configuration comes from, the keys it reads, the templates it understands, the witness of what GoReleaser built, the project's side of the contract, the platform key, the most compatible build, the ids input, ${TAG} and ${VERSION}, the checksums file, and every refusal.
+description: How the action makes the installer from a project's GoReleaser configuration at the tag, with the defaults of GoReleaser v2.20.3. Where the configuration comes from, the keys it reads, the templates it understands, the check against the assets and checksums of the published release, the witness of a dist directory, the project's side of the contract, the platform key, the most compatible build, the ids input, ${TAG} and ${VERSION}, the checksums file, and every refusal.
 ---
 
 # The release model
@@ -9,15 +9,15 @@ The action makes the installer from the project’s GoReleaser configuration,
 `.goreleaser.yml`, as godownloader did before it: GoReleaser builds the
 archives from the configuration, and the action turns the same configuration
 into the script that installs them, with GoReleaser’s defaults where the
-configuration says nothing. Then it checks its reading against what
-GoReleaser built for the release at hand, `metadata.json` and
-`artifacts.json`: the witness. A configuration the action reads one way and
-GoReleaser another is a refusal, never a wrong installer.
+configuration says nothing. Then it checks its reading against what the
+release at hand published: every archive is an asset of the release, with
+the sum its checksums file gives. A configuration the action reads one way
+and GoReleaser another is a refusal, never a wrong installer.
 
 What the action makes of a configuration is the release model: what an
 installer needs to know about the releases of a project. This page is its
-contract; `scripts/config.mjs`, `scripts/template.mjs` and
-`scripts/artifacts.mjs` implement it.
+contract; `scripts/config.mjs`, `scripts/template.mjs`,
+`scripts/artifacts.mjs` and `scripts/published.mjs` implement it.
 
 ## The project’s side
 
@@ -41,17 +41,21 @@ names it after that release; it can’t know what earlier releases held.
   the record’s starts its own range, with a warning; a late publication of
   an older release that the range is wrong about fails and says how to
   repair it. The installer answers a tag before `since` with where the
-  older releases are, instead of a failed download.
+  older releases are, instead of a failed download; the catalog keeps the
+  installer of an earlier layout in its history for the releases it
+  installs.
 
 ## Where the configuration comes from
 
-| Path | The configuration | Defaults | The witness |
+| Path | The configuration | Defaults | Checked against |
 |:--|:--|:--|:--|
-| `publish` with `dist`, `render --dist DIR` | `DIR/config.yaml`, which GoReleaser writes with every default applied | those of the GoReleaser that built the release | `DIR/metadata.json` and `DIR/artifacts.json` |
-| `publish` without `dist`, `render --release TAG` | the configuration of the repository at the tag: the first of `.goreleaser.yml`, `.goreleaser.yaml`, `goreleaser.yml`, `goreleaser.yaml`, or the path of the input `config` (`--config`) | the action’s table, of GoReleaser v2.20.3 | `metadata.json` and `artifacts.json` among the release’s assets, `release.include_meta: true` |
-| `render --config FILE --tag TAG` | the file | the action’s table | none: a preview |
+| `publish`, `link`, `render --release TAG` | the configuration of the repository at the tag, read through the API: the first of `.goreleaser.yml`, `.goreleaser.yaml`, `goreleaser.yml`, `goreleaser.yaml`, or the path of the input `config` (`--config`) | the action’s table, of GoReleaser v2.20.3 | the assets of the published release and its checksums file; `link` against nothing |
+| `render --dist DIR` | `DIR/config.yaml`, which GoReleaser writes with every default applied | those of the GoReleaser that ran | the witness, `DIR/metadata.json` and `DIR/artifacts.json` |
+| `render --config FILE --tag TAG`, `check` and `preview` | the file, or the configuration of the working copy | the action’s table | nothing: a preview; with a `dist`, `check` compares the snapshot’s witness with it and warns when it is stale |
 
-Every publication has the full witness. A preview says so on stderr,
+Every publication is checked against its release; `publish` takes no
+`dist`, and the release needs no `release.include_meta`. A preview says so
+on stderr,
 `preview: the installer of <tag> made from <file> with the defaults of GoReleaser v2.20.3; nothing GoReleaser built is compared with it`.
 
 The configuration must be of `version: 2`; any other is refused. The action
@@ -63,7 +67,7 @@ dependency is added.
 
 | Key | |
 |:--|:--|
-| `project_name` | the project’s name; required, since GoReleaser guesses it from files the action doesn’t read. With a witness, the `project_name` of `metadata.json` stands in when the configuration has none |
+| `project_name` | the project’s name; required, since GoReleaser guesses it from files the action doesn’t read. With a `dist`, the `project_name` of `metadata.json` stands in when the configuration has none |
 | `builds[]` | `id`, `binary`, `builder` (only `go`), `buildmode` (not `c-shared` or `c-archive`), `skip`, `targets`, else `goos`, `goarch`, the variants `goamd64` `go386` `goarm` `goarm64` `gomips` `goppc64` `goriscv64`, and `ignore` |
 | `universal_binaries[]` | `id`, `ids`, `name_template`, `replace` |
 | `archives[]` | `id`, `ids` (and the deprecated `builds`), `formats` (and `format`), `format_overrides`, `name_template`, `wrap_in_directory`, `strip_binary_directory`, `allow_different_binary_count`, `meta` |
@@ -90,9 +94,10 @@ sources:
 | `checksum` | `algorithm: sha256`, `name_template: '{{ .ProjectName }}_{{ .Version }}_checksums.txt'`, every archive |
 
 GoReleaser of another version may differ. On the path with `dist`, the
-defaults are those of the GoReleaser that ran; on the path without, the
-witness turns a difference into a refusal that names it. Nothing more is
-promised across GoReleaser v2.
+defaults are those of the GoReleaser that ran; on the path of a
+publication, a default that gives another name or format shows as an
+archive the release doesn’t have, and a refusal that names it. Nothing more
+is promised across GoReleaser v2.
 
 ## Templates
 
@@ -128,12 +133,32 @@ for every release, but for the tag and the version:
 
 A literal version in a name, `tool_1.2.3_{{ .Version }}`, stays a literal.
 
-## The witness
+## Against the published release
 
-On every path but the preview, the model of the configuration, its names
-expanded for the release’s tag and version, is compared with the model read
-from `artifacts.json`, whole and in both directions, for the chosen archive
-ids:
+On the paths of a publication and of `render --release`, the model of the
+configuration, its names expanded for the release’s tag and version, is
+held against what the release published:
+
+- every archive of the model, and the checksums file, is an asset of the
+  release;
+- the checksums file has a line for every archive, and the sum of the
+  asset is that line’s. For `sha256` the action takes the asset’s
+  `digest`, which GitHub computes on upload; for `sha512`, or without a
+  digest, it downloads the asset through the API and hashes it.
+
+The first difference refuses, naming the file: the installer would
+download a file the release doesn’t have, or one whose sum it would refuse.
+What this proves: the installer of this release, as the action renders it,
+downloads files the release has and verifies them; for another release it
+holds as far as nothing in the model depends on the release, which the
+template rules make true.
+
+## The witness of a dist
+
+With a `dist` directory, for `render --dist` and for the snapshot `check`
+and `preview` run `version-command` on, the model of `DIR/config.yaml` is
+compared with the model read from `artifacts.json`, whole and in both
+directions, for the chosen archive ids:
 
 - the same set of platforms;
 - for each platform, the file name, the format, the binaries and the
@@ -142,11 +167,8 @@ ids:
 
 The first difference refuses:
 `<configuration> does not describe <tag>: <os/arch>: the configuration gives <X>, GoReleaser built <Y>`.
-`metadata.json` gives the tag, the version and the commit; its version must
-be the tag without its `v`. What this proves: the configuration, as the
-action reads it, describes this release; for another release it holds as
-far as nothing in the model depends on the release, which the template rules
-make true.
+`metadata.json` gives the tag and the version; a snapshot’s version is not
+its tag’s, which `render` notes and accepts.
 
 ## Which archives count
 
@@ -309,11 +331,11 @@ table.
 
 ## Before publishing
 
-Publishing ties the model to the release: `metadata.json` must be of
-`source-tag`, and every file the installer of this release would download,
-each platform’s file and the checksums file, must be an asset of the GitHub
-release. A release published without one of them is refused before anything
-is written.
+Publishing ties the model to the release: every file the installer of this
+release would download, each platform’s file and the checksums file, must
+be an asset of the GitHub release, with the sum the checksums file gives. A
+release published without one of them, or with an asset replaced after the
+sums were written, is refused before anything is written.
 
 ## Refusals
 
@@ -348,5 +370,8 @@ has the fix of each.
 - `<configuration>: <name> is not in the checksums file; add its id to checksum.ids, or leave it out with the ids input`
 - `<configuration>: checksum algorithm <algorithm> is not one the installer verifies (sha256, sha512)`
 - `<configuration>: two platforms share a file name`
-- `metadata.json: version <version> is not the version of <tag>: a snapshot run, a prefixed tag or a version template, …`
+- `<owner>/<repo> <tag>: the release has no <files>, which the model of .goreleaser.yml at <tag> names; the installer would download nothing`
+- `<owner>/<repo> <tag>: <checksums> has no line for <name>`
+- `<owner>/<repo> <tag>: the <algorithm> of <name> is <sum>, but <checksums> says <sum>; the installer would refuse the download`
+- `<owner>/<repo> <tag>: <checksums> could not be downloaded`, `<owner>/<repo> <tag>: <name> could not be downloaded to check its sum`
 - `metadata.json: not an object`, `artifacts.json: not a list`, `<file>: not JSON: <reason>`

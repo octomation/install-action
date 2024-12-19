@@ -1,18 +1,21 @@
 # 📦 Install action
 
-A GitHub Action that publishes the installer of a GoReleaser project to a
-catalog repository, such as [octolab/install](https://github.com/octolab/install),
-the catalog behind `install.octolab.org`. The project lives and releases in
-its own repository; after GoReleaser has published a stable release, its
-workflow calls this action, which makes one POSIX shell script from the
-project’s GoReleaser configuration, as godownloader did, with GoReleaser’s
-defaults where the configuration says nothing, checks it against what
-GoReleaser built (`metadata.json` and `artifacts.json`), and writes it to
-the catalog in one GitHub-signed commit: `catalog/<name>/install.sh` and
-its record `catalog/<name>/index.json`, checked against the schema the
-action ships. The catalog publishes only what it admits: its organization
-variable `PUB_INSTALL` maps the name to the repository. The catalog serves
-the script where it decides:
+A GitHub Action that publishes the installer of a GoReleaser project to an
+install catalog such as [octolab/install](https://github.com/octolab/install),
+behind `install.octolab.org`. After a stable release it makes one POSIX shell
+script from the project's GoReleaser configuration, checks it against the
+release's assets and checksums, and writes it with its record in one signed
+commit.
+
+The project's release workflow calls it through `cd.hub.yml`, the layout
+every OctoLab hub shares. The configuration is read at the tag through the
+API, with GoReleaser's defaults where it says nothing, as godownloader did.
+The commit writes `catalog/<name>/install.sh`, its record
+`catalog/<name>/index.json` and the file of the version
+`history/<name>/<tag>.json`, checked against the schema the action ships.
+The catalog publishes only what it admits: its organization variable
+`PUB_INSTALL` maps the name to the repository. The catalog serves the script
+where it decides:
 
 ```bash
 curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
@@ -33,48 +36,33 @@ alone, is a JSON object of installer name to GitHub repository id, such as
 The project keeps its GoReleaser configuration, `.goreleaser.yml` of
 `version: 2`, uniform from release to release: the same archives, formats,
 binaries and checksums. That is its side of the contract, and what lets one
-installer install every release. Let GoReleaser upload its metadata to the
-release, the witness the action checks the installer against:
+installer install every release. The action reads the configuration at the
+tag through the API and checks the installer against the published
+release: no `dist` to hand over, no `release.include_meta`.
 
-```yaml
-release:
-  # metadata.json and artifacts.json: what install-action checks against
-  include_meta: true
+The skill [`skills/install-action/`](skills/install-action/) connects a
+project:
+
+```bash
+node skills/install-action/scripts/connect.mjs --repo .
 ```
 
-and add a job to the workflow that already runs on the release tag, after
-the release job:
+It writes `.github/workflows/cd.hub.yml`, the workflow `Hubs` the OctoLab
+hubs share, with the step `Link install` and the job `install`; the job
+`hub` in the release workflow, after the release, which calls it with the
+tag; and the job `hub-check` in CI. The job `install`, shortened:
 
 ```yaml
-  # a job of its own: if publishing fails after the release is out, rerun
-  # only this job; the catalog installs stable releases only
   install:
-    name: Publishing the installer
-    needs: [ release ]
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    name: Install
+    needs: [ tag, links ]
+    if: ${{ !cancelled() && needs.tag.result == 'success' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-
     steps:
-      # without the Releaser credentials (a project generated from a template,
-      # a private repository on the Free plan) warn and end successfully
-      - name: Check the Releaser credentials
-        id: preflight
-        env:
-          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-        run: |
-          if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
-            echo 'ready=true' >> "${GITHUB_OUTPUT}"
-          else
-            echo '::warning title=Install::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; set them as organization or repository secrets to publish the installer to install.octolab.org. Nothing was published.'
-            echo 'ready=false' >> "${GITHUB_OUTPUT}"
-          fi
-      - name: Mint the catalog token
-        if: steps.preflight.outputs.ready == 'true'
-        id: catalog
-        uses: actions/create-github-app-token@v3.4.0
+      # … the check of the Releaser credentials
+      - name: Mint the hub token
+        id: hub
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
           private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
@@ -82,38 +70,46 @@ the release job:
           repositories: install
           # no permission-* inputs: the token inherits the App's Contents:
           # write and Variables: read, which the gate needs
-      - name: Publish the installer to install.octolab.org
-        if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/install-action@v0.3.0
+      - name: Publish the installer
+        uses: octomation/install-action@v0.3.1
         with:
-          token: ${{ steps.catalog.outputs.token }}
+          command: publish
+          tag: ${{ needs.tag.outputs.tag }}
+          links: ${{ needs.links.outputs.links }}
+          token: ${{ steps.hub.outputs.token }}
           catalog-repository: octolab/install
           # name: tool # when the repository name is taken or doesn't fit
 ```
 
-The job needs no checkout and no Go: it reads the configuration at the tag
-and the release through the API. The catalog token writes the installer
-and reads `PUB_INSTALL`: the Releaser App needs **Contents: read and
-write** and **Variables: read** on the catalog, and the mint step asks for
-no `permission-*`, so that the token inherits both. A token narrowed to
-`permission-contents` can't read the gate, and the job fails.
-To keep the metadata off the release, run the action as a step of the
-release job right after GoReleaser, with `dist: dist`: it reads
-`config.yaml`, `metadata.json` and `artifacts.json` there.
+The job needs no Go: it reads the configuration, the repository and the
+release through the API. The catalog token writes the installer and reads
+`PUB_INSTALL`: the Releaser App needs **Contents: read and write** and
+**Variables: read** on the catalog, and the mint step asks for no
+`permission-*`, so that the token inherits both. A token narrowed to
+`permission-contents` can't read the gate, and the job fails. The skill
+pins every action by its commit, with the tag in a comment.
 
-To publish a tag again, re-run the job, or dispatch a workflow that passes
-the tag as `source-tag`: on a branch, `github.ref_name` is the branch name.
+To publish a tag again, rerun the job, or run the `Hubs` workflow by hand
+with the tag, `gh workflow run cd.hub.yml -f tag=vX.Y.Z`; an empty tag is
+the latest stable release. The record's tag reads the repository and the
+release again and rewrites the record; an older tag only lists its version
+in the history.
 
 | Input | Default | |
 |:------|:--------|:--|
-| `command` | `publish` | `publish`, or `render` to write the installer to a file on the runner |
+| `command` | `publish` | `check`, `publish`, `link`, or `render` to write the installer to a file on the runner |
 | `token` | | token with contents write access to the catalog; it reads `PUB_INSTALL` too |
 | `name` | repository name | the installer's name, its directory `catalog/<name>/`: kebab-case, at most 64 characters |
-| `dist` | | GoReleaser's dist directory with `config.yaml`, `metadata.json` and `artifacts.json`; empty: the configuration at the tag, and both files from the release |
-| `config` | | without `dist`: the path of the configuration, when it is not one of the names GoReleaser looks for |
+| `config` | | the path of the configuration, when it is not one of the names GoReleaser looks for |
 | `ids` | | comma-separated archive ids, when the release has two archives for one platform |
 | `since` | | the oldest release the installer installs, the project's word; empty: the action keeps its own |
-| `source-tag` | `github.ref_name` | release tag, `vX.Y.Z`, of a published release |
+| `version-command` | | the command that prints the installed version, `maintainer version`; `check` runs it on a snapshot `dist`, `publish` writes it as given |
+| `notice` | | one line the catalog shows by the install command, at most 200 characters |
+| `tag` | | the released tag, `vX.Y.Z`, of a published release; empty: `source-tag` |
+| `source-tag` | `github.ref_name` | the name of `tag` before v0.3.1, still accepted |
+| `links` | | `publish`: the links of the other hubs, the output of the job `links` of `cd.hub.yml`; kept as `neighbors` |
+| `link-file`, `catalog-url` | | `link`: the file the link is written to, and the https address of the catalog's site |
+| `dist` | | `check`: a snapshot dist whose archive runs `version-command`; `render`: a dist to render from; `publish` refuses it |
 | `repository` | `github.repository` | `render` only: the repository of the release |
 | `catalog-repository` | | the catalog, `owner/name`: required to publish |
 | `github-token` | `github.token` | token that reads the release, the configuration and the repository |
@@ -121,9 +117,10 @@ the tag as `source-tag`: on a branch, `github.ref_name` is the branch name.
 
 | Output | |
 |:-------|:--|
-| `decision` | `publish`, `unchanged`, `backport`, `skip` or `render`: see below |
+| `decision` | `publish`, `unchanged`, `backport`, `skip`, `link`, `render` or `check`: see below |
 | `changed` | whether this run wrote a catalog commit |
-| `catalog-commit` | catalog commit that holds the installer; empty when none |
+| `catalog-commit` | the catalog commit this run wrote; the head it read when it wrote nothing |
+| `link` | `link` only: the link as one line of JSON; empty when there is none |
 | `name` | the installer's name in the catalog |
 | `script-path` | `catalog/<name>/install.sh` |
 | `script-file` | `render` only: the installer written on the runner |
@@ -133,36 +130,37 @@ the tag as `source-tag`: on a branch, `github.ref_name` is the branch name.
 
 1. Checks the inputs (exit 2 on a usage error). A prerelease tag `vX.Y.Z-…`
    ends here, successfully, as `skip`.
-2. Reads the published release of `source-tag` with `github-token`; a
-   release GitHub marks as a prerelease is a `skip` too, a draft or a missing
-   release fails. Reads the configuration at the tag and downloads
-   `metadata.json` and `artifacts.json`, or reads all three from `dist`.
+2. Reads the published release of the tag with `github-token`; a release
+   GitHub marks as a prerelease is a `skip` too, a draft or a missing
+   release fails. Reads the configuration at the tag through the API.
 3. Makes the release model from the configuration, with the defaults of
    GoReleaser v2.20.3: one archive per platform (the most compatible
    variant, the most portable of several formats), its name with
    `{{ .Tag }}` and `{{ .Version }}` as `${TAG}` and `${VERSION}`, its
    format, its binaries and the directory they are wrapped in, the
    checksums file and its algorithm. Names may not depend on the release in
-   any other way. The model must match what GoReleaser built, whole and
-   both ways, and everything the installer would download must be an asset
-   of the release.
+   any other way. Every archive of the model must be an asset of the
+   release, with the sum the release's checksums file gives.
 4. Reads the repository on GitHub with `github-token`: its id, the same as
-   the workflow's `GITHUB_REPOSITORY_ID`, its description and its homepage,
-   and builds the record, checked with `cue` against `schema/install.cue`.
+   the workflow's `GITHUB_REPOSITORY_ID`, its description, homepage, topics
+   and license, and `README.md` and `docs/public/icon.svg` at the tag, and
+   builds the record, with the links of the other hubs as `neighbors`,
+   checked with `cue` against `schema/core.cue` and `schema/install.cue`.
 5. Reads `PUB_INSTALL` among the organization variables shared with the
    catalog, with `token`: it must map the name to that id. Every other
    answer fails the run before anything is written. A refusal names the fix.
-6. Reads its own directory `catalog/<name>/` on the catalog's `main`, and
-   nothing else of the catalog, and decides from the record there:
+6. Reads its own directories `catalog/<name>/` and `history/<name>/` on
+   the catalog's `main`, and nothing else of the catalog, and decides from
+   the record there:
 
 | State of `catalog/<name>/` | Result |
 |:--|:--|
 | empty | `publish`: writes the installer and the record |
 | a record of another repository, or none readable | `publish`: replaces it, the gate gave the name to this repository |
-| the same bytes | `unchanged`: success, nothing written |
+| the same bytes, and the version file | `unchanged`: success, nothing written |
 | a pair of an older release, or of this one by an older action version | `publish` |
 | a whole pair of this release by a newer action version | `unchanged`: success, a notice, nothing written |
-| a whole pair of a newer release | `backport`: success, a notice, nothing written |
+| a whole pair of a newer release | `backport`: writes only `history/<name>/<tag>.json`, `chore(<name>): list <tag>` |
 | a pair that is not whole, of this release or an older one | `publish`: writes it again, with a warning |
 | a pair that is not whole, of a newer release | failure: rerun the release of that tag |
 
@@ -170,11 +168,15 @@ the tag as `source-tag`: on a branch, `github.ref_name` is the branch name.
    record while the layout holds and no stable release in between went
    unpublished, else this tag with a warning; the `since` input is the
    project's word, checked against its releases.
-8. Runs `install-action check` on the directory as the commit would leave
-   it, then commits with GraphQL `createCommitOnBranch`, so GitHub signs it
+8. Writes the file of the version, `history/<name>/<tag>.json`, and keeps
+   the installer of an earlier layout in `history/<name>/` while a version
+   uses it.
+9. Runs `install-action check` on the directories as the commit would leave
+   them, then commits with GraphQL `createCommitOnBranch`, so GitHub signs it
    as the token's App: `chore(<name>): install vX.Y.Z`, with
-   `catalog/<name>/index.json` and `catalog/<name>/install.sh`, deleting any
-   other file of the directory, and the platforms and the trailers
+   `catalog/<name>/index.json`, `catalog/<name>/install.sh`,
+   `catalog/<name>/icon.svg` when the record names it and the history,
+   deleting any other file of the directories, and the platforms and the trailers
    `Source: <owner>/<repo>@<commit>` and
    `Publisher: octomation/install-action@vX.Y.Z` in its body. It retries up
    to five times when `main` moves meanwhile, reading the gate again each
@@ -183,25 +185,44 @@ the tag as `source-tag`: on a branch, `github.ref_name` is the branch name.
 ## 🗂️ The record
 
 `catalog/<name>/index.json` says what the catalog knows about one
-installer. The action builds it from the release and the repository, and
-writes it in the commit of the installer; a publication rewrites it.
+installer. From v0.3.1 it is `schema: 2`: the common core of the OctoLab
+hubs, read from the repository, the release and the files at the tag, then
+the fields of this channel. A value the action could not read, or that the
+project declares wrongly, is `null` with a warning: `publish` fails only on
+identity, admission and the artifact.
 
 ```json
 {
-  "schema": 1,
-  "name": "maintainer",
-  "project": {
-    "title": null,
-    "emoji": "\ud83d\udc68\u200d\ud83d\udd27",
-    "about": "Contribution assistant for open-source projects.",
-    "url": "https://maintainer.octolab.org/"
-  },
-  "repository": "octomation/maintainer",
+  "schema": 2,
+  "profile": "published",
   "repository_id": 325270885,
-  "tag": "v0.6.1",
-  "since": "v0.6.1",
-  "sha": "acd39335fdb77d82c4f33dac6fac945d98dfd9fe",
-  "published_at": "2026-11-26T19:54:30Z",
+  "repository": "octomation/maintainer",
+  "tag": "v0.6.2",
+  "sha": "8b73de35768ff20dada7cd4930983e92c0513ba4",
+  "published_at": "2026-11-27T18:25:27Z",
+  "slogan": "Room to breathe",
+  "links": {
+    "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2"
+  },
+  "publisher": "octomation/install-action@v0.3.1",
+  "project": {
+    "name": "maintainer",
+    "title": "I'm a maintainer",
+    "about": "Contribution assistant for open-source projects.",
+    "description": null,
+    "emoji": "\ud83d\udc68\u200d\ud83d\udd27",
+    "url": "https://maintainer.octolab.org/",
+    "kind": "service",
+    "theme": "dev-workflow",
+    "family": "octolab",
+    "status": "active",
+    "archived": false,
+    "fork": false,
+    "upstream": null,
+    "license": "MIT"
+  },
+  "icon": "icon.svg",
+  "since": "v0.6.2",
   "platforms": [
     "darwin/amd64",
     "darwin/arm64",
@@ -214,34 +235,69 @@ writes it in the commit of the installer; a publication rewrites it.
   "checksum": "sha256",
   "layout": "541dacb7f94410b36212a9229961e8509e9ce663a769fbb54ac1d2150bc672e6",
   "script": "install.sh",
-  "links": {
-    "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.1"
-  },
-  "publisher": "octomation/install-action@v0.3.0"
+  "version_command": null,
+  "notice": null
 }
 ```
 
-`project` is the repository's description on GitHub, `<emoji> <text>`, and
-its https homepage, `null` when absent: the description is the project's
-card, no file in the repository. `title`, the project's name for people,
-is `null` until an input fills it. `since` is the oldest release the
-installer installs, `layout` the digest of what it installs. Every field is
-required, in this order, two-space JSON with everything past ASCII escaped
-and a final newline. [`schema/install.cue`](schema/install.cue) is the
-contract: the action runs `cue vet -c -d '#Record'` on every record before
-it writes. A catalog pins the same package,
-`github:octomation/install-action#vX.Y.Z` as a dev dependency, and runs its
-check before it deploys:
+`project.title` and `project.description` are the heading of `README.md`
+and the paragraph under it, `emoji` and `about` the repository description,
+`kind`, `theme`, `family` and `status` its topics `kind--…`, `theme--…`,
+`family--…`, `status--…` (open vocabularies), and `icon` the copy of
+`docs/public/icon.svg` next to the record when it passes. An optional
+`neighbors` holds what the record keeps of the links of the other hubs:
+`brew`, `skills`, `vanity`, `changelog`. `slogan` is the release title `<tag> — Slogan.`
+less the tag and the period. Every key is there, in this order, two-space
+JSON with everything past ASCII escaped and a final newline.
+[`schema/core.cue`](schema/core.cue) and
+[`schema/install.cue`](schema/install.cue) together are the contract: the
+action runs `cue vet -c -d '#Record'` on both and the record before it
+writes. Records of `schema: 1`, written by v0.1.0 to v0.3.0, stay valid.
+
+A catalog pins the same package, `github:octomation/install-action#vX.Y.Z`
+as a dev dependency, and runs its check before it deploys:
 
 ```bash
 PUB_INSTALL='…' npx install-action check --gate required
 ```
 
-It checks that every `catalog/<name>/` holds exactly `index.json` and
-`install.sh`, that the record passes the schema and agrees with its
-installer, and that `PUB_INSTALL` admits it; `examples/catalog/` in the
-package is a catalog that passes. A catalog reads the record and serves the
-installer as an opaque file.
+It checks that every `catalog/<name>/` holds `index.json`, `install.sh` and
+`icon.svg` when the record names it, that the record passes the schema and
+agrees with its installer, and that `PUB_INSTALL` admits it; and that every
+`history/<name>/` belongs to a record, each version file passes `#Version`
+and names an installer that installs it, and the file of the record's tag
+agrees with the record. `examples/catalog/` in the package is a catalog
+that passes. A catalog reads the record and serves the installer and the
+icon as opaque files.
+
+## 🛰️ Check before the tag, link for the other hubs
+
+- `command: check`, in the job `hub-check` of CI, on the working copy
+  before the tag, prints the record the catalog would get, without the
+  release fields, a line per axis (`axis kind: cli`) and its warnings, and
+  refuses what would be wrong at the release; locally:
+  `npx -y github:octomation/install-action#v0.3.1 preview --path .`.
+- `command: link`, the step `Link install` of `cd.hub.yml`, prints the
+  link the other hubs put into their records about the installer: its page
+  `<catalog-url>/catalog/<name>/`, the `curl` command and the platforms;
+  none for a private repository or a release the catalog does not install.
+  `install-action link --hub DIR --catalog-url URL` gives the links of
+  every record of a catalog.
+- The catalog does not follow the repositories: a new description or new
+  topics reach it when the project publishes again, a new release or the
+  same tag by hand.
+- [`skills/install-action/`](skills/install-action/) connects a project:
+  the hub blocks of `AGENTS.md`, `cd.hub.yml`, the job `hub`, `hub-check`,
+  and what is left to the owner of the catalog; its `revoke.mjs` takes a
+  name out of the catalog for its owner. Until it is on the skills hub,
+  copy it:
+
+  ```bash
+  d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.1 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+  ```
+
+[The hubs](https://install-action.octolab.org/hubs/) has the details and the
+move from v0.3.0.
 
 ## 🚫 The catalog refused the publication
 
@@ -310,19 +366,21 @@ The names come from the configuration, with the tag and the version
 templated: it installs every release from `since` on, as long as the
 project keeps its configuration, and so its archives, platforms and
 checksums file, the same. A release that changes them starts a new range
-with its own installer, which its release publishes.
+with its own installer, which its release publishes; the catalog keeps the
+previous one in `history/<name>/` for the releases of its layout.
 `INSTALLER_GITHUB_URL` points it at a mirror of github.com.
 
 ## 🧑‍🔧 Render an installer
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.0 render \
+npx --yes github:octomation/install-action#v0.3.1 render \
   [--dist DIR | --release TAG [--config PATH] | --config FILE --tag TAG] \
   [--repository OWNER/NAME] [--name NAME] [--ids ID,...] [--since TAG] [--output FILE]
 ```
 
 prints the installer of a GoReleaser run's `dist` directory (default
-`dist`, a snapshot too), of a published release with its metadata, or a
+`dist`, a snapshot too), of a published release, from the configuration at
+the tag checked against its assets and checksums file, or a
 preview of a configuration file with the defaults of GoReleaser v2.20.3,
 compared with nothing. `--repository` defaults to `GITHUB_REPOSITORY`, then
 to the `origin` remote; `GITHUB_TOKEN`, if set, reads the release. Exit

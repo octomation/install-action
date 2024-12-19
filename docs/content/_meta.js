@@ -11,6 +11,7 @@ export default {
   installer: 'What the installer does',
   model: 'The release model',
   decisions: 'Why it works this way',
+  hubs: 'The hubs',
   tauri: 'Beyond GoReleaser: Tauri apps',
   referenceGroup: { title: 'Reference', type: 'separator' },
   reference: 'Inputs and outputs',

@@ -1,6 +1,6 @@
 ---
 title: Render an installer
-description: The render and check commands for maintainers. Print the installer of a GoReleaser configuration, a dist directory or a published release with npx, without publishing it; preview a configuration with the defaults of GoReleaser v2.20.3; its flags, where the repository comes from, snapshots, since, command render in a workflow, and install-action check for a catalog.
+description: The render, check, preview and link commands for maintainers. Print the installer of a GoReleaser configuration, a dist directory or a published release with npx, without publishing it; preview a configuration with the defaults of GoReleaser v2.20.3; its flags, where the repository comes from, snapshots, since, command render in a workflow, install-action check for a catalog and its history, and the links of the other hubs.
 ---
 
 # Render an installer
@@ -11,12 +11,13 @@ maintainers check what their GoReleaser configuration gives before a
 release; catalog maintainers read the installer of any published release.
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.0 render --config .goreleaser.yml --tag v0.6.1
+npx --yes github:octomation/install-action#v0.3.1 render --config .goreleaser.yml --tag v0.6.1
 ```
 
 It needs Node.js 22 or later and no install: `npx` runs the release from
 GitHub. It runs no GoReleaser: it reads the configuration, and compares it
-with what a GoReleaser run wrote, when there is one.
+with what a GoReleaser run wrote, or with what a release published, when
+there is one.
 
 ## Flags
 
@@ -29,7 +30,7 @@ install-action render [--dist DIR | --release TAG [--config PATH] | --config FIL
 | Flag | Default | |
 |:--|:--|:--|
 | `--dist` | `dist` | a GoReleaser dist directory with `config.yaml`, `metadata.json` and `artifacts.json` |
-| `--release` | | a published release tag instead: the configuration of the repository at the tag, and `metadata.json` and `artifacts.json` of the release |
+| `--release` | | a published release tag instead: the configuration of the repository at the tag, checked against the release’s assets and checksums file |
 | `--config` | | with `--release`, the path of the configuration in the repository; without, a local file to preview |
 | `--tag` | | with `--config FILE`: the release the preview names its files after |
 | `--repository` | `GITHUB_REPOSITORY`, then the `origin` remote | `OWNER/NAME` of the project on GitHub |
@@ -47,7 +48,7 @@ value as `--flag value` or `--flag=value`.
 Before any GoReleaser run, in the project’s checkout:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.0 render --config .goreleaser.yml --tag v0.6.1 -o install.sh
+npx --yes github:octomation/install-action#v0.3.1 render --config .goreleaser.yml --tag v0.6.1 -o install.sh
 sh install.sh -h
 ```
 
@@ -59,8 +60,8 @@ preview: the installer of v0.6.1 made from .goreleaser.yml with the defaults of 
 ```
 
 A preview shows what the action makes of the configuration and every
-refusal of [the release model](/model/); a publication adds the witness of
-what GoReleaser built.
+refusal of [the release model](/model/); a publication adds the check
+against what the release published.
 
 ## From a dist directory
 
@@ -68,7 +69,7 @@ After any GoReleaser run, a snapshot too:
 
 ```bash
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.3.0 render --dist dist -o install.sh
+npx --yes github:octomation/install-action#v0.3.1 render --dist dist -o install.sh
 ```
 
 The command reads `dist/config.yaml`, the configuration as GoReleaser ran
@@ -87,22 +88,26 @@ release.
 
 ## From a published release
 
-A release made with `release.include_meta: true` carries the witness:
+As a publication does: the configuration of the repository at the tag,
+read through the API, with the action’s table of defaults, and every
+archive held against the release’s assets and the sums of its checksums
+file. The release needs no `include_meta`:
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.3.0 \
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.3.1 \
   render --release v0.6.1 --repository octomation/maintainer
 ```
 
 `GITHUB_TOKEN`, if set, reads the configuration and the release: a private
 repository needs it, and it raises the API’s rate limit. The release must
-be published, not a draft.
+be published, not a draft. `--config PATH` names the configuration in the
+repository when it is not one of the names GoReleaser looks for.
 
 ## The script it prints
 
 It is the script a publication writes, byte for byte, but for two lines:
 the action writes its version into `# generator:`,
-`octomation/install-action@v0.3.0`, where the command writes
+`octomation/install-action@v0.3.1`, where the command writes
 `octomation/install-action`, and a publication’s `SINCE` may reach back
 further than the tag, where the command takes `--since` or the tag.
 [What the installer does](/installer/#the-header) shows one.
@@ -110,13 +115,13 @@ further than the tag, where the command takes `--since` or the tag.
 ## In a workflow
 
 `command: render` writes the installer to a file on the runner, from the
-`dist` input or from the configuration and the release of `source-tag`, and
-publishes nothing:
+`dist` input or from the configuration and the release of the tag (`tag`,
+else `source-tag`), and publishes nothing:
 
 ```yaml
 - name: Render the installer
   id: render
-  uses: octomation/install-action@v0.3.0
+  uses: octomation/install-action@v0.3.1
   with:
     command: render
     dist: dist
@@ -147,20 +152,78 @@ install-action check [--root DIR] [--gate required]
 ```
 
 checks the records of a catalog checkout: every `catalog/<name>/` holds
-exactly `index.json` and `install.sh`, the record passes the schema and
-agrees with its installer, and, with `PUB_INSTALL` in the environment, is
-admitted. [The check](/reference/#the-check) has every rule.
+`index.json` and `install.sh`, and `icon.svg` when the record names it;
+the record passes `#Record` of `schema/core.cue` and `schema/install.cue`,
+`schema: 1` or `schema: 2`, the icon is one a hub takes, the record agrees
+with its installer, and, with `PUB_INSTALL` in the environment, is
+admitted. Every `history/<name>/` belongs to a record: each version file
+passes `#Version`, the file of the record’s tag agrees with the record,
+and each version’s installer exists and installs it. An installer of `schema: 2` that downloads from another name than
+the record’s `repository` passes only when GitHub confirms it is the same
+repository, so the check asks the API, with `GITHUB_TOKEN` or `GH_TOKEN`
+when set. [The check](/reference/#the-check) has every rule.
 
 ```bash
-PUB_INSTALL="$(gh variable get PUB_INSTALL --org octolab)" \
-  npx --yes github:octomation/install-action#v0.3.0 check --root . --gate required
+PUB_INSTALL="$(gh variable get PUB_INSTALL --org octolab)" GITHUB_TOKEN="$(gh auth token)" \
+  npx --yes github:octomation/install-action#v0.3.1 check --root . --gate required
+```
+
+## Preview a project
+
+```text
+install-action preview [--path DIR] [--repository OWNER/NAME] [--name NAME]
+                       [--config PATH] [--dist DIR] [--ids ID,...] [--since TAG]
+                       [--version-command CMD] [--notice TEXT]
+```
+
+is the action’s `command: check` on a working copy, before the tag: it
+reads `README.md`, `docs/public/icon.svg` and the GoReleaser configuration
+at `DIR` (`.` by default) and what GitHub says about the repository, and
+prints the record the catalog would get without the fields of the release,
+a line per axis, `axis <axis>: <value>` (`—` when there is none, and a
+note for a value no project uses yet), and its warnings.
+[The hubs](/hubs/#three-commands) has what it refuses.
+
+```bash
+npx -y github:octomation/install-action#v0.3.1 preview --path .
+```
+
+With `--version-command`, add `--dist dist` after
+`goreleaser release --snapshot --clean`: the command runs on the
+snapshot’s archive for this machine. It is the only place it runs before a
+release.
+
+## Links for the other hubs
+
+```text
+install-action link --catalog-url URL --tag TAG [--repository OWNER/NAME]
+                    [--name NAME] [--since TAG] [--config PATH] [--ids ID,...]
+                    [--output FILE]
+install-action link --hub DIR --catalog-url URL [--output FILE]
+```
+
+prints the link the other hubs put into their records about the installer
+of `TAG`, one JSON object: the project’s page `<catalog-url>/catalog/<name>/`,
+the command `curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin`,
+`--since` when given, and the platforms of the configuration at `TAG`. No
+link prints nothing, writes no `--output`, says why on stderr and exits 0:
+a private repository, a tag that is not a stable `vX.Y.Z`, or a release
+that is missing, a draft or a prerelease. `--hub` reads the records of a
+working copy of the catalog and prints the links of all of them by
+`repository_id`, each with its `repository` and the `since` of its
+record. [The link](/reference/#the-link) has the fields.
+
+```bash
+npx -y github:octomation/install-action#v0.3.1 link --hub . --catalog-url https://install.octolab.org
 ```
 
 ## Exit codes
 
-`0` printed, or every record passes; `1` refused (a configuration the
-model refuses, a witness that differs, a release without its metadata, a
-record that fails the check); `2` usage (an unknown flag, `--dist` with
+`0` printed, every record passes, the preview passes, or `link` printed a
+link or said why there is none; `1` refused (a configuration the model
+refuses, a witness that differs, a release without an archive of the model
+or with a sum its checksums file doesn’t give, a record or a history that
+fails the check, a form error of the card); `2` usage (an unknown flag, `--dist` with
 `--release`, `--config FILE` without `--tag`, `--tag` without
 `--config FILE`, a repository that is not `OWNER/NAME`, an invalid name or
 tag).

@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action. Before 1.0 every `0.Y.*` release is compatible; a change that asks callers to edit their workflow is the next minor.
 
+<Link href="/changelog/v0.3.1/" className="release-entry">
+  <span className="release-label">v0.3.1 · LATEST</span>
+  <h2>One card in every hub.</h2>
+  <p>The record of an installer carries the common core of the OctoLab hubs, read from the repository, the release and the files at the tag, with the project’s icon beside it; a value declared wrongly is <code>null</code> with a warning.</p>
+  <p>The model is checked against the release’s assets and sums, with no <code>dist</code>; every version goes into <code>history/</code>, the links of the other hubs into <code>neighbors</code>, and a skill writes the shared <code>cd.hub.yml</code>; catalogs pin the two-file schema.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.3.0/" className="release-entry">
-  <span className="release-label">v0.3.0 · LATEST</span>
+  <span className="release-label">v0.3.0 · STABLE</span>
   <h2>One gate, one schema, the catalog’s directory.</h2>
   <p>One organization variable, <code>PUB_INSTALL</code>, admits a tool to the catalog; the action owns its directory <code>catalog/&lt;name&gt;/</code>, with the installer and its record, checked by <code>install-action check</code>, which the catalog runs from the action’s npm package.</p>
   <p>The installer is made from the GoReleaser configuration, names no address, and says since which release it installs; a project passes <code>catalog-repository</code> and keeps no card file.</p>

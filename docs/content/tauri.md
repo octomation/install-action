@@ -5,8 +5,10 @@ description: A design note, not implemented, and open again since v0.3.0 makes t
 
 # Beyond GoReleaser: Tauri apps
 
-> **Status: a plan, open again.** Nothing on this page is implemented in
-> v0.3.0, and its first step no longer suffices: since v0.3.0 the action
+> **Status: a plan, open again.** Nothing on this page is implemented, and
+> since v0.3.1 its first step does not apply at all: `publish` reads no
+> `metadata.json` and holds the model against the release's assets and
+> checksums file. Before that, since v0.3.0 the action
 > makes the installer from the project’s GoReleaser configuration of Go
 > builds and only checks it against `metadata.json` and `artifacts.json`
 > (see [the release model](/model/)). A release without a GoReleaser

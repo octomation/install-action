@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: What each warning, notice and error of the action, the render and check commands and the installer means, and how to fix it. Credentials, inputs, the release and its configuration, the release model and its witness, the repository, the gate in PUB_INSTALL, the record and its schema, since, the action's directory in the catalog, and the installer on the user's machine.
+description: What each warning, notice and error of the action, the render, check, preview and link commands and the installer means, and how to fix it. Credentials, inputs, the release and its configuration, the release model and its check against the published release, the repository, the gate in PUB_INSTALL, the card, the record and the links of the other hubs, since, the action's directories in the catalog and the history, command check before the tag, command link, the check of a catalog, and the installer on the user's machine.
 ---
 
 # Troubleshooting
@@ -29,17 +29,20 @@ The tag looks stable, but the release is marked as a prerelease, by hand or
 by GoReleaser’s `release.prerelease`. Unmark it on GitHub and run the job
 again, if it is meant to be stable.
 
-**`<catalog> already installs <owner>/<repo> <newer>; <tag> is older, nothing to do`**
+**`<catalog> installs <owner>/<repo> <newer>; <tag> is older: this run writes its version into history/<name>/, the record stays`**, **`history/<name> already holds <tag>`**
 
 A `backport`: the catalog installs a newer release, and this older one
-doesn’t take its place. Nothing to fix.
+doesn’t take its place; it is listed in the history, in a commit
+`chore(<name>): list <tag>`, or was already. Nothing to fix.
 
-**`catalog/<name> already holds this installer and its record`**
+**`catalog/<name> already holds this installer and its record, and history/<name> its version`**
 
 `unchanged`: a rerun of a release the catalog already installs, by the same
-action version, with the same description and homepage of the repository
-and the same `since`. Nothing to fix. A run that logs only the record’s
-diff is a `publish` of the record alone.
+action version, with the same card (what the repository, `README.md`, the
+icon and the release say), the same inputs, the same links and the same
+`since`. Nothing to fix. A run that logs only the record’s diff is a
+`publish` of the record alone: the repository or the release says
+something new.
 
 **`catalog/<name> holds the installer of <tag> by octomation/install-action@<newer>, newer than octomation/install-action@<older>; nothing to do`**
 
@@ -50,12 +53,27 @@ claim is not applied: publish with the newer version to apply it.
 
 ## The inputs
 
-**`publish needs the input(s): token, catalog-repository, source-tag`**, **`catalog-repository is required: the catalog the installer is published to, owner/name`**
+**`publish needs the input(s): token, catalog-repository, tag`**, **`catalog-repository is required: the catalog the installer is published to, owner/name`**
 
-`token` is the catalog token: pass `${{ steps.catalog.outputs.token }}` of
+`token` is the catalog token: pass `${{ steps.hub.outputs.token }}` of
 the mint step. `catalog-repository` names the catalog, such as
-`octolab/install`: there is no default. `source-tag` is empty only when
-`github.ref_name` is, so pass it explicitly.
+`octolab/install`: there is no default. The tag, `tag` or `source-tag`, is
+empty only when `github.ref_name` is, so pass it explicitly, as `cd.hub.yml`
+does with `${{ needs.tag.outputs.tag }}`.
+
+**`publish takes no dist since v0.3.1: the model is the one of .goreleaser.yml at the tag, checked against the assets and the checksums of the release; remove the input and the upload of dist`**
+
+A workflow of v0.3.0 or of an early v0.3.1 pin. Remove `dist` from the
+step, and the upload and download of the artifact between the jobs; the
+release needs no `include_meta` either. The skill’s `cd.hub.yml` is the
+current shape.
+
+**`command must be check, publish, link or render, not describe: install-action has no describe since v0.3.1; to update the record without a release, publish the tag again (workflow_dispatch of cd.hub.yml)`**
+
+The catalog no longer rewrites records on its own, and a publisher no
+longer runs `describe`. Remove the step or the scheduled workflow, and
+publish the record’s tag again, `gh workflow run cd.hub.yml -f tag=<tag>`,
+when the card should change without a release.
 
 **`catalog-repository <repo> is not owner/name`**
 
@@ -63,34 +81,30 @@ Pass the catalog as `owner/name`, such as `octolab/install`.
 
 **`source-tag <tag>: release tags look like vX.Y.Z`**
 
-The tag is not a stable version, or the job runs on a branch, where
-`github.ref_name` is the branch name: pass `source-tag`, as the
-[dispatch](/quick-start/#publish-a-tag-again) does.
+The tag, of the input `tag` or `source-tag`, is not a stable version, or
+the job runs on a branch, where `github.ref_name` is the branch name: pass
+`tag`, as `cd.hub.yml` does.
 
 **`since <since>: release tags look like vX.Y.Z`**, **`since <since> is later than <tag>: an installer installs from a release up to its own`**
 
-The `since` input is a release tag no later than `source-tag`, or empty.
+The `since` input is a release tag no later than the tag, or empty.
 
 **`name "<name>": kebab-case, at most 64 characters, e.g. maintainer`**
 
 The `name` input, or the repository name it defaults to, is not a catalog
 name. Set `name` to lowercase letters and digits joined by `-`.
 
-**`config names the configuration in the repository, for a publication without dist; with dist the action reads the config.yaml GoReleaser wrote there`**
-
-Pass `config` or `dist`, not both.
-
 **`dry-run must be true or false, not <value>`**
 
 Pass a boolean: `dry-run: true`, or an expression that yields one.
 
-**`command must be publish or render, not <command>`**
+**`command must be check, publish, link or render, not <command>`**
 
-There are two commands; `publish` is the default.
+There are four commands; `publish` is the default.
 
-**`render needs the dist or the source-tag input`**
+**`render needs the dist or the tag input`**
 
-`command: render` reads a `dist` directory or the release of `source-tag`.
+`command: render` reads a `dist` directory or the release of the tag.
 
 **`the caller repository <repo> is not owner/name`**, **`repository "<repo>" is not owner/name`**
 
@@ -99,19 +113,16 @@ than `owner/name`.
 
 **`<dir>/metadata.json: not found; is <dir> the dist directory of a GoReleaser run?`**
 
-The `dist` input points at a directory without GoReleaser’s output. It is
-relative to the workspace: `dist`, after a GoReleaser step in the same job.
-In a job of its own, leave `dist` out and let GoReleaser upload the files.
+`command: render` or `check` with a `dist` input that points at a
+directory without GoReleaser’s output. It is relative to the workspace:
+`dist`, after a GoReleaser step in the same job. Leave `dist` out to
+render from the release.
 
 **`<dir>/config.yaml: not found; GoReleaser v2 writes it beside metadata.json`**
 
 The `dist` directory has the metadata but not the configuration GoReleaser
-ran with. Most often a workflow that builds in one job and publishes in
-another passes only `dist/metadata.json` and `dist/artifacts.json` between
-them as an artifact: add `dist/config.yaml` to the upload. Otherwise it is
-a directory of an older GoReleaser, or files copied by hand: run
-GoReleaser v2, or leave `dist` out and let the action read the
-configuration at the tag.
+ran with: a directory of an older GoReleaser, or files copied by hand. Run
+GoReleaser v2, or leave `dist` out.
 
 ## The release
 
@@ -127,18 +138,7 @@ GoReleaser’s `release.draft: true` leaves the release unpublished, and the
 installer can’t download a draft’s assets. Publish the release, then run the
 job again.
 
-**`<owner>/<repo> <tag>: the release has no metadata.json; set release.include_meta: true in .goreleaser.yml, or pass the dist input`**
-
-The same for `artifacts.json`. Set `include_meta`, for the next release; to
-publish this one, run the action as a step after a GoReleaser run of the same
-tag with `dist: dist`.
-
-**`<owner>/<repo> <tag>: <file> could not be downloaded`**, **`<owner>/<repo> <tag>: <file> is not JSON: <reason>`**
-
-The asset is gone or is not GoReleaser’s file. Look at the release’s assets;
-another tool may have uploaded a file of the same name.
-
-**`<owner>/<repo> <tag>: no GoReleaser configuration (.goreleaser.yml, .goreleaser.yaml, goreleaser.yml, goreleaser.yaml); set the input config to its path, or pass the dist input`**, **`<owner>/<repo> <tag>: no <path>; set the input config to the path of the GoReleaser configuration`**
+**`<owner>/<repo> <tag>: no GoReleaser configuration (.goreleaser.yml, .goreleaser.yaml, goreleaser.yml, goreleaser.yaml); set the input config to its path`**, **`<owner>/<repo> <tag>: no <path>; set the input config to the path of the GoReleaser configuration`**
 
 The repository at the tag has no configuration where GoReleaser looks for
 it, or at the path of `config`. Set `config` to the path GoReleaser runs
@@ -147,35 +147,48 @@ with (`goreleaser release --config <path>`).
 **`<owner>/<repo> <tag>: <path> is not a file`**, **`<owner>/<repo> <tag>: <path> is too large to read through the API`**
 
 The path is a directory, or a file over the 1 MB the contents API returns.
-Name the file with `config`, or publish from `dist`.
+Name the file with `config`.
 
-**`metadata.json is of <tag>, not <source-tag>: the dist of another release`**
+**`<owner>/<repo> <tag>: the release has no <files>, which the model of .goreleaser.yml at <tag> names; the installer would download nothing`**
 
-The `dist` directory, or the release’s `metadata.json`, belongs to another
-tag. Run GoReleaser for `source-tag`, or pass the tag the files are of.
+The model of the configuration at the tag names a file the release doesn’t
+have: an asset deleted after the release, a release made with
+`--skip=publish` and uploaded by hand, a configuration at another path or
+a `--config` flag of the release job (set `config`), or a GoReleaser whose
+defaults differ from v2.20.3’s (write the key in the configuration). Look
+at the names the message lists against the release’s assets; upload the
+missing files, or publish the next release. A name the action gets wrong
+is a bug: report it with the message.
 
-**`<owner>/<repo> <tag>: the release has no <file>, …; the installer would download nothing`**
+**`<owner>/<repo> <tag>: <checksums> has no line for <name>`**
 
-The model names a file the release doesn’t have: an asset deleted after
-the release, a `dist` from another run, or a release made with
-`--skip=publish` and uploaded by hand. Upload the missing files to the
-release, or publish the next release.
+The checksums file of the release doesn’t list an archive of the model:
+`checksum.ids` leaves it out, or the file was replaced. The installer
+could never verify the archive. Fix `checksum` for the next release.
+
+**`<owner>/<repo> <tag>: the <algorithm> of <name> is <sum>, but <checksums> says <sum>; the installer would refuse the download`**
+
+The asset is not the file the checksums file was written for: replaced
+after the release, or uploaded by another tool under the same name. The
+installer would refuse it too. Upload the right file, or publish the next
+release.
+
+**`<owner>/<repo> <tag>: <checksums> could not be downloaded`**, **`<owner>/<repo> <tag>: <name> could not be downloaded to check its sum`**
+
+The asset is listed but its download failed: the API or the network. Run
+the job again.
 
 ## The release model
 
 `<configuration>` is `.goreleaser.yml`, the path of `config`, or
-`dist/config.yaml`. [The release model](/model/) has the rules behind each
-message.
+`dist/config.yaml` of `render --dist`. [The release model](/model/) has the
+rules behind each message.
 
 **`<configuration> does not describe <tag>: <os/arch>: the configuration gives <X>, GoReleaser built <Y>`**
 
-The witness: the action’s reading of the configuration differs from what
-GoReleaser built for the release. On the path without `dist`, the
-configuration at the tag is not the one GoReleaser ran with (another path,
-a `--config` flag of the release job: set `config`), or GoReleaser applied
-a default other than v2.20.3’s: publish from `dist`, whose `config.yaml`
-has GoReleaser’s own defaults. Otherwise it is a reading the action gets
-wrong: report it with the message.
+The witness of `render --dist`, or of the snapshot of `check`: the action’s
+reading of `dist/config.yaml` differs from what GoReleaser built in that
+run. It is a reading the action gets wrong: report it with the message.
 
 **`<configuration>: version <n>; the action reads GoReleaser configurations of version: 2`**
 
@@ -188,8 +201,8 @@ The file doesn’t parse. `goreleaser check` names the line.
 
 **`<configuration>: no project_name; GoReleaser guesses it from Cargo.toml, go.mod or the git remote, which the action does not read: set project_name`**
 
-Set `project_name`. A publication with a witness takes the one of
-`metadata.json`; a preview can’t.
+Set `project_name`. `render --dist` takes the one of `metadata.json`; a
+publication and a preview can’t.
 
 **`<configuration>: project_name "<name>" is not a plain name`**
 
@@ -313,13 +326,6 @@ Set `checksum.algorithm` to `sha256`, the default, or `sha512`; `sha3-256`,
 `name_template` doesn’t name the platform. Put `{{ .Os }}` and `{{ .Arch }}`
 in it, and `{{ .Arm }}` for arm.
 
-**`metadata.json: version <version> is not the version of <tag>: a snapshot run, a prefixed tag or a version template, not a release whose installer computes its version from its tag`**
-
-The metadata is of `goreleaser release --snapshot`, of a tag with a prefix,
-or of a release whose `version_template` changes the version. Publish from
-a `vX.Y.Z` tag whose version is the tag without its `v`; the render command
-accepts a snapshot.
-
 **`metadata.json: project_name "<name>" is not a plain name`**, and the same of `tag` and `version`; **`metadata.json: not an object`**, **`artifacts.json: not a list`**, **`<file>: not JSON: <reason>`**
 
 The files are not GoReleaser’s, or name the project with characters the
@@ -334,16 +340,18 @@ doesn’t quote. Rare; ask a catalog maintainer.
 
 **`<owner>/<repo>: the repository is not readable with the github-token`**, **`<owner>/<repo>: GitHub reports no repository id`**
 
-The action reads the workflow’s repository for its id, its description and
-its homepage. Keep `github-token` the workflow’s token, or one that reads
-the repository.
+The action reads the workflow’s repository for its id and its card: the
+description, homepage, topics and license, and `README.md` and
+`docs/public/icon.svg` at the tag. Keep `github-token` the workflow’s
+token, or one that reads the repository.
 
 **`<owner>/<repo> has id <id>, but the workflow runs in repository <id>`**
 
 The repository GitHub reports under that name is not the one the workflow
-runs in: a `github-token` of another account, or a name that now belongs to
-another repository. Run the job in the repository of the release with its
-own token.
+runs in, the workflow’s `GITHUB_REPOSITORY_ID`: a `github-token` of another
+account, or a name that now belongs to another repository. `publish` and
+`command: check` both refuse it. Run the job in the repository of the
+release with its own token.
 
 ## The gate
 
@@ -440,24 +448,49 @@ written; rerun the job.
 
 ## The record
 
-**`<owner>/<repo>: the emoji <emoji> of the description is not one the schema takes; the record goes without one`**
+**`<owner>/<repo> <tag>: <field>: form error, <code> (<detail>): <hint>`**, **`<owner>/<repo> <tag>: <field>: warning, <code>: <hint>`**
 
-A warning: the description starts with a pictograph longer than 8 code
-points, or one with an ASCII character, a letter or a digit in it. The record has
-`"emoji": null`, and the installer is published. Start the description
-with a single emoji to show one.
+A warning of `publish`: the card read from the repository has a value
+declared wrongly (a form error: two `kind--` topics, an invalid value of an
+axis, `status--archived`, an icon that is not one a hub takes) or missing
+(a warning: no `kind--` topic, no emoji in the description, no README
+paragraph). The field is `null` in the record, and the installer is
+published. The hint says what to change, such as `keep one kind--… topic` or
+`start the description of the repository with an emoji and a space`;
+[The hubs](/hubs/#what-a-project-prepares) lists what a project prepares.
+`command: check` refuses the same form errors before the tag.
 
-**`<owner>/<repo>: the homepage "<url>" is not an https URL with a host and plain characters; the record goes without one`**
+**`<owner>/<repo>: the repository declares kind--service, but the GoReleaser configuration has no service block in brews; the record keeps the declared kind service`**, **`<owner>/<repo>: the GoReleaser configuration has a service block in brews, but the repository declares kind--<kind>; declare kind--service; the record keeps the declared kind <kind>`**
 
-A warning: the repository’s homepage is not https, has no host, or holds a
-space or another character the schema doesn’t take. The record has `"url": null`,
-and the installer is published. Set an https homepage in **About** on the
-repository’s page.
+A warning: the topic `kind--…` contradicts the channel, GoReleaser’s
+`service` block under `brews`. Fix the topic, or the configuration.
+
+**`links: not JSON (<reason>); the record goes without neighbors`**, **`links: not a JSON object of hub to link; the record goes without neighbors`**
+
+A warning: the input `links` is not the output of the job `links` of
+`cd.hub.yml`. The record has no `neighbors`; the installer is published.
+Pass `${{ needs.links.outputs.links }}`, or leave the input out.
+
+**`links.<hub>: no https url; the link is dropped`**, **`links.<hub>.<fact>: not a value the record takes; the fact is dropped`**
+
+A warning: the link of another hub, or one of its facts, is not one the
+record takes. The rest of `neighbors` is written. The fix is in that hub’s
+action; the next publication takes the corrected link.
+
+**`version-command "<command>" is not one of the binaries with plain arguments, separated by single spaces; …`**, **`version-command "<command>" runs <bin>, which is not one of the binaries: <binaries>; …`**, **`notice is longer than 200 characters; the record goes without a notice`**, **`notice is not one line: …; the record goes without a notice`**
+
+A warning of `publish`, and a refusal of `command: check`: the input is
+not one a record takes, and the record has `null`. Fix the input.
 
 **`<owner>/<repo> <tag>: the release has no publication time`**
 
 GitHub reports no `published_at` for the release. Publish the release, then
 rerun the job.
+
+**`<owner>/<repo>: the commit of <tag> not found`**
+
+GitHub has no commit for the tag, the record’s `sha`. Check that the tag
+exists on GitHub.
 
 **`the record of <name> does not pass schema/install.cue: …`**
 
@@ -487,11 +520,12 @@ their files.
 **`<catalog>: the installer of <tag> says it installs from <since>, and <this tag> is of another layout: set the input since to <tag>, or to a release after <this tag> that you vouch for, and publish <tag> again`**
 
 A late publication of an older release shows that the catalog’s installer
-claims a range it is wrong about. Nothing is written. Dispatch the
-publication of `<tag>` with `since` set as the message says, from a
-workflow that has the input (see the
-[dispatch](/quick-start/#publish-a-tag-again)); a rerun of the old run
-keeps the old input.
+claims a range it is wrong about. Nothing is written. Set `since` as the
+message says, in the areas of `cd.hub.yml` (`connect.mjs --since <tag>`
+writes it into `check`, `link` and `publish` alike), and publish `<tag>`
+again from the `Hubs` workflow (see
+[Publish a tag again](/quick-start/#publish-a-tag-again)); a rerun of the
+old run keeps the old input.
 
 **`since <since>: <owner>/<repo> has no published stable release <since>`**
 
@@ -556,10 +590,110 @@ inputs; a 401 is a token that is empty, expired or of another App.
 Other projects published at the same time, five times in a row. Rerun the
 job.
 
-**`<owner>/<repo>: the commit of <tag> not found`**
+## The history
 
-`metadata.json` has no full commit hash, and GitHub has no commit for the
-tag. Check that the tag exists on GitHub.
+**`history/<name>/<tag>.json is of the commit <sha>, and <tag> points at <sha> now: a tag is never moved; delete the file only if the release is really another one`**
+
+The tag was moved, or deleted and created again, after its version was
+listed. Nothing is written. Tags of a release are never moved: tag a new
+release instead. Only a catalog maintainer deletes the file, and only when
+the release really is another one.
+
+**`history/<name>/<tag>.json is installed by catalog/<name>/install.sh, which this run replaces, and no installer of its layout is left to install it; publish <tag> again first`**
+
+A version of the history relies on the current installer, and this
+release changes the layout without keeping one that installs it. Publish
+`<tag>` again, which saves the installer of its layout, then this release.
+
+**`the installer rendered for <tag> does not install <tag>: a bug of the action`**
+
+Report it with the log.
+
+**`history/<name> would not pass install-action check after this commit: <problems>`**
+
+The history the commit would leave fails the catalog’s check: a file
+left by hand, or a bug of the action. Nothing was written; the lines are
+the problems of [the check](#the-render-and-check-commands).
+
+## Check before the tag
+
+`command: check` and `install-action preview` print the record the catalog
+would get, then refuse with `check refuses:` (the action) or one
+`refused: …` line each (the command), followed by the problems:
+
+**`axis kind: cli`**, **`axis family: —`**, **`note: kind clii is not one of the values in use (cli, app, …); a new value is fine, a typo is not`**
+
+Not an error: the axes `check` read from the topics, one line each, `—`
+when there is none, and a note for a value no project uses yet. The
+vocabularies are open; fix the topic if it is a typo.
+
+**`topics: <n> of 20 places taken`**, **`topics: <n> of 20 places taken, <m> needed, <k> missing: remove <k> topic(s) first`**, then such as **`project.kind: form error, multiple-values (cli, service): keep one kind--… topic`**
+
+The line before a refusal for the topics says how many of the 20 topics
+GitHub keeps are taken and how many the card still needs. Keep one topic
+of each axis, `<axis>--<value>` with a double dash, and remove topics first
+when there is no room.
+
+**`<field>: form error, <code> (<detail>): <hint>`**
+
+A value of the card declared wrongly, such as `icon: form error,
+external-reference`: the publication would write `null`. Do what the hint
+says, or see [The hubs](/hubs/#what-a-project-prepares). A line
+`warning: <field>: warning, <code>: <hint>` is only printed.
+
+**`the repository declares kind--service, but the GoReleaser configuration has no service block in brews`**, **`the GoReleaser configuration has a service block in brews, but the repository declares kind--<kind>; declare kind--service`**
+
+The topic `kind--…` contradicts the channel. Fix the topic, or the
+configuration.
+
+**`the GoReleaser configuration: <reason>`**
+
+The configuration of the working copy is one the [release model](/model/)
+refuses; the reason is the same as at a publication.
+
+**`since <since>: release tags look like vX.Y.Z`**
+
+The input `since` is a release tag, `vX.Y.Z`, or empty.
+
+**`version-command "<command>" printed no version <version> (<output>)`**
+
+The command ran on the archive of the snapshot build in `dist` for this
+machine and printed no snapshot version, such as `0.6.3-SNAPSHOT-<sha>`.
+Pass a command that prints the version.
+
+**`version-command "<command>" is not checked: no dist with an archive for the platform of the runner (goreleaser release --snapshot --clean writes one)`**, **`version-command "<command>" is not checked: <dist> has no archive for the platform of the runner`**
+
+A warning: run `goreleaser release --snapshot --clean` and
+`preview --path . --dist dist` locally: no other step runs the command,
+`publish` writes it as given.
+
+**`<dist> is stale: what GoReleaser built there is not what <config> makes; run goreleaser release --snapshot --clean again`**
+
+A warning: the snapshot in `dist` is of another configuration than the
+working copy’s. Build it again.
+
+**`<owner>/<repo> has id <id>, but the workflow runs in repository <id>`**
+
+The identity, as `publish` checks it: see [The repository](#the-repository).
+
+A refusal of the gate, when `token` and `catalog-repository` are given, is
+one of [the gate](#the-gate)’s messages.
+
+## Link
+
+**`no link: <tag> is no stable vX.Y.Z: the catalog installs stable releases only`**, **`no link: <owner>/<repo> is private: nothing private goes into the links of the hubs`**, **`no link: <owner>/<repo> has no published release <tag>`**, **`no link: <owner>/<repo> <tag> is a prerelease on GitHub: the catalog installs stable releases only`**, **`no link: <owner>/<repo> could not be read`**
+
+A notice, and a green step: there is no link, no `link-file` and an empty
+output `link`, so the other hubs get no block about this installer. That
+is the rule for a private repository or a release the catalog does not
+install. The last one is the API or the token: rerun the job. The step
+`Link install` is `continue-on-error: true`, so a failure of it never
+stops the publications.
+
+**`catalog-url "<url>": the https address of the catalog's site, such as https://install.octolab.org, with no path`**, **`tag: the released tag the link is of`**
+
+A usage error of `command: link`: pass `catalog-url` as the skill writes
+it, and the tag.
 
 ## The render and check commands
 
@@ -587,7 +721,14 @@ The `--config` file doesn’t exist.
 
 **`unknown command <command>`**, **`Unknown option '<flag>'`**, **`--gate takes required, not <value>`**
 
-The usage follows the message. The commands are `render` and `check`.
+The usage follows the message. The commands are `render`, `check`,
+`preview` and `link`.
+
+**`--hub: the root of a working copy of the hub`**, **`--hub reads the records of the hub; it takes no --tag, …`**, **`<dir>/catalog: no directory catalog/; --hub takes the root of a working copy of the hub`**
+
+`link --hub DIR --catalog-url URL` takes the root of a checkout of the
+catalog and nothing else. A line `warning: <file>: not a record of schema 1
+or 2 of <name>` names a record it skipped.
 
 **`preview: the installer of <tag> made from <file> with the defaults of GoReleaser v2.20.3; nothing GoReleaser built is compared with it`**
 
@@ -608,10 +749,17 @@ pass it in the environment, from `vars` in a workflow.
 Not an error: the check passed without the gate, as on a pull request from
 a fork, and says what it left out. A deploy runs with `--gate required`.
 
-**`catalog/<name>/<file>: a file the contract does not name; the directory holds index.json and install.sh only`**, **`catalog/<name>: no install.sh`**, **`catalog/<name>: no index.json`**
+**`catalog/<name>/<file>: a file the contract does not name; the directory holds index.json and install.sh, and icon.svg when the record names it`**, **`catalog/<name>: no install.sh`**, **`catalog/<name>: no index.json`**, **`catalog/<name>: no icon.svg, which index.json names`**
 
-A stray or missing file. The next publication of the name writes the pair
+A stray or missing file. The next publication of the name writes the set
 and deletes the rest; a catalog maintainer can do the same by hand.
+
+**`catalog/<name>/icon.svg: not an icon a hub takes (https://install-action.octolab.org/hubs/): <code> (<detail>)`**
+
+The icon is too large, not SVG, or holds a script, an event attribute or
+an external reference. A publication never writes such an icon: the file
+was put there by hand. Publish the name again; the project fixes
+`docs/public/icon.svg` first.
 
 **`catalog/<name>/index.json does not pass schema/install.cue: …`**, **`catalog/<name>/index.json: the record of <other> in the directory of <name>`**, **`catalog/<name>/index.json: since <since> is later than tag <tag>`**, **`catalog/<name>/index.json: project.url "<url>" is not an https URL with a host`**
 
@@ -622,11 +770,61 @@ schema. Fix it, or publish the name again.
 
 The pair was edited apart. Publish the name again.
 
+**`catalog/<name>/install.sh does not agree with index.json: install.sh downloads from <owner>/<repo>, index.json is of <owner>/<repo> (repository <id>), and <why>`**
+
+In `schema: 2`, the installer downloads from another name than the
+record’s `repository`, and GitHub does not confirm it is the same
+repository. `<why>` is one of:
+
+- `GitHub could not confirm they are one repository: <error>`: the API
+  failed, or the network is down, or the anonymous rate limit of 60
+  requests an hour ran out. Run the check with `GITHUB_TOKEN` or
+  `GH_TOKEN`, and again;
+- `GitHub has no repository <owner>/<repo>`, `<owner>/<repo> is another repository on GitHub`:
+  the installer downloads from a repository that is not the record’s. Publish the
+  name again from the repository of the record, or remove the directory;
+- `nothing here can confirm they are one repository`: the check ran
+  without a way to ask GitHub.
+
+**`warning: catalog/<name>/install.sh downloads from <old>, the name of repository <id> at its publication, now <new>; GitHub confirms they are one repository, and the next publication writes the new name`**
+
+Not an error: the repository was renamed after the publication. The next
+publication writes the record and the installer with the new name.
+
 **`catalog/<name>: PUB_INSTALL does not admit <name>`**, **`catalog/<name>: PUB_INSTALL admits <name> for another repository; the record is of <owner>/<repo> (repository <id>)`**
 
 A record the gate doesn’t admit: a name removed from the variable before
 its record was taken over, or given to another repository. Follow the
-[administration](/reference/#administering-the-registry) of the registry.
+[administration](/reference/#administering-the-registry) of the registry,
+or revoke the name with the skill’s `revoke.mjs`, which removes the name
+and both directories together.
+
+**`history/<name>: a history without a record catalog/<name>; revoke removes both`**
+
+`history/<name>/` stayed after `catalog/<name>/` was removed by hand.
+Remove it too, or revoke the name with `revoke.mjs`.
+
+**`history/<name>/<file>: a file the contract does not name; history/<name>/ holds <tag>.json and install.<layout>.sh`**, **`history/<name>/<tag>.json: not JSON`**, **`history/<name>/<tag>.json does not pass #Version of schema/install.cue: …`**, **`history/<name>/<tag>.json: the file of <other tag>`**, **`history/<name>/<tag>.json: repository <id>, the record is of repository <id>`**
+
+A file of the history the contract refuses: written by hand, or left by a
+writer of another version. The next publication of the name deletes what
+the contract doesn’t name and the files of another repository.
+
+**`history/<name>/<tag>.json: installer <path> does not exist`**, **`history/<name>/<tag>.json: installer <path> is neither catalog/<name>/install.sh nor a file of history/<name>/`**, **`history/<name>/<tag>.json: <path> is not an installer of install-action`**, **`history/<name>/<tag>.json: <path> is the installer of <other>`**, **`history/<name>/<tag>.json: <path> does not install <tag>: …`**
+
+A version names an installer that can’t install it. Publish the tag again:
+the publication saves the installer of its layout.
+
+**`history/<name>/<tag>.json does not agree with the record: <fields>`**
+
+The file of the record’s tag differs from the record in the fields named.
+Publish the record’s tag again.
+
+**`warning: history/<name>: no file of <tag>, the version of the record: the record was written without its version file (a run on an older pin, or before the history was filled); publish <tag> again`**, **`warning: history/<name>/install.<layout>.sh: no version uses it`**
+
+Not errors. A record of `schema: 2` without its version file was written
+by an older pin; the next publication writes it. An installer nobody uses
+is deleted by the next publication of the name.
 
 ## The installer
 
