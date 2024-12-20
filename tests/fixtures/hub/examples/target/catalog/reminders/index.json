@@ -10,7 +10,7 @@
   "links": {
     "release": "https://github.com/tact-app/reminders/releases/tag/v0.1.0"
   },
-  "publisher": "octomation/install-action@v0.3.1",
+  "publisher": "octomation/install-action@v0.3.2",
   "project": {
     "name": "reminders",
     "title": "Tact Reminders",

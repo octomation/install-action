@@ -42,7 +42,7 @@ when there is none), and its warnings. A form error of the topics also
 prints how many of the 20 topic slots are taken. With a snapshot build in
 `dist`, it runs `version-command` and refuses one that does not print the
 snapshot's version. Locally, the same function is
-`npx -y github:octomation/install-action#v0.3.1 preview --path .`.
+`npx -y github:octomation/install-action#v0.3.2 preview --path .`.
 
 **`link`** prints the link the other hubs put into their records about this
 installer, writes it to `link-file` and sets the output `link`, with the
@@ -224,7 +224,7 @@ there; until then, copy it from the repository at a tag:
 
 ```sh
 skills=~/.claude/skills # the agent's skills directory
-d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.1 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action "$skills"/ && rm -rf "$d"
+d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.2 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action "$skills"/ && rm -rf "$d"
 node "$skills"/install-action/scripts/connect.mjs --repo . --dry-run
 ```
 
@@ -264,7 +264,7 @@ For a publisher:
 
 For a catalog:
 
-- pin `github:octomation/install-action#v0.3.1`: its `check` reads both
+- pin `github:octomation/install-action#v0.3.2`: its `check` reads both
   `schema: 1` and `schema: 2`, a directory may hold `icon.svg`, and
   `history/` is checked with `catalog/`;
 - the schema is two files now: `cue vet -c -d '#Record' schema/core.cue

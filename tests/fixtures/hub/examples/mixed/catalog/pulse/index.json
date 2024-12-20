@@ -10,7 +10,7 @@
   "links": {
     "release": "https://github.com/octomation/pulse/releases/tag/v0.2.1"
   },
-  "publisher": "octomation/install-action@v0.3.1",
+  "publisher": "octomation/install-action@v0.3.2",
   "project": {
     "name": "pulse",
     "title": "pulse",

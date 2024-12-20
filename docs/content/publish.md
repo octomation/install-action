@@ -294,7 +294,7 @@ chore(maintainer): install v0.6.1
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
-Publisher: octomation/install-action@v0.3.1
+Publisher: octomation/install-action@v0.3.2
 ```
 
 It adds `catalog/<name>/index.json`, `catalog/<name>/install.sh` and, when

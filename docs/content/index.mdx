@@ -1,6 +1,6 @@
 ---
 title: Ship the release. install.octolab.org installs it.
-description: install-action publishes the installer of a GoReleaser project to install.octolab.org. After the release, one job of the project’s release workflow makes one POSIX shell script from the GoReleaser configuration at the tag, checks it against the assets and checksums of the published release and writes it with its record into a catalog such as octolab/install, in one commit signed by GitHub. Documentation for install-action v0.3.1.
+description: install-action publishes the installer of a GoReleaser project to install.octolab.org. After the release, one job of the project’s release workflow makes one POSIX shell script from the GoReleaser configuration at the tag, checks it against the assets and checksums of the published release and writes it with its record into a catalog such as octolab/install, in one commit signed by GitHub. Documentation for install-action v0.3.2.
 ---
 
 import Link from 'next/link'
@@ -9,7 +9,7 @@ import { Reveal } from '../components/reveal'
 
 <div className="ia-home">
   <section className="ia-hero">
-    <Link className="release-pill" href="/changelog/v0.3.1/">Latest release · v0.3.1 <span aria-hidden="true">↗</span></Link>
+    <Link className="release-pill" href="/changelog/v0.3.2/">Latest release · v0.3.2 <span aria-hidden="true">↗</span></Link>
     <h1>Ship the release. <em>install.octolab.org installs it.</em></h1>
     <p className="ia-lead">install-action is the GitHub Action that keeps the installers of <code>install.octolab.org</code> up to date. After GoReleaser has published a release, one job of the project’s own workflow makes one POSIX shell script from the project’s GoReleaser configuration, as godownloader did, checks it against the archives and checksums the release published and writes it into the octolab/install catalog, with a record built from the release and the repository, checked against the schema the action ships. No hand-made script, no generator to keep building.</p>
     <div className="ia-hero-actions">
@@ -90,7 +90,7 @@ import { Reveal } from '../components/reveal'
     </div>
   </section>
 
-  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.3.1 — One card in every hub.</h2><p>The record carries the common core of the OctoLab hubs and the links of the other hubs; the model is checked against the release’s assets and sums, with no dist and no include_meta; every version goes into the history, and a skill writes the shared cd.hub.yml.</p></div><Link className="button-primary" href="/changelog/v0.3.1/">Read the release <span aria-hidden="true">→</span></Link></section>
+  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.3.2 — One shape in every hub action.</h2><p>An empty tag is the latest stable release, the decisions and the links read the same in every hub action, a draft is skipped, and the skill revokes names given as arguments and pins its npx command by commit.</p></div><Link className="button-primary" href="/changelog/v0.3.2/">Read the release <span aria-hidden="true">→</span></Link></section>
 
   <section className="ia-install">
     <div>
@@ -99,10 +99,10 @@ import { Reveal } from '../components/reveal'
       <p>Keep the GoReleaser configuration, let the skill write <code>cd.hub.yml</code>, the job that calls it and the check in CI, check the card before the tag, then release as usual. Maintainers can print the installer of a configuration or of any release without publishing it.</p>
     </div>
     <div className="install">
-      <Command label="the action" prompt="">{'uses: octomation/install-action@v0.3.1'}</Command>
+      <Command label="the action" prompt="">{'uses: octomation/install-action@v0.3.2'}</Command>
       <Command label="connect a project" prompt="$">{'node skills/install-action/scripts/connect.mjs --repo .'}</Command>
-      <Command label="check the card" prompt="$">{'npx -y github:octomation/install-action#v0.3.1 preview --path .'}</Command>
-      <Command label="print an installer">{'npx --yes github:octomation/install-action#v0.3.1 render --config .goreleaser.yml --tag v1.0.0'}</Command>
+      <Command label="check the card" prompt="$">{'npx -y github:octomation/install-action#v0.3.2 preview --path .'}</Command>
+      <Command label="print an installer">{'npx --yes github:octomation/install-action#v0.3.2 render --config .goreleaser.yml --tag v1.0.0'}</Command>
     </div>
     <p className="ia-install-note">The <Link href="/quick-start/">quick start</Link> walks through the configuration, the secrets, the workflows, the check and the first release.</p>
   </section>

@@ -312,11 +312,7 @@ practice, and 1.0.0 is a separate decision.
 | something new; existing calls work as before | patch | minor | a new optional input or output, a new archive format |
 | callers must change their workflow, or a release that passed before is now refused | minor | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a catalog must follow |
 
-Before 1.0 this is the OctoLab rule: every `0.Y.*` release is compatible, a
-breaking change is the next minor. One exception: v0.3.1
-breaks v0.3.0 (no `describe`, no `dist`, `catalog-url` of `link`) while the
-concept of the hubs is proven in the v0.3 series; its note says so, and
-publishers pin it by commit through the skill. A new action version rewrites the
+A new action version rewrites the
 installer of the next release, and of a rerun: its `# generator:` line
 changes.
 

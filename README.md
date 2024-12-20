@@ -71,7 +71,7 @@ tag; and the job `hub-check` in CI. The job `install`, shortened:
           # no permission-* inputs: the token inherits the App's Contents:
           # write and Variables: read, which the gate needs
       - name: Publish the installer
-        uses: octomation/install-action@v0.3.1
+        uses: octomation/install-action@v0.3.2
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}
@@ -204,7 +204,7 @@ identity, admission and the artifact.
   "links": {
     "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2"
   },
-  "publisher": "octomation/install-action@v0.3.1",
+  "publisher": "octomation/install-action@v0.3.2",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",
@@ -276,7 +276,7 @@ icon as opaque files.
   before the tag, prints the record the catalog would get, without the
   release fields, a line per axis (`axis kind: cli`) and its warnings, and
   refuses what would be wrong at the release; locally:
-  `npx -y github:octomation/install-action#v0.3.1 preview --path .`.
+  `npx -y github:octomation/install-action#v0.3.2 preview --path .`.
 - `command: link`, the step `Link install` of `cd.hub.yml`, prints the
   link the other hubs put into their records about the installer: its page
   `<catalog-url>/catalog/<name>/`, the `curl` command and the platforms;
@@ -295,7 +295,7 @@ icon as opaque files.
   copy it:
 
   ```bash
-  d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.1 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+  d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.2 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
   ```
 
 [The hubs](https://install-action.octolab.org/hubs/) has the details and the
@@ -375,7 +375,7 @@ previous one in `history/<name>/` for the releases of its layout.
 ## 🧑‍🔧 Render an installer
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.1 render \
+npx --yes github:octomation/install-action#v0.3.2 render \
   [--dist DIR | --release TAG [--config PATH] | --config FILE --tag TAG] \
   [--repository OWNER/NAME] [--name NAME] [--ids ID,...] [--since TAG] [--output FILE]
 ```

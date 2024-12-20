@@ -6,7 +6,7 @@ description: Every input and output of the action, the commands check, link, pub
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/install-action@v0.3.1
+- uses: octomation/install-action@v0.3.2
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: octolab/install
@@ -112,7 +112,7 @@ Use the outputs in a later step:
 ```yaml
 - name: Publish the installer to install.octolab.org
   id: install
-  uses: octomation/install-action@v0.3.1
+  uses: octomation/install-action@v0.3.2
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: octolab/install
@@ -401,7 +401,7 @@ pins the release it follows as a dev dependency:
 ```json
 {
   "devDependencies": {
-    "octomation-install-action": "github:octomation/install-action#v0.3.1"
+    "octomation-install-action": "github:octomation/install-action#v0.3.2"
   }
 }
 ```

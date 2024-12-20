@@ -10,7 +10,7 @@
     "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
   },
   "profile": "published",
-  "publisher": "octomation/install-action@v0.3.1",
+  "publisher": "octomation/install-action@v0.3.2",
   "platforms": [
     "darwin/amd64",
     "darwin/arm64",

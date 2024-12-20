@@ -62,7 +62,7 @@ export function ReleaseStage() {
           <div className="ia-job ia-beat" style={{ '--d': 2 }}>
             <span className="ia-job-dot" aria-hidden="true" />
             <span><b>Hubs</b> · Install</span>
-            <small>uses: octomation/install-action@v0.3.1</small>
+            <small>uses: octomation/install-action@v0.3.2</small>
           </div>
         </section>
 
@@ -92,7 +92,7 @@ export function ReleaseStage() {
             <p className="ia-diff-file">catalog/maintainer/install.sh</p>
             <p className="is-add">+# source: octomation/maintainer</p>
             <p className="is-add">+# version: v0.6.1</p>
-            <p className="is-add">+# generator: octomation/install-action@v0.3.1</p>
+            <p className="is-add">+# generator: octomation/install-action@v0.3.2</p>
             <p className="ia-diff-file">history/maintainer/v0.6.1.json</p>
             <p className="is-add">+  "installer": "catalog/maintainer/install.sh"</p>
           </div>
@@ -130,7 +130,7 @@ export function JobFigure() {
         {'        '}{k('owner')}: octolab{'\n'}
         {'        '}{k('repositories')}: install{'\n'}
         {'        '}<span className="c"># no permission-*: Contents write, Variables read</span>{'\n'}
-        <span className="hl">{'    '}- {k('uses')}: {s('octomation/install-action@v0.3.1')}</span>{'\n'}
+        <span className="hl">{'    '}- {k('uses')}: {s('octomation/install-action@v0.3.2')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
         <span className="hl">{'        '}{k('tag')}: {'${{ needs.tag.outputs.tag }}'}</span>{'\n'}
         <span className="hl">{'        '}{k('links')}: {'${{ needs.links.outputs.links }}'}</span>{'\n'}
@@ -168,9 +168,9 @@ const CASES = [
     result: 'Rewrites it: the # generator: line, the publisher of the record, and whatever the new version changed.',
   },
   {
-    id: 'newer-action', label: 'A newer action', state: 'catalog/maintainer holds the pair of v0.6.1, written by install-action v0.5.0; this run pins v0.3.1.',
+    id: 'newer-action', label: 'A newer action', state: 'catalog/maintainer holds the pair of v0.6.1, written by install-action v0.5.0; this run pins v0.3.2.',
     decision: 'unchanged', changed: false, tone: 'note',
-    log: '::notice::catalog/maintainer holds the installer of v0.6.1 by octomation/install-action@v0.5.0, newer than octomation/install-action@v0.3.1; nothing to do',
+    log: '::notice::catalog/maintainer holds the installer of v0.6.1 by octomation/install-action@v0.5.0, newer than octomation/install-action@v0.3.2; nothing to do',
     result: 'A notice and a green run: a rerun with an older pin never takes the newer installer back.',
   },
   {
@@ -310,7 +310,7 @@ const HEADER = [
   ['usage', '#   curl -sSf URL | sh -s -- [-b bindir] [-d] [-x] [tag]', 'How to run it, from whatever URL the catalog serves it at: it names no address.'],
   ['source', '# source: octomation/maintainer', 'The repository whose releases it installs.'],
   ['version', '# version: v0.6.1', 'The release it was made from: its names are that release’s, with ${VERSION} and ${TAG}.'],
-  ['generator', '# generator: octomation/install-action@v0.3.1', 'The action that wrote it: a new version rewrites it on the next run.'],
+  ['generator', '# generator: octomation/install-action@v0.3.2', 'The action that wrote it: a new version rewrites it on the next run.'],
   ['generated', '# … from the GoReleaser configuration of octomation/maintainer v0.6.1. DO NOT EDIT', 'Made from .goreleaser.yml: a fix goes into the configuration or into the action, never into the catalog.'],
   ['strict', 'set -eu', 'Any failed step stops the script before it installs anything.'],
   ['since', "SINCE='v0.6.1'", 'The oldest release it installs; an older tag gets the address of the release page instead of a failed download.'],

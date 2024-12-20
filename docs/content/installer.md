@@ -192,7 +192,7 @@ one release. Here are the header and the platform function of
 octomation/maintainer v0.6.1, as the render command prints them:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.1 render \
+npx --yes github:octomation/install-action#v0.3.2 render \
   --dist tests/fixtures/maintainer --repository octomation/maintainer
 ```
 
@@ -265,7 +265,7 @@ it say from which release, and which action wrote it:
 |:--|:--|
 | `# source:` | the repository whose releases it installs |
 | `# version:` | the release it was generated from |
-| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.1` |
+| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.2` |
 | `SINCE=` | the oldest release it installs |
 
 The record next to it, `catalog/<name>/index.json`, says the same for the

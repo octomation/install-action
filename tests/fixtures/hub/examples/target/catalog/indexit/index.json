@@ -10,7 +10,7 @@
   "links": {
     "release": "https://github.com/octopot/indexit/releases/tag/v0.4.2"
   },
-  "publisher": "octomation/install-action@v0.3.1",
+  "publisher": "octomation/install-action@v0.3.2",
   "project": {
     "name": "indexit",
     "title": "indexit",

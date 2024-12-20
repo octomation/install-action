@@ -1,6 +1,6 @@
 # install-action documentation
 
-An English site for install-action v0.3.1: a landing page that plays one release from GoReleaser to `curl | sh`, the guides of a project’s release workflow, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
+An English site for install-action v0.3.2: a landing page that plays one release from GoReleaser to `curl | sh`, the guides of a project’s release workflow, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
 
 ## Run locally
 

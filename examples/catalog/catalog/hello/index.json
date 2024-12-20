@@ -10,7 +10,7 @@
   "links": {
     "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
   },
-  "publisher": "octomation/install-action@v0.3.1",
+  "publisher": "octomation/install-action@v0.3.2",
   "project": {
     "name": "hello",
     "title": "Hello",

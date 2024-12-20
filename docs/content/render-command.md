@@ -11,7 +11,7 @@ maintainers check what their GoReleaser configuration gives before a
 release; catalog maintainers read the installer of any published release.
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.1 render --config .goreleaser.yml --tag v0.6.1
+npx --yes github:octomation/install-action#v0.3.2 render --config .goreleaser.yml --tag v0.6.1
 ```
 
 It needs Node.js 22 or later and no install: `npx` runs the release from
@@ -48,7 +48,7 @@ value as `--flag value` or `--flag=value`.
 Before any GoReleaser run, in the project’s checkout:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.1 render --config .goreleaser.yml --tag v0.6.1 -o install.sh
+npx --yes github:octomation/install-action#v0.3.2 render --config .goreleaser.yml --tag v0.6.1 -o install.sh
 sh install.sh -h
 ```
 
@@ -69,7 +69,7 @@ After any GoReleaser run, a snapshot too:
 
 ```bash
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.3.1 render --dist dist -o install.sh
+npx --yes github:octomation/install-action#v0.3.2 render --dist dist -o install.sh
 ```
 
 The command reads `dist/config.yaml`, the configuration as GoReleaser ran
@@ -94,7 +94,7 @@ archive held against the release’s assets and the sums of its checksums
 file. The release needs no `include_meta`:
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.3.1 \
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.3.2 \
   render --release v0.6.1 --repository octomation/maintainer
 ```
 
@@ -107,7 +107,7 @@ repository when it is not one of the names GoReleaser looks for.
 
 It is the script a publication writes, byte for byte, but for two lines:
 the action writes its version into `# generator:`,
-`octomation/install-action@v0.3.1`, where the command writes
+`octomation/install-action@v0.3.2`, where the command writes
 `octomation/install-action`, and a publication’s `SINCE` may reach back
 further than the tag, where the command takes `--since` or the tag.
 [What the installer does](/installer/#the-header) shows one.
@@ -121,7 +121,7 @@ empty, the latest stable release of `repository`), and publishes nothing:
 ```yaml
 - name: Render the installer
   id: render
-  uses: octomation/install-action@v0.3.1
+  uses: octomation/install-action@v0.3.2
   with:
     command: render
     dist: dist
@@ -165,7 +165,7 @@ when set. [The check](/reference/#the-check) has every rule.
 
 ```bash
 PUB_INSTALL="$(gh variable get PUB_INSTALL --org octolab)" GITHUB_TOKEN="$(gh auth token)" \
-  npx --yes github:octomation/install-action#v0.3.1 check --root . --gate required
+  npx --yes github:octomation/install-action#v0.3.2 check --root . --gate required
 ```
 
 ## Preview a project
@@ -185,7 +185,7 @@ note for a value no project uses yet), and its warnings.
 [The hubs](/hubs/#three-commands) has what it refuses.
 
 ```bash
-npx -y github:octomation/install-action#v0.3.1 preview --path .
+npx -y github:octomation/install-action#v0.3.2 preview --path .
 ```
 
 With `--version-command`, add `--dist dist` after
@@ -216,7 +216,7 @@ record; a repository with several names gives the link of its main one
 `notice: …` names the others. [The link](/reference/#the-link) has the fields.
 
 ```bash
-npx -y github:octomation/install-action#v0.3.1 link --hub . --catalog-url https://install.octolab.org
+npx -y github:octomation/install-action#v0.3.2 link --hub . --catalog-url https://install.octolab.org
 ```
 
 ## Exit codes

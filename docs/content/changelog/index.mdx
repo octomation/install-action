@@ -7,10 +7,18 @@ import Link from 'next/link'
 
 # One job. Fresh installers.
 
-What each release changes for the workflows that call the action. Before 1.0 every `0.Y.*` release is compatible; a change that asks callers to edit their workflow is the next minor.
+What each release changes for the workflows that call the action.
+
+<Link href="/changelog/v0.3.2/" className="release-entry">
+  <span className="release-label">v0.3.2 · LATEST</span>
+  <h2>One shape in every hub action.</h2>
+  <p>An empty <code>tag</code> is the latest stable release and <code>source-tag</code> is gone; the decisions have the vocabulary every hub action shares, <code>pass</code>/<code>refuse</code>, <code>link</code>/<code>none</code>, <code>publish</code>/<code>unchanged</code>/<code>history</code>/<code>skip</code>, and a draft is skipped like a prerelease.</p>
+  <p>The links of the other hubs are read by one rule; the check compares the history on <code>notes</code> and <code>profile</code>; the skill revokes names given as arguments and pins its <code>npx</code> command by commit. Breaking within v0.3.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
 
 <Link href="/changelog/v0.3.1/" className="release-entry">
-  <span className="release-label">v0.3.1 · LATEST</span>
+  <span className="release-label">v0.3.1 · STABLE</span>
   <h2>One card in every hub.</h2>
   <p>The record of an installer carries the common core of the OctoLab hubs, read from the repository, the release and the files at the tag, with the project’s icon beside it; a value declared wrongly is <code>null</code> with a warning.</p>
   <p>The model is checked against the release’s assets and sums, with no <code>dist</code>; every version goes into <code>history/</code>, the links of the other hubs into <code>neighbors</code>, and a skill writes the shared <code>cd.hub.yml</code>; catalogs pin the two-file schema.</p>
