@@ -21,18 +21,20 @@ const steps = () =>
     with: Object.fromEntries(m[4].trim().split('\n').map((l) => l.trim().split(/: (.*)/).slice(0, 2))),
   }))
 
-test('the note job checks with the changelog-action, and the inputs, the changelog job announces with', () => {
+test('the note job checks with the changelog-action, and the inputs, every announcement of the changelog job announces with', () => {
   const uses = [...cd.matchAll(/uses: octomation\/changelog-action@(\S+)/g)].map((m) => m[1])
-  assert.equal(uses.length, 2, 'the check and the announcement')
-  const [check, announce] = steps()
-  assert.ok(check && announce, 'both steps found')
+  assert.equal(uses.length, 3, 'the check and the announcements in the personal changelog and in the changelog of the line')
+  const [check, ...announcements] = steps()
+  assert.equal(announcements.length, 2, 'every step found')
   // a SHA with its tag
   assert.match(check.version, /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
-  assert.equal(check.version, announce.version, `the check runs ${check.version}, the announcement ${announce.version}`)
   assert.equal(check.with.command, 'check')
-  assert.equal(announce.with.command, undefined, 'the announcement publishes')
-  for (const k of ['source-tag', 'project', 'note', 'thumb', 'kind', 'notes-url', 'github-token']) {
-    assert.equal(check.with[k], announce.with[k], `${k}: the check gets ${check.with[k]}, the announcement ${announce.with[k]}`)
+  for (const announce of announcements) {
+    assert.equal(check.version, announce.version, `the check runs ${check.version}, ${announce.name} ${announce.version}`)
+    assert.equal(announce.with.command, undefined, 'the announcement publishes')
+    for (const k of ['source-tag', 'project', 'note', 'thumb', 'kind', 'notes-url', 'github-token']) {
+      assert.equal(check.with[k], announce.with[k], `${k}: the check gets ${check.with[k]}, ${announce.name} ${announce.with[k]}`)
+    }
   }
 })
 
