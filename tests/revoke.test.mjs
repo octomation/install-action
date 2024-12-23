@@ -178,6 +178,21 @@ test('revoke: the variable first, then one commit after the check; dry run write
   assert.match(r.out, /unknown: --name/)
 })
 
+test('revoke: another hub needs its --catalog-url, refused before the variable; the flag reaches the check of the hub', async () => {
+  requests.length = 0
+  const r = await run(['pulse', '--reason', 'Moved.', '--hub-repository', 'acme/install'])
+  assert.equal(r.status, 2, r.out)
+  assert.match(r.out, /--hub-repository acme\/install needs --catalog-url URL, the https address of that hub's site/)
+  assert.deepEqual(requests, [], 'nothing asked of GitHub')
+  // the check gets the site: a stub of the action that prints its arguments
+  const { checkHub } = await import('../skills/install-action/scripts/revoke.mjs')
+  const stub = join(scratch('revoke-stub-'), 'bin.mjs')
+  writeFileSync(stub, 'console.log(JSON.stringify(process.argv.slice(2)))\n')
+  const out = checkHub('/hub', '{}', 'https://get.example.org', { PATH: process.env.PATH, INSTALL_ACTION_BIN: stub }, () => {})
+  assert.equal(out.status, 0, out.output)
+  assert.deepEqual(JSON.parse(out.output), ['check', '--root', '/hub', '--gate', 'required', '--catalog-url', 'https://get.example.org'])
+})
+
 test('the check of revoke runs npx of the commit of the tag, or of the tag with a line that says why', async () => {
   const { checkCommand } = await import('../skills/install-action/scripts/revoke.mjs')
   const { version } = await import('../skills/install-action/scripts/connect.mjs')

@@ -231,6 +231,7 @@ choose, and refuses; the `ids` input chooses:
 with:
   token: ${{ steps.catalog.outputs.token }}
   catalog-repository: octolab/install
+  catalog-url: https://install.octolab.org
   ids: default
 ```
 

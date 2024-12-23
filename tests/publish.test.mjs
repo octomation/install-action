@@ -49,6 +49,7 @@ const opts = (o = {}) => ({
   tag: TAG,
   callerRepository: SOURCE,
   catalog: CATALOG,
+  catalogUrl: 'https://install.octolab.org',
   ids: ['hello'],
   publisher: 'octomation/install-action@v0.1.0',
   ...o,
@@ -277,13 +278,69 @@ test('the same tag again rereads the record and the file of its version; listed_
   await assert.rejects(run(), /a tag is never moved/)
 })
 
-test('a record of schema 1 without history holds its layout too', async () => {
+test('a card of schema 2 without history holds its layout too', async () => {
   await run()
-  // what v0.3.0 left: a record of schema 1 of another layout, no history
-  const old = record()
-  const v1 = { schema: 1, name: 'hello', repository: SOURCE, repository_id: old.repository_id, tag: TAG, since: TAG, sha: old.sha, published_at: old.published_at, platforms: old.platforms, binaries: old.binaries, checksum: old.checksum, layout: 'f'.repeat(64), script: 'install.sh', publisher: 'octomation/install-action@v0.3.0' }
-  gh.push({ [RECORD]: JSON.stringify(v1), 'history/hello/v1.2.3.json': null }, 'v0.3.0')
+  // a card as v0.3.2 wrote it, of another layout, no history
+  const { link, ...old } = record()
+  gh.push({ [RECORD]: canonical({ ...old, schema: 2, layout: 'f'.repeat(64) }), 'history/hello/v1.2.3.json': null }, 'v0.3.2')
   await assert.rejects(run(), /catalog\/hello\/index\.json: v1\.2\.3 was published with layout f{64}, and this run makes layout [0-9a-f]{64}: the artifact of a version never changes/)
+})
+
+test('the file of each version carries the commands of its installer: the current one, or the saved one of its layout, with its tag', async () => {
+  const SITE = 'https://install.octolab.org'
+  const ways = (url, tag) => [
+    { id: 'curl', command: `curl -sSf ${url} | sh -s -- -b ~/.local/bin ${tag}` },
+    { id: 'wget', command: `wget -qO- ${url} | sh -s -- -b ~/.local/bin ${tag}` },
+  ]
+  await run()
+  assert.deepStrictEqual(JSON.parse(gh.file('history/hello/v1.2.3.json')).install, ways(`${SITE}/hello`, TAG))
+  assert.deepEqual(Object.keys(JSON.parse(gh.file('history/hello/v1.2.3.json'))).slice(-2), ['installer', 'install'])
+  const oldLayout = record().layout
+  gh.release(SOURCE, 'v1.3.0', variant('v1.3.0', { wrap: false }))
+  assert.equal((await run({ tag: 'v1.3.0' })).decision, 'publish')
+  // v1.2.3 moved to the saved installer of its layout, and its commands with it
+  assert.deepStrictEqual(JSON.parse(gh.file('history/hello/v1.2.3.json')).install, ways(`${SITE}/history/hello/install.${oldLayout}.sh`, TAG))
+  assert.deepStrictEqual(JSON.parse(gh.file('history/hello/v1.3.0.json')).install, ways(`${SITE}/hello`, 'v1.3.0'))
+  // an older tag of the old layout: the saved installer
+  gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
+  assert.equal((await run({ tag: 'v1.2.2' })).decision, 'history')
+  const v = JSON.parse(gh.file('history/hello/v1.2.2.json'))
+  assert.deepStrictEqual(v.install, ways(`${SITE}/${v.installer}`, 'v1.2.2'))
+})
+
+test('a catalog of v0.3.2, cards of schema 2 and files without install: the same tag again rewrites the card and every file, and keeps since', async () => {
+  gh.release(SOURCE, 'v1.0.0', retagged('v1.0.0'))
+  gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
+  await run({ since: 'v1.0.0' })
+  await run({ tag: 'v1.2.2' })
+  const now = { card: gh.file(RECORD), v123: gh.file('history/hello/v1.2.3.json'), v122: gh.file('history/hello/v1.2.2.json') }
+  const { link, ...card } = record()
+  const bare = (f) => {
+    const { install, ...v } = JSON.parse(gh.file(f))
+    return canonical(v)
+  }
+  gh.push({ [RECORD]: canonical({ ...card, schema: 2 }), 'history/hello/v1.2.3.json': bare('history/hello/v1.2.3.json'), 'history/hello/v1.2.2.json': bare('history/hello/v1.2.2.json') }, 'v0.3.2')
+  // an older tag over it refuses: the record stays, so it must be whole as it is
+  gh.release(SOURCE, 'v1.2.1', retagged('v1.2.1'))
+  await assert.rejects(run({ tag: 'v1.2.1' }), /catalog\/hello holds the record of v1\.2\.3, newer than v1\.2\.1, and the pair is not whole: catalog\/hello\/index\.json: a card of schema 2, which install-action v0\.3\.1 to v0\.3\.2 wrote; the card is schema 1 now, with its link: publish hello again, or rewrite the cards: install-action rewrite --root \. --catalog-url https:\/\/install\.octolab\.org/)
+  logs.length = 0
+  const out = await run()
+  assert.equal(out.decision, 'publish')
+  assert.deepEqual(warnings(), [], 'since stays: the pair was whole but its form')
+  assert.equal(record().since, 'v1.0.0')
+  assert.deepEqual({ card: gh.file(RECORD), v123: gh.file('history/hello/v1.2.3.json'), v122: gh.file('history/hello/v1.2.2.json') }, now, 'the bytes a publication of this version writes')
+})
+
+test('a card of another site than catalog-url is refused with both addresses, for the same tag, a newer and an older one', async () => {
+  gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
+  await run()
+  const before = gh.file(RECORD)
+  const want = /^catalog\/hello\/index\.json: the card's link is of https:\/\/install\.octolab\.org, and this run publishes for https:\/\/get\.example\.org \(catalog-url\): a catalog is served at one site\. Pass catalog-url https:\/\/install\.octolab\.org as the catalog's other cards say, or, when the catalog has moved to https:\/\/get\.example\.org, rewrite its cards first: install-action rewrite --root \. --catalog-url https:\/\/get\.example\.org$/
+  await assert.rejects(run({ catalogUrl: 'https://get.example.org' }), (err) => err instanceof RefusedError && want.test(err.message))
+  await assert.rejects(run({ tag: 'v1.2.2', catalogUrl: 'https://get.example.org/' }), (err) => err instanceof RefusedError && want.test(err.message))
+  assert.equal(gh.file(RECORD), before, 'nothing written')
+  // the same site with a final slash is the same site
+  assert.equal((await run({ catalogUrl: 'https://install.octolab.org/' })).decision, 'unchanged')
 })
 
 test('the same tag again with other inputs that change the artifact is refused', async () => {
@@ -427,6 +484,8 @@ test('usage errors: the caller, the catalog, the name, the tag', async () => {
     [{ callerRepository: 'nope' }, /caller repository nope/],
     [{ catalog: 'a/b/c' }, /catalog-repository a\/b\/c/],
     [{ catalog: '' }, /catalog-repository is required/],
+    [{ catalogUrl: '' }, /^catalog-url is required: the https address of the catalog's site/],
+    [{ catalogUrl: 'https://install.octolab.org/catalog' }, /^catalog-url "https:\/\/install\.octolab\.org\/catalog": the https address of the catalog's site/],
     [{ name: 'A' }, /kebab-case/],
     [{ tag: 'main' }, /release tags look like vX\.Y\.Z/],
   ]) {
@@ -522,7 +581,7 @@ test('the record: the card of the repository, the release, its platforms and com
   const out = await run()
   const binaries = gh.file(SCRIPT).split('\n')[1].replace(/^# Installs (.*) from the GitHub releases of .*$/, '$1').split(', ').sort()
   assert.deepEqual(record(), {
-    schema: 2,
+    schema: 1,
     profile: 'published',
     repository_id: SOURCE_ID,
     repository: SOURCE,
@@ -557,9 +616,16 @@ test('the record: the card of the repository, the release, its platforms and com
     script: 'install.sh',
     version_command: null,
     notice: null,
+    link: {
+      url: 'https://install.octolab.org/catalog/hello/',
+      install: [
+        { id: 'curl', command: 'curl -sSf https://install.octolab.org/hello | sh -s -- -b ~/.local/bin' },
+        { id: 'wget', command: 'wget -qO- https://install.octolab.org/hello | sh -s -- -b ~/.local/bin' },
+      ],
+    },
   })
   // in the order of the schema
-  assert.deepEqual(Object.keys(record()), ['schema', 'profile', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'publisher', 'project', 'icon', 'since', 'platforms', 'binaries', 'checksum', 'layout', 'script', 'version_command', 'notice'])
+  assert.deepEqual(Object.keys(record()), ['schema', 'profile', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'publisher', 'project', 'icon', 'since', 'platforms', 'binaries', 'checksum', 'layout', 'script', 'version_command', 'notice', 'link'])
   assert.deepEqual(warnings(), [], 'a whole card warns of nothing')
   assert.ok(gh.file(RECORD).includes('"emoji": "\\ud83d\\udc4b"'), 'everything past ASCII escaped')
   assert.ok(gh.file(RECORD).endsWith('}\n'))
@@ -670,7 +736,7 @@ test('a dry run logs the record and writes nothing', async () => {
   const out = await run({ dryRun: true })
   assert.equal(out.decision, 'publish')
   assert.equal(gh.commits.length, 1)
-  assert.ok(logs.some((l) => l.startsWith(`${RECORD}:\n+ {\n+   "schema": 2,\n+   "profile": "published",`)))
+  assert.ok(logs.some((l) => l.startsWith(`${RECORD}:\n+ {\n+   "schema": 1,\n+   "profile": "published",`)))
 })
 
 test('a record the schema refuses is never written', async () => {

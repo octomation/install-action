@@ -4,9 +4,10 @@ description: >-
   the action's own directory catalog/<name>/ with exactly the POSIX shell
   script install.sh, made from the project's .goreleaser.yml at the tag and
   checked against the assets and the checksums of the published release,
-  its record index.json, schema 2 with the common core of the hub, the
-  links of the other hubs and the project's icon.svg next to it, and the
-  file of the version in history/<name>/, checked against the schema the
+  its card index.json, schema 1 with the common core of the hub, its own
+  link, the links of the other hubs and the project's icon.svg next to it,
+  and the file of the version in history/<name>/ with the commands that
+  install it, checked against the schema the
   action ships, once the catalog's PUB_INSTALL admits the name for the
   repository. check runs in CI, publish and link in cd.hub.yml after the
   release; publishing a released tag again updates the record.
@@ -110,11 +111,16 @@ inputs:
     required: false
   catalog-url:
     description: >-
-      link only, an input of this channel: the https address of the
-      catalog's site with no path, such as https://install.octolab.org,
-      where the link points. The catalog serves the page of the project at
-      <catalog-url>/catalog/<name>/ and the installer at <catalog-url>/<name>;
-      the action names no address of its own, so link is told where.
+      check, link and publish, required by all three, an input of this channel: the
+      https address of the catalog's site with no path, such as
+      https://install.octolab.org, where the link of the card points. The
+      catalog serves the page of the project at
+      <catalog-url>/catalog/<name>/, the installer at <catalog-url>/<name>
+      and the installer of an earlier layout at its path under
+      <catalog-url>/history/; the action names no address of its own, so
+      link and publish are told where. link prints the link the card
+      carries; publish writes it, and the commands of every file of the
+      history.
     required: false
   repository:
     description: render. The repository of the release, owner/name; the workflow's repository by default.

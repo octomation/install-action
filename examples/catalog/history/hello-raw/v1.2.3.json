@@ -10,7 +10,7 @@
     "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
   },
   "profile": "published",
-  "publisher": "octomation/install-action@v0.3.2",
+  "publisher": "octomation/install-action@v0.3.3",
   "platforms": [
     "darwin/amd64",
     "darwin/arm64",
@@ -21,5 +21,15 @@
     "windows/amd64"
   ],
   "layout": "e2247004f7d759fc5febc2164f9dc1915acb0171c22fec7a97ee9f350ca5ba9e",
-  "installer": "catalog/hello-raw/install.sh"
+  "installer": "catalog/hello-raw/install.sh",
+  "install": [
+    {
+      "id": "curl",
+      "command": "curl -sSf https://install.octolab.org/hello-raw | sh -s -- -b ~/.local/bin v1.2.3"
+    },
+    {
+      "id": "wget",
+      "command": "wget -qO- https://install.octolab.org/hello-raw | sh -s -- -b ~/.local/bin v1.2.3"
+    }
+  ]
 }

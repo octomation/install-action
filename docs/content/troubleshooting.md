@@ -53,11 +53,17 @@ claim is not applied: publish with the newer version to apply it.
 
 ## The inputs
 
-**`publish needs the input(s): token, catalog-repository`**, **`catalog-repository is required: the catalog the installer is published to, owner/name`**
+**`publish needs the input(s): token, catalog-repository, catalog-url`**, **`check needs the input catalog-url: the https address of the catalog's site, …`**, **`catalog-repository is required: the catalog the installer is published to, owner/name`**, **`catalog-url is required: the https address of the catalog's site, such as https://install.octolab.org, where the card's link and the commands of the history point`**
 
 `token` is the catalog token: pass `${{ steps.hub.outputs.token }}` of
 the mint step. `catalog-repository` names the catalog, such as
-`octolab/install`: there is no default. The tag needs no input: an empty
+`octolab/install`: there is no default. `catalog-url` is the address of the
+catalog's site, the same as the step `Link install` passes, such as
+`https://install.octolab.org`: since v0.3.3 the card carries its own link,
+and `publish` writes it; `check` asks for it before the tag, so a pin
+bumped without it fails `hub-check` on its pull request. Run the skill
+again: it adds the input to the job `install` and to the step `Check
+install`. The tag needs no input: an empty
 `tag` is the latest stable release; `cd.hub.yml` passes
 `${{ needs.tag.outputs.tag }}`.
 
@@ -739,8 +745,8 @@ The usage follows the message. The commands are `render`, `check`,
 **`--hub: the root of a working copy of the hub`**, **`--hub reads the records of the hub; it takes no --tag, …`**, **`<dir>/catalog: no directory catalog/; --hub takes the root of a working copy of the hub`**
 
 `link --hub DIR --catalog-url URL` takes the root of a checkout of the
-catalog and nothing else. A line `warning: <file>: not a record of schema 1
-or 2 of <name>` names a record it skipped. A line `notice: <owner>/<repo>
+catalog and nothing else. A line `warning: <file>: not a record of <name>`
+names a record it skipped. A line `notice: <owner>/<repo>
 (repository <id>) has <n> names in the hub: the link is of <name>, the main
 one; not of <names>` is not an error: one repository, one link.
 
@@ -757,6 +763,12 @@ printed anyway.
 
 `check --gate required` runs without the variable, or with an empty one:
 pass it in the environment, from `vars` in a workflow.
+
+**`--gate required needs --catalog-url URL: the https address of the catalog's site, …`**
+
+A usage error, exit 2: where the admission is required, the site is too.
+Add `--catalog-url https://install.octolab.org`, or the catalog's own
+address, to the check of the deploy.
 
 **`<n> record(s): each a whole pair; their admission is not checked: PUB_INSTALL is not set, and --gate required makes that a failure`**
 
@@ -775,7 +787,49 @@ an external reference. A publication never writes such an icon: the file
 was put there by hand. Publish the name again; the project fixes
 `docs/public/icon.svg` first.
 
-**`catalog/<name>/index.json does not pass schema/install.cue: …`**, **`catalog/<name>/index.json: the record of <other> in the directory of <name>`**, **`catalog/<name>/index.json: since <since> is later than tag <tag>`**, **`catalog/<name>/index.json: project.url "<url>" is not an https URL with a host`**
+**`catalog/<name>/index.json: a card of schema 2, which install-action v0.3.1 to v0.3.2 wrote; the card is schema 1 now, with its link: publish <name> again, or rewrite the cards: install-action rewrite --root . --catalog-url <catalog-url>`**, **`catalog/<name>/index.json: a card of schema 1 without its link: publish <name> again, or rewrite the cards: …`**
+
+The catalog pins v0.3.3 or later, and the card was written by v0.3.1 to
+v0.3.2, as `schema: 2` without `link`: since v0.3.3 the card of every hub
+is `schema: 1` and carries its link. Rewrite every card of the catalog and
+every file of its history in place, without the network, in the commit
+that moves the pin, then check:
+
+```sh
+npx -y github:octomation/install-action#v0.3.3 rewrite --root . --catalog-url https://install.octolab.org
+npx -y github:octomation/install-action#v0.3.3 check --root . --catalog-url https://install.octolab.org
+```
+
+Or publish the name again with v0.3.3 (`gh workflow run cd.hub.yml -f
+tag=<tag>` in the project), which writes the same bytes. The installers
+keep theirs either way. A project still on v0.3.1 to v0.3.2 writes `schema: 2` again
+at its next publication: move it to v0.3.3 by running the skill.
+
+**`catalog/<name>/index.json: a record of the form install-action v0.1.0 to v0.3.0 wrote, which no version reads any more: publish <name> again, or remove catalog/<name>/ (revoke)`**
+
+A record older than the common core, with `name` at the top. `rewrite`
+cannot make a card of it, since the core comes from the repository: publish
+the name again, or revoke it with the skill’s `revoke.mjs`.
+
+**`catalog/<name>/index.json: link.url "<url>" is not <catalog-url>/catalog/<name>/, the page of <name> by the rule of addresses; …`**, **`catalog/<name>/index.json: link.install is not what the rule of addresses gives for <name> at <site>, …; …`**, **`catalog/<name>/index.json: link.url is of <site>, and the catalog is served at <catalog-url>; …`**, **`the links of the cards are of <n> sites, and a catalog is served at one: …`**
+
+The card's link is not the one the rule of addresses gives: the page
+`<catalog-url>/catalog/<name>/` and the commands of `<catalog-url>/<name>`,
+`curl` and `wget`, all cards at one site, the one of `--catalog-url` when
+the check is given it. The card was edited by hand, or published with
+another `catalog-url`. Rewrite the cards with the catalog's address, as
+the message says, or publish the name again with the right `catalog-url`.
+
+**`catalog/<name>/index.json: the card's link is of <site>, and this run publishes for <catalog-url> (catalog-url): a catalog is served at one site. …`**
+
+A refusal of `publish`, before it writes anything: the card already in the
+catalog points to another site than the input `catalog-url` of this run.
+Usually the job has a typo or the address of another hub: pass the address
+the catalog's cards name, as the message says. When the catalog has really
+moved, its owner rewrites its cards first with `install-action rewrite
+--root . --catalog-url <new address>`, then the project publishes again.
+
+**`catalog/<name>/index.json does not pass schema/install.cue: …`**, **`catalog/<name>/index.json: the record of <other> in the directory of <name>`**, **`catalog/<name>/index.json: since <since> is later than tag <tag>`**
 
 A record the contract refuses: written by hand, or by a writer of another
 schema. Fix it, or publish the name again.
@@ -786,8 +840,8 @@ The pair was edited apart. Publish the name again.
 
 **`catalog/<name>/install.sh does not agree with index.json: install.sh downloads from <owner>/<repo>, index.json is of <owner>/<repo> (repository <id>), and <why>`**
 
-In `schema: 2`, the installer downloads from another name than the
-record’s `repository`, and GitHub does not confirm it is the same
+The installer downloads from another name than the record’s
+`repository`, and GitHub does not confirm it is the same
 repository. `<why>` is one of:
 
 - `GitHub could not confirm they are one repository: <error>`: the API
@@ -829,6 +883,13 @@ the contract doesn’t name and the files of another repository.
 A version names an installer that can’t install it. Publish the tag again:
 the publication saves the installer of its layout.
 
+**`history/<name>/<tag>.json: no install, the commands that install <tag>, which the file of a version carries since install-action v0.3.3: publish <tag> again, or rewrite the files: install-action rewrite --root . --catalog-url <catalog-url>`**, **`history/<name>/<tag>.json: install is not what the rule of addresses gives for <installer> and <tag> at <site>, …; …`**
+
+The file of a version was written by v0.3.2 or earlier, without the
+commands that install it, or edited by hand. `install-action rewrite`
+writes `install` into every file of the history from its `installer`, the
+same as the cards; the next publication of the name does too.
+
 **`history/<name>/<tag>.json does not agree with the record: <fields>`**
 
 The file of the record’s tag differs from the record in the fields named.
@@ -836,8 +897,8 @@ Publish the record’s tag again.
 
 **`warning: history/<name>: no file of <tag>, the version of the record: the record was written without its version file (a run on an older pin, or before the history was filled); publish <tag> again`**, **`warning: history/<name>/install.<layout>.sh: no version uses it`**
 
-Not errors. A record of `schema: 2` without its version file was written
-by an older pin; the next publication writes it. An installer nobody uses
+Not errors. A record without its version file was written by an older
+pin; the next publication writes it. An installer nobody uses
 is deleted by the next publication of the name.
 
 ## The installer

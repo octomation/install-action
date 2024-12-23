@@ -211,18 +211,44 @@ never at a publication.
 
 A rule that a writer a catalog still admits could break comes with a new
 `schema` number, never in place: a workflow pinned to an old version can
-run again years later. [Versions](/reference/#versions) has the rules.
+run again years later. [Versions](/reference/#versions) has the rules, and
+the one exception, made once in v0.3.3: the number of the card became the
+one number every hub writes.
+
+## One number for the card of every hub
+
+The hubs of the line read one another's cards, and the catalog sites are
+built from all of them. When the same card was `schema: 1` in one hub and
+`schema: 2` in another, every reader kept a table of which number meant
+what where. So the card of every hub is `schema: 1`, it grows by fields a
+reader of `schema: 1` may ignore, and a number above 1 means a change of
+the shape that every hub makes together. The card of v0.3.1 to v0.3.2 is
+refused rather than read on: `install-action rewrite` turns a catalog into
+the new form in place, and a catalog moves in one commit.
+
+## The card carries its link
+
+The installer names no address, below; the card does. A page built from
+the cards of every hub repeated each hub's rule of addresses and commands,
+and the copies drifted. So the card carries the link `link` prints for the
+neighbours, made by the same code from the same input `catalog-url`: the
+page and the whole command of each way to install, `curl` and `wget`. The
+file of each version carries the commands that install exactly that
+version, from the installer of its layout. The check refuses a card whose
+link is not what the rule gives, so a page shows the commands as they are
+and derives none. A catalog that moves its site rewrites its cards with
+the new address; its installers stay.
 
 ## The installer names no address
 
 `catalog-repository` has no default: the workflow says where to publish,
-and that is all it says about the catalog. Where the catalog serves the
+and `catalog-url` where the catalog's site is, for the card's link; that
+is all it says about the catalog. Where the catalog serves the
 installer is the catalog’s business, so the installer doesn’t know its own
 address: its header says what it installs and from where, and its usage
-says `curl -sSf URL | sh -s -- …`. A catalog that moves its site needs no
-publication, no workflow names its address, and no typo in one can publish
-an installer that names a wrong one. Showing the address is the catalog’s
-business: octolab/install shows it on its page.
+says `curl -sSf URL | sh -s -- …`. No typo in a workflow can publish an
+installer that names a wrong address. The card names it, in its link, and a
+catalog that moves its site rewrites its cards; its installers stay.
 
 ## POSIX sh
 

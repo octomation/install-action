@@ -6,8 +6,8 @@ This repository is the publisher of catalogs of installers, such as
 write the installer of its GoReleaser project with its record into the
 catalog the workflow names, `check` before the tag, `link` that gives the
 other hubs the link of the installer, the `render` command that prints an
-installer for maintainers, and the `check` command a catalog runs. The
-action owns two directories of a catalog per name: `catalog/<name>/`, with
+installer for maintainers, and the `check` and `rewrite` commands a
+catalog runs. The action owns two directories of a catalog per name: `catalog/<name>/`, with
 `index.json`, `install.sh`, and `icon.svg` when the record names it, and
 `history/<name>/`, with the file of each version it published and the
 installers of earlier layouts; the catalog pins this repository's npm
@@ -19,7 +19,7 @@ it decides. Read this before changing anything.
 ```text
 action.yml                node24 action: command check, publish, link or render
 scripts/action.mjs        the action's entry point: inputs, outputs, step summary
-bin/install-action.mjs    the render, check, preview and link commands (npx)
+bin/install-action.mjs    the render, check, rewrite, preview and link commands (npx)
 scripts/cli.mjs           the commands: flags and sources
 scripts/config.mjs        the release model from the GoReleaser configuration, its defaults and the witness
 scripts/template.mjs      the closed subset of Go templates the names may use
@@ -30,6 +30,7 @@ scripts/github.mjs        REST, GraphQL and release assets on fetch
 scripts/publish.mjs       the publication through the GitHub API: the gate, the directory, since, the history, the commit
 scripts/published.mjs     the model against the published release: every archive an asset, its sum the checksums file's
 scripts/history.mjs       history/<name>/: the file of a version, the installers of earlier layouts; the neighbors of input links
+scripts/address.mjs       the rule of addresses: the page, the installers, the commands curl and wget; the one code path of every link
 scripts/link.mjs          link: the link of an installer for the other hubs, and link --hub of every record
 scripts/preview.mjs       command: check and install-action preview: the preview of a working copy
 scripts/card.mjs          the snapshot from the API, the service block of brews, version-command and notice
@@ -39,12 +40,13 @@ scripts/core.mjs          the core of a record, with scripts/svg.mjs and scripts
 scripts/core-out.mjs      the block of the core of every snapshot, to compare with other implementations
 skills/install-action/    the skill: SKILL.md, the AGENTS.md blocks, templates of cd.hub.yml, the hub job and hub-check, connect.mjs, revoke.mjs
 scripts/gate.mjs          the gate: PUB_INSTALL, a JSON object of name to repository id
-scripts/record.mjs        the record catalog/<name>/index.json of schema 2 (and 1, read), its canonical bytes, the directory
+scripts/record.mjs        the card catalog/<name>/index.json of schema 1 with its link, its canonical bytes, the directory
 scripts/check.mjs         install-action check: what a catalog runs and publish runs before its commit
+scripts/rewrite.mjs       install-action rewrite: the cards and the history of a catalog in the form of this version, in place
 scripts/cue.mjs           cue v0.18.0, downloaded and checked by sha256; the same file in every hub action
 scripts/schema.mjs        schema/core.cue with schema/install.cue: the vet of a record
 schema/core.cue           the common core of the hub's records, one package with install.cue
-schema/install.cue        #Record of schema 1 or 2, #Version of a history file, #Link: the contract a catalog pins
+schema/install.cue        #Record, the card of schema 1, #Version of a history file, #Link: the contract a catalog pins
 examples/catalog/         a catalog that passes the check, written by the tests
 tests/                    unit tests, the installer end to end, the action on a fake GitHub
 tests/fixtures/project/   a Go project whose .goreleaser.yml exercises every archive feature
@@ -54,8 +56,8 @@ tests/fixtures/installers/  the installers of the fixtures, kept byte for byte
 tests/fixtures/maintainer/  the same of octomation/maintainer v0.6.1, for ci and the docs
 tests/fixtures/core/      the reference data of the core (rules, snapshots), see its REVISION
 tests/fixtures/publish/   what the releases of the hub's four installers published: config.yaml, assets.json, the checksums file
-tests/fixtures/hub/       the catalog the four installers make (target) and a mixed one with schema 1 (mixed), the target overlay, the installer of v0.3.0 for reminders
-tests/hub.mjs             the hub end to end without the network; node tests/hub.mjs OUT writes the dry run
+tests/fixtures/hub/       the cards the four installers make (target) and the target overlay
+tests/hub.mjs             the hub end to end without the network, and the catalog v0.3.2 left; node tests/hub.mjs OUT writes the dry run
 tests/proof.sh            the installer of a published release, proven without touching the machine
 docs/                     the site at install-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
@@ -127,39 +129,44 @@ changelog, kept in this repository on its own (no shared module):
   input `tag` is the latest stable release, read through the API. Nothing
   rewrites a record between publications: the hub does not follow the
   repositories;
-- the record: `catalog/<name>/index.json`, schema 2, built at run time
+- the record: `catalog/<name>/index.json`, the card, schema 1, the one
+  number of the card of every hub, built at run time
   with the core of the hub (`scripts/core.mjs`): the
   description on GitHub gives the emoji and what the project is, the https
   homepage the URL, the topics the axes, `README.md` at the tag the title
   and the description, `docs/public/icon.svg` at the tag the icon; then the
-  fields of the channel, and `neighbors` from the input `links` when the
+  fields of the channel, the card's own `link` by the rule of addresses of
+  the input `catalog-url` (`scripts/address.mjs`, the same code as
+  `link`), and `neighbors` from the input `links` when the
   workflow passes them. A value that does not fit is `null` with a
   warning: publish fails only on the identity, the admission, the model
   against the published release, the artifact, and the record and the
   version file by the schema. It is written in
   the canonical bytes of `canonical()` and checked with `cue vet -d
-  '#RecordV2' schema/core.cue schema/install.cue` before the commit; the
+  '#Record' schema/core.cue schema/install.cue` before the commit; the
   schema is these two files of one package, neither checks alone. It is
   rewritten with the installer by every publication of the current tag:
   one record per name, its versions in `history/<name>/`, no tags in the
-  catalog. A record of schema 1 (v0.1.0 to v0.3.0) stays valid until a
-  publication replaces it;
+  catalog. The card of v0.3.1 to v0.3.2, schema 2, is refused with the
+  fix: publish again, or `install-action rewrite --root . --catalog-url
+  URL`, which rewrites the cards and the files of the history in place;
+  the record of v0.1.0 to v0.3.0 is read by nothing;
 - the schema and the check: `schema/core.cue` with `schema/install.cue` is
-  the contract, `#Record` takes schema 1 and 2, and
-  `install-action check [--root DIR] [--gate required]` its check. The npm
+  the contract, `#Record` the card of schema 1, and
+  `install-action check [--root DIR] [--gate required] [--catalog-url URL]` its check. The npm
   package ships both (`files` in `package.json`) with `examples/catalog/`,
   and a catalog pins the package `github:octomation/install-action` to the
   commit of a release tag, with the version in a comment, and runs the check before it
   deploys: the files of each directory, the schema, a fit icon (`scripts/svg.mjs`), the
-  directory is the name, `since` no later than `tag`, the installer agrees
+  directory is the name, `since` no later than `tag`, the `link` the rule
+  of addresses gives, every card at one site, the installer agrees
   with its record (the `OWNER/REPO` it downloads from is the record's
   repository, or an earlier name GitHub confirms by the id:
   `GET /repos/OWNER/REPO`, with `GITHUB_TOKEN` or `GH_TOKEN` when set; no
   confirmation, the network down included, is a refusal), and
-  `PUB_INSTALL` admits every record not written by hand
-  (`publisher: manual`); in `history/<name>/` every file passes `#Version`,
-  is of the record's repository, and names an installer that exists and
-  installs it, the file of the record's tag agrees with the record, and a
+  `PUB_INSTALL` admits every record; in `history/<name>/` every file passes `#Version`,
+  is of the record's repository, names an installer that exists and
+  installs it, and carries in `install` the commands of that installer, the file of the record's tag agrees with the record, and a
   history without a record is a refusal. `publish` runs the same functions on its directory
   before the commit, so what a catalog refuses, the action refused first. A
   change of the schema is a change of the contract every catalog follows:
@@ -175,8 +182,9 @@ changelog, kept in this repository on its own (no shared module):
   of `PUB_INSTALL`, then deletes `catalog/<name>/` and `history/<name>/` in
   one commit.
 
-The catalog is the caller's: `catalog-repository` is required to publish,
-and it is all a publisher says. Nothing in the action names a catalog,
+The catalog is the caller's: `catalog-repository` and `catalog-url`, the
+address of its site the card's link points to, are required to publish,
+and they are all a publisher says. Nothing in the action names a catalog,
 reads a property of it, or reserves a name: which names a catalog serves is
 its owner's rule, applied when a name is admitted. The catalog must belong
 to an organization, since the gate is an organization variable, and
@@ -306,11 +314,17 @@ and what it accepts. The series
 starts at `v0.1.0`: the contract is not stable until it has been proven in
 practice, and 1.0.0 is a separate decision.
 
-| Change | Before 1.0 | After 1.0 | Examples |
-|:-------|:-----------|:----------|:---------|
+| Change | v0.3, now | After 1.0 | Examples |
+|:-------|:----------|:----------|:---------|
 | a fix inside; callers change nothing | patch | patch | retry logic, an error message, a fix of the installer |
 | something new; existing calls work as before | patch | minor | a new optional input or output, a new archive format |
-| callers must change their workflow, or a release that passed before is now refused | minor | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a catalog must follow |
+| callers must change their workflow, or a release that passed before is now refused | patch, named as breaking | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a catalog must follow |
+
+The current minor, v0.3, is the series that breaks the contract until it
+settles: every release in it is a patch, a breaking one included, and its
+release note and tag message name each breaking part plainly, `breaking:`
+first. The next minor, or 1.0.0, is a separate decision, taken when the
+contract holds.
 
 A new action version rewrites the
 installer of the next release, and of a rerun: its `# generator:` line
@@ -428,6 +442,11 @@ used again; our own rule is stricter: releases and tags stay.
 6. Update the pin in the projects' workflows: run the skill again, which
    pins the commit of the new tag, or let Dependabot do it. No patch release
    is made for the skill's own pin: it reads the commit of its tag itself.
+   A release that adds a required input requires it in `command: check`
+   too, the step `Check install` of `hub-check`, so a Dependabot bump fails
+   on its pull request, before a tag of the project: v0.3.3 requires
+   `catalog-url` in check, link and publish, and the skill writes it into
+   the three areas; a bump alone does not, so run the skill again.
 
 Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix
 the cause and dispatch it again, or delete the tag before anyone pins it.

@@ -1,5 +1,5 @@
 {
-  "schema": 2,
+  "schema": 1,
   "profile": "published",
   "repository_id": 1480960522,
   "repository": "octomation/hello",
@@ -10,7 +10,7 @@
   "links": {
     "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
   },
-  "publisher": "octomation/install-action@v0.3.2",
+  "publisher": "octomation/install-action@v0.3.3",
   "project": {
     "name": "hello",
     "title": "Hello",
@@ -46,5 +46,18 @@
   "layout": "5f6a1e56e996e41f5c7c443950c478a0be8f4abad7b77c628546283faf05b17e",
   "script": "install.sh",
   "version_command": null,
-  "notice": null
+  "notice": null,
+  "link": {
+    "url": "https://install.octolab.org/catalog/hello/",
+    "install": [
+      {
+        "id": "curl",
+        "command": "curl -sSf https://install.octolab.org/hello | sh -s -- -b ~/.local/bin"
+      },
+      {
+        "id": "wget",
+        "command": "wget -qO- https://install.octolab.org/hello | sh -s -- -b ~/.local/bin"
+      }
+    ]
+  }
 }

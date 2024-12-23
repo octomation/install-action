@@ -42,5 +42,6 @@
           links: ${{ needs.links.outputs.links }}
           token: ${{ steps.hub.outputs.token }}
           catalog-repository: __CATALOG__
+          catalog-url: __CATALOG_URL__
 __INPUTS_PUBLISH__
   # /hub:publish:install

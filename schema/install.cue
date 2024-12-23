@@ -1,15 +1,17 @@
-// The schema of an install record: what a catalog of installers knows about
-// one installer. The action's own directory in a catalog, catalog/<name>/,
-// holds index.json, the record, install.sh, the installer, and, from schema
-// 2, icon.svg when the record names it. A publication writes them, and
-// deletes anything else there, in one commit.
+// The schema of an install record, the card of an installer: what a
+// catalog of installers knows about one installer. The action's own
+// directory in a catalog, catalog/<name>/, holds index.json, the card,
+// install.sh, the installer, and icon.svg when the card names it. A
+// publication writes them, and deletes anything else there, in one commit.
 //
 //   cue vet -c -d '#Record' schema/core.cue schema/install.cue index.json
 //
-// Two forms are read. schema: 1, #RecordV1, is the record of v0.1.0 to
-// v0.3.0, released and never changed: a catalog keeps reading it. schema: 2,
-// #RecordV2, is the common core of core.cue, narrowed to the profile
-// published, with the fields of the channel. publish writes schema 2 only.
+// One form: schema 1, the number of the card of every hub, the common core
+// of core.cue narrowed to the profile published, with the fields of the
+// channel and the card's own link. The shape grows within schema 1 by
+// fields a reader of schema 1 may ignore; a number above 1 is a change of
+// the shape every hub makes together. install-action v0.3.1 to v0.3.2
+// wrote the same card as schema 2, which check refuses with the fix.
 //
 // install-action writes records and checks every record it writes against
 // #Record before the commit. A catalog checks its records with a pinned copy
@@ -21,83 +23,22 @@
 // script or links.release, must still be in the file.
 //
 // What CUE cannot see, install-action check sees across the files: the
-// directory is the record's name (name in schema 1, project.name in schema
-// 2); it holds index.json, install.sh, icon.svg when the record names it,
-// and nothing else; since is no later than tag; project.url parses as a URL
-// with a host; install.sh agrees with its record; a record published by the
-// action is admitted by the catalog's PUB_INSTALL, the organization
-// variable that maps a name to a repository id. In schema 2 the installer
-// downloads from OWNER/REPO, compared with the record's repository: a name
-// that differs is a warning only when GitHub confirms the old name is the
-// repository of repository_id (a rename), else a refusal.
+// directory is the record's project.name; it holds index.json, install.sh,
+// icon.svg when the record names it, and nothing else; since is no later
+// than tag; link is the one the rule of addresses gives for the name at
+// the site of its own url, the same site for every card of the catalog;
+// install.sh agrees with its record; a record published by the action is
+// admitted by the catalog's PUB_INSTALL, the organization variable that
+// maps a name to a repository id. The installer downloads from OWNER/REPO,
+// compared with the record's repository: a name that differs is a warning
+// only when GitHub confirms the old name is the repository of
+// repository_id (a rename), else a refusal.
 package install
 
 import (
 	"list"
 	"strings"
-	"time"
 )
-
-#Record: #RecordV1 | #RecordV2
-
-// The record of v0.1.0 to v0.3.0.
-#RecordV1: {
-	schema!: 1
-	// The name in the catalog: the directory catalog/<name>/.
-	name!: #Name
-	// The card of the project, from the description and the homepage of its
-	// repository at the time of the record, as repository is named then; a
-	// publication of schema 2 replaces the record.
-	project!: #ProjectV1
-	// The repository the installer installs from, as it was named then.
-	repository!: =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$" & !~"/\\.\\.?$"
-	// Its GitHub id, which survives a transfer or a rename.
-	repository_id!: int & >0
-	// The release the installer was generated from: its latest by default.
-	tag!: #Tag
-	// The oldest release the installer is said to install, never later than
-	// tag. From since to tag the project keeps one layout; the action saw
-	// the releases it published, the rest is the project's word. The
-	// installer answers an older tag with where the older releases are.
-	since!: #Tag
-	// The commit of the release.
-	sha!: =~"^[0-9a-f]{40}$"
-	// When the release was published, in UTC to the second.
-	published_at!: time.Format(time.RFC3339) & =~"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
-	// The platforms the release has an archive for, os/arch, sorted.
-	platforms!: [...#Platform] & list.MinItems(1) & list.UniqueItems() & list.IsSorted(list.Ascending)
-	// The commands the installer puts into the installation directory, sorted.
-	binaries!: [...#Binary] & list.MinItems(1) & list.UniqueItems() & list.IsSorted(list.Ascending)
-	// The algorithm the installer verifies every download with.
-	checksum!: "sha256" | "sha512"
-	// The layout of the release: the sha256 of its installation model with
-	// the version taken out, in canonical JSON. Two releases of one layout
-	// are installed by one installer.
-	layout!: =~"^[0-9a-f]{64}$"
-	// The installer, next to the record: catalog/<name>/install.sh. The
-	// catalog decides where it serves it.
-	script!: "install.sh"
-	links!: {
-		// The GitHub release.
-		release!: "https://github.com/\(repository)/releases/tag/\(tag)"
-	}
-	// Who wrote the record: "octomation/install-action@v0.3.0", or "manual"
-	// for a record written by hand.
-	publisher!: "manual" | =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+@v\\d+\\.\\d+\\.\\d+$"
-}
-
-#ProjectV1: {
-	// The name of the project for people, when it differs from the catalog
-	// name ("Tact Reminders" for reminders); null: the name is the title.
-	// The action writes null today.
-	title!: #Title | null
-	// One emoji, the start of the description of the repository.
-	emoji!: (string & strings.MinRunes(1) & strings.MaxRunes(8) & !~"[\\x00-\\x7f\\p{L}\\p{N}\\p{Z}\\p{Cc}]") | null
-	// What the project is: the rest of the description.
-	about!: #LineV1 | null
-	// The homepage of the repository, when it has an https one.
-	url!: #URLV1 | null
-}
 
 #Tag: =~"^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
 
@@ -108,25 +49,15 @@ import (
 
 #Binary: =~"^[A-Za-z0-9._+-]+$" & !="." & !=".."
 
-// an https URL: a host of plain labels and an optional port, then a path,
-// a query or a fragment with no quotes, angle brackets, backslashes, spaces
-// or controls; it may hold & ; $ ( ): escape it in HTML, and never put it
-// unquoted on a shell line
-#URLV1: =~"^https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:[0-9]{1,5})?([/?#][A-Za-z0-9._~:/?#@!$&()*+,;=%-]*)?$"
-
-#Title: #LineV1 & strings.MaxRunes(64)
-
-// One line of text, trimmed, with single spaces.
-#LineV1: string & =~"^\\S" & =~"\\S$" & !~"[\\p{Cc}\\x{2028}\\x{2029}]" & !~"\\s{2}"
-
-// The record of schema 2: the core of core.cue, published, with the fields
-// of the channel. Every field is the record's own; the catalog derives none.
-#RecordV2: {
+// The card of schema 1: the core of core.cue, published, with the fields
+// of the channel and its link. Every field is the record's own; the
+// catalog derives none.
+#Record: {
 	// #Core... embeds the core open to the fields below (cue v0.18:
 	// an embedded definition stays closed without the ellipsis); the
 	// record is closed all the same.
 	#Core...
-	schema!:  2
+	schema!:  1
 	profile!: "published"
 	tag!:     #Tag
 	// The installer downloads assets of the GitHub release: a record
@@ -164,6 +95,10 @@ import (
 
 	// One line the catalog shows by the command, the input notice.
 	notice!: #Line & strings.MaxRunes(200) | null
+
+	// The card's own link, by the catalog's rule of addresses: what link
+	// prints for the neighbours, the same url and commands.
+	link!: #CardLink
 
 	// What the publisher passed about the project in the neighbouring hubs
 	// at the time of the publication, the input links cut down to the
@@ -203,7 +138,7 @@ import (
 }
 
 // The commands to install, the main one first. publish keeps the ids of the
-// open list every hub shares (brew, curl, go-install, go-get, claude,
+// open list every hub shares (brew, curl, wget, go-install, go-get, claude,
 // codex, skills, binary) and skips another silently; a catalog skips an id
 // it does not show.
 #Commands: [...#Command] & list.MinItems(1)
@@ -214,8 +149,38 @@ import (
 
 #Slogan: #Line & strings.MaxRunes(48) & !~"(^|[^.])\\.$"
 
+// The link of a card, the shape every hub shares: url, the page of the
+// project in the catalog, and install, the ways to install the current
+// version, each a whole command line. For this channel: the two ways of
+// the installer, curl and wget, in this order; no life (an installer has no
+// command to upgrade, remove, start or stop).
+//
+//   url      <catalog-url>/catalog/<name>/
+//   install  curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin
+//            wget -qO- <catalog-url>/<name> | sh -s -- -b ~/.local/bin
+#CardLink: {
+	url!:     #URL
+	install!: #CardWays
+}
+
+// The two ways of the installer, curl and wget: each one line that pipes
+// the installer at its https address to sh, into ~/.local/bin, and nothing
+// else, so that a reader of the schema alone may show it as it is. The card
+// runs the current installer, <site>/<name>, for the latest release; the file
+// of a version runs the installer of its layout, <site>/<name> or
+// <site>/history/<name>/install.<layout>.sh, with its tag.
+#WayOf: #Line & strings.MaxRunes(512) & =~"^(curl -sSf|wget -qO-) \(_site)/(\(_name)|history/\(_name)/install\\.[0-9a-f]{64}\\.sh) \\| sh -s -- -b ~/\\.local/bin( v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*))?$"
+// the card's own: the current installer, no tag
+#CardWays: [{id!: "curl", command!: #CardWay & =~"^curl -sSf "}, {id!: "wget", command!: #CardWay & =~"^wget -qO- "}]
+#CardWay: #Line & strings.MaxRunes(512) & =~"^(curl -sSf|wget -qO-) \(_site)/\(_name) \\| sh -s -- -b ~/\\.local/bin$"
+// a version's: with its tag
+#VersionWays: [{id!: "curl", command!: #WayOf & =~"^curl -sSf .* v[0-9]+\\.[0-9]+\\.[0-9]+$"}, {id!: "wget", command!: #WayOf & =~"^wget -qO- .* v[0-9]+\\.[0-9]+\\.[0-9]+$"}]
+_site: "https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?"
+_name: "[a-z0-9]+(-[a-z0-9]+)*"
+
+
 // The link install-action link prints for the other hubs: the card of the
-// installer in this catalog, its command, and the facts of the channel.
+// installer in this catalog, its commands, and the facts of the channel.
 // No link is no output at all.
 #Link: {
 	#LinkCore...
@@ -233,11 +198,9 @@ import (
 }
 
 #LinkCore: {
-	// The page of the project in the catalog, by the catalog's rule of
-	// addresses: <catalog-url>/catalog/<name>/.
-	url!: #URL
-	// curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin
-	install!: [{id!: "curl", command!: #Line}]
+	// The page of the project in the catalog and the commands, the link of
+	// the card (#CardLink).
+	#CardLink
 	// The platforms of the release, os/arch, sorted.
 	platforms!: [...#Platform] & list.MinItems(1) & list.UniqueItems() & list.IsSorted(list.Ascending)
 }
@@ -251,7 +214,9 @@ import (
 // What CUE cannot see, install-action check sees across the files: the
 // directory is the name of a record, the file is the tag, repository_id is
 // the record's, the file of the tag of the record agrees with the record,
-// and the installer exists, has the layout and installs the tag.
+// the installer exists, has the layout and installs the tag, and install
+// runs that installer at its address by the rule of addresses, at the
+// site of the record's link.
 #Version: {
 	// The number of the schema of the file.
 	schema!: 1
@@ -287,4 +252,10 @@ import (
 	// one, catalog/<name>/install.sh, or the saved installer of an earlier
 	// layout, history/<name>/install.<layout>.sh.
 	installer!: =~"^catalog/[a-z0-9]+(-[a-z0-9]+)*/install\\.sh$" | =~"^history/[a-z0-9]+(-[a-z0-9]+)*/install\\.[0-9a-f]{64}\\.sh$"
+	// The commands that install exactly this version: the installer of
+	// its layout at its address, with the tag, in the ways of the card.
+	//
+	//   curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin <tag>
+	//   wget -qO- <catalog-url>/history/<name>/install.<layout>.sh | sh -s -- -b ~/.local/bin <tag>
+	install!: #VersionWays
 }

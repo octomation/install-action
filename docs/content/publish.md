@@ -14,8 +14,8 @@ action’s own directories of the catalog, `catalog/<name>/` and
 
 ## 1. The inputs
 
-The action checks its inputs: `token` and `catalog-repository` are
-required; the tag is the input `tag`, and an empty one is the latest stable
+The action checks its inputs: `token`, `catalog-repository` and
+`catalog-url`, the https address of the catalog's site, are required; the tag is the input `tag`, and an empty one is the latest stable
 release of the repository (published, neither a draft nor a prerelease),
 read through the API; `name` must be a valid catalog name, `since` a release tag no later than the tag, `dry-run` is
 `true` or `false`. `dist` is refused: since v0.3.1 the model is the one of
@@ -81,8 +81,8 @@ the project, `README.md` and `docs/public/icon.svg`; of the release, its
 name and its publication time.
 
 From them it builds the record of the installer, `catalog/<name>/index.json`,
-`schema: 2`: the common core of the OctoLab hubs, then the fields of this
-channel. [The record](/reference/#the-record) lists every field:
+`schema: 1`: the common core of the OctoLab hubs, then the fields of this
+channel and the card's own link. [The record](/reference/#the-record) lists every field:
 
 - `sha` is the commit of the tag, `published_at` and `links.release` the
   release’s, and `slogan` its title `<tag> — Slogan.` less the tag and the
@@ -97,6 +97,10 @@ channel. [The record](/reference/#the-record) lists every field:
 - `icon` is `icon.svg` when `docs/public/icon.svg` is one a hub takes: the
   file goes beside the record, in the same commit;
 - `version_command` and `notice` are the inputs, below;
+- `link` is the card's own link by the rule of addresses of the input
+  `catalog-url`: the page `<catalog-url>/catalog/<name>/` and the two ways
+  that install the current version, `curl -sSf <catalog-url>/<name> | sh -s
+  -- -b ~/.local/bin` and the same with `wget -qO-`, the link `link` prints;
 - `neighbors`, when the input `links` has any, is what the record keeps of
   the links of the other hubs; see [Links and neighbors](/hubs/#links-and-neighbors).
 
@@ -294,7 +298,7 @@ chore(maintainer): install v0.6.1
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
-Publisher: octomation/install-action@v0.3.2
+Publisher: octomation/install-action@v0.3.3
 ```
 
 It adds `catalog/<name>/index.json`, `catalog/<name>/install.sh` and, when
@@ -344,7 +348,7 @@ octomation/maintainer v0.6.1 → octolab/install catalog/maintainer: 4 platform(
 octolab/install admits maintainer from octomation/maintainer (repository 325270885)
 catalog/maintainer/index.json:
 + {
-+   "schema": 2,
++   "schema": 1,
 +   "profile": "published",
 …
 catalog/maintainer/install.sh:

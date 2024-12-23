@@ -74,7 +74,7 @@ export async function main(env = process.env, deps = {}) {
     }
     switch (command) {
       case 'publish': {
-        const missing = ['token', 'catalog-repository'].filter((n) => !input(n, env))
+        const missing = ['token', 'catalog-repository', 'catalog-url'].filter((n) => !input(n, env))
         if (missing.length) throw new UsageError(`publish needs the input(s): ${missing.join(', ')}`)
         if (input('dist', env)) throw new UsageError('publish takes no dist since v0.3.1: the model is the one of .goreleaser.yml at the tag, checked against the assets and the checksums of the release; remove the input and the upload of dist')
         const dryRun = boolean('dry-run', env)
@@ -85,6 +85,7 @@ export async function main(env = process.env, deps = {}) {
             tag: tagOf(env),
             callerRepository: env.GITHUB_REPOSITORY,
             catalog: input('catalog-repository', env),
+            catalogUrl: input('catalog-url', env),
             repositoryId: env.GITHUB_REPOSITORY_ID,
             name: input('name', env),
             since: input('since', env),
@@ -135,6 +136,9 @@ export async function main(env = process.env, deps = {}) {
         break
       }
       case 'check': {
+        // the address publish needs, asked before the tag: a workflow that
+        // lacks it fails on its pull request, not after the release
+        if (!input('catalog-url', env)) throw new UsageError("check needs the input catalog-url: the https address of the catalog's site, such as https://install.octolab.org, the same as link and publish take; the card carries its link there")
         const r = await preview(
           {
             path: workspace,
@@ -150,6 +154,7 @@ export async function main(env = process.env, deps = {}) {
             versionCommand: input('version-command', env),
             notice: input('notice', env),
             catalog: input('catalog-repository', env),
+            catalogUrl: input('catalog-url', env),
             token: input('token', env),
             githubToken: input('github-token', env),
           },

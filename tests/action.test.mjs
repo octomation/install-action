@@ -63,6 +63,7 @@ async function action(inputs, env = {}) {
     RUNNER_TEMP: tmp,
     INPUT_TAG: TAG,
     'INPUT_CATALOG-REPOSITORY': CATALOG,
+    'INPUT_CATALOG-URL': 'https://install.octolab.org',
     'INPUT_GITHUB-TOKEN': 'source-token',
     'INPUT_DRY-RUN': 'false',
     ...Object.fromEntries(Object.entries(inputs).map(([k, v]) => [`INPUT_${k.toUpperCase()}`, v])),
@@ -129,6 +130,9 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   r = await action({ token: 't', 'catalog-repository': '' })
   assert.equal(r.status, 2)
   assert.match(r.stdout, /::error::publish needs the input\(s\): catalog-repository/)
+  r = await action({ token: 't', 'catalog-url': '' })
+  assert.equal(r.status, 2)
+  assert.match(r.stdout, /::error::publish needs the input\(s\): catalog-url/)
   r = await action({ token: 'catalog-token', ids: 'hello' }, { GITHUB_REPOSITORY_ID: '42' })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /::error::octomation\/hello has id \d+, but the workflow runs in repository 42/)

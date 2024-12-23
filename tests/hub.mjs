@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // The end-to-end run of the hub without the network, and the dry run the
 // catalog confirms: publish of the four installers of the hub on their tags
-// over an empty catalog (the state target), and the mixed state (three
-// records of schema 2 and the record of schema 1 install-action v0.3.0
-// wrote for reminders). The API answers from the snapshots of the core
+// over an empty catalog (the state target), and the state v0.3.2 left (the
+// same catalog with cards of schema 2 and files of the history without
+// install), which rewrite takes back to target. The API answers from the snapshots of the core
 // (tests/fixtures/core/snapshots) with the topics of the target overlay;
 // what each release published, the assets with their digests and the
 // checksums file, is in tests/fixtures/publish/<name>; every commit is
@@ -12,9 +12,9 @@
 //   node tests/hub.mjs OUT
 //
 // writes OUT/target/{catalog,history}/<name>/ (publish) and
-// OUT/mixed/catalog/<name>/, and prints the commits and warnings.
+// OUT/v0.3.2/{catalog,history}/<name>/, and prints the commits and warnings.
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -22,6 +22,7 @@ import { VERSION } from '../scripts/action.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
 import { offlineClients } from '../scripts/offline.mjs'
 import { publish } from '../scripts/publish.mjs'
+import { canonical } from '../scripts/record.mjs'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 export const SNAPSHOTS = here('./fixtures/core/snapshots')
@@ -30,6 +31,7 @@ export const HUB = here('./fixtures/hub')
 export const EXAMPLES = join(HUB, 'examples')
 export const OVERLAY = JSON.parse(readFileSync(join(HUB, 'overlay-target.json'), 'utf8'))
 export const CATALOG = 'octolab/install'
+export const SITE = 'https://install.octolab.org'
 export const PUBLISHER = `octomation/install-action@v${VERSION}`
 export const PROJECTS = [
   { name: 'maintainer', repository: 'octomation/maintainer', tag: 'v0.6.2' },
@@ -60,7 +62,7 @@ export async function publishAll(root, { cue = () => ensureCue(), links = {}, no
   for (const p of PROJECTS) {
     const { lines, deps } = collect()
     const out = await publish(
-      { tag: p.tag, callerRepository: p.repository, repositoryId: String(p.id), catalog: CATALOG, name: p.name, links: links[p.name] || '', publisher: PUBLISHER },
+      { tag: p.tag, callerRepository: p.repository, repositoryId: String(p.id), catalog: CATALOG, catalogUrl: SITE, name: p.name, links: links[p.name] || '', publisher: PUBLISHER },
       { ...clients, ...deps, cue, now: () => now, runVersion: async () => ({ status: 'no-platform', output: '' }) },
     )
     runs.push({ name: p.name, out, lines })
@@ -68,28 +70,30 @@ export async function publishAll(root, { cue = () => ensureCue(), links = {}, no
   return { runs, messages: clients.catalogClient.state.messages }
 }
 
-// mixedState writes the mixed state at root: the records of
-// examples/mixed, the installers the action published (target, the
-// directory of publishAll) for the records of schema 2, and the installer
-// install-action v0.3.0 rendered for the record of schema 1 of reminders.
-export function mixedState(root, target) {
+// stateOfV032 writes at root the catalog of target as install-action
+// v0.3.1 to v0.3.2 left it: each card schema 2 without its link, each file
+// of the history without install; the installers and icons as they are.
+export function stateOfV032(root, target) {
   rmSync(root, { recursive: true, force: true })
-  cpSync(join(EXAMPLES, 'mixed'), root, { recursive: true })
+  cpSync(target, root, { recursive: true })
   for (const p of PROJECTS) {
-    const dir = join(root, 'catalog', p.name)
-    const record = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'))
-    const script = record.schema === 1 ? join(HUB, 'reminders-v0.3.0.install.sh') : join(target, 'catalog', p.name, 'install.sh')
-    writeFileSync(join(dir, 'install.sh'), readFileSync(script))
+    const card = join(root, 'catalog', p.name, 'index.json')
+    const { link, ...r } = JSON.parse(readFileSync(card, 'utf8'))
+    writeFileSync(card, canonical({ ...r, schema: 2 }))
+    const dir = join(root, 'history', p.name)
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+      const { install, ...v } = JSON.parse(readFileSync(join(dir, f), 'utf8'))
+      writeFileSync(join(dir, f), canonical(v))
+    }
   }
 }
 
-// dryRun writes OUT/target and OUT/mixed.
+// dryRun writes OUT/target and OUT/v0.3.2.
 export async function dryRun(out) {
   const target = join(out, 'target')
-  const mixed = join(out, 'mixed')
   rmSync(target, { recursive: true, force: true })
   const published = await publishAll(target)
-  mixedState(mixed, target)
+  stateOfV032(join(out, 'v0.3.2'), target)
   return { published }
 }
 
@@ -105,6 +109,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const l of run.lines) if (/^(warning|notice):/.test(l)) console.log(`  ${l}`)
   }
   for (const m of r.published.messages) console.log(`commit:\n  ${m.split('\n').join('\n  ')}`)
-  console.log(`wrote ${join(resolve(out), 'target')} and ${join(resolve(out), 'mixed')}`)
+  console.log(`wrote ${join(resolve(out), 'target')} and ${join(resolve(out), 'v0.3.2')}`)
   if (!existsSync(join(resolve(out), 'target', 'catalog'))) process.exit(1)
 }

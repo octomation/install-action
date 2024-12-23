@@ -3,21 +3,23 @@
 // tests/fixtures/hub/examples/target, the catalog they make, with the file
 // of each version in history/<name>/, the links of the other hubs become
 // the neighbors of a record, the check of a working copy prints its
-// preview, and the check of the hub passes on both states. The mode of the
-// action (INSTALL_ACTION_OFFLINE) runs the same from its entry point, link
-// --hub included.
+// preview, and the check of the hub passes on target and refuses the state
+// v0.3.2 left until rewrite takes it back to target, byte for byte. The
+// mode of the action (INSTALL_ACTION_OFFLINE) runs the same from its entry
+// point, link --hub included.
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { checkCatalog } from '../scripts/check.mjs'
+import { rewriteCatalog } from '../scripts/rewrite.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
 import { SCHEMAS } from '../scripts/schema.mjs'
-import { CATALOG, EXAMPLES, GATE, mixedState, NOW, OVERLAY, PROJECTS, publishAll, PUBLISHER, SNAPSHOTS, WITNESSES } from './hub.mjs'
+import { CATALOG, EXAMPLES, GATE, NOW, OVERLAY, PROJECTS, publishAll, PUBLISHER, SITE, SNAPSHOTS, stateOfV032, WITNESSES } from './hub.mjs'
 import { scratch } from './fake.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
@@ -73,6 +75,10 @@ test('each publication writes the file of its version, the record\'s fields and 
       platforms: record.platforms,
       layout: record.layout,
       installer: `catalog/${p.name}/install.sh`,
+      install: [
+        { id: 'curl', command: `curl -sSf ${SITE}/${p.name} | sh -s -- -b ~/.local/bin ${p.tag}` },
+        { id: 'wget', command: `wget -qO- ${SITE}/${p.name} | sh -s -- -b ~/.local/bin ${p.tag}` },
+      ],
     })
   }
 })
@@ -118,18 +124,106 @@ test('publish again over its own catalog writes nothing', async () => {
   assert.equal(again.messages.length, 0)
 })
 
-test('the check of the hub passes on target and mixed: cue vet of #Record and install-action check --root', async () => {
-  const mixed = scratch('hub-mixed-check-')
-  mixedState(mixed, target)
+// the files of a tree by their path, with their bytes
+const tree = (root, rel = '') =>
+  readdirSync(join(root, rel), { withFileTypes: true }).flatMap((e) => {
+    const p = rel ? `${rel}/${e.name}` : e.name
+    return e.isDirectory() ? tree(root, p) : [[p, readFileSync(join(root, p))]]
+  })
+
+test('the check of the hub passes on target: cue vet of #Record and install-action check --root', async () => {
   const cue = await ensureCue()
-  for (const root of [target, mixed]) {
-    const records = PROJECTS.map((p) => join(dir(root, p.name), 'index.json'))
-    execFileSync(cue, ['vet', '-c', '-d', '#Record', ...SCHEMAS, ...records], { stdio: 'pipe' })
-    const r = spawnSync(process.execPath, [BIN, 'check', '--root', root, '--gate', 'required'], { env: { PATH: process.env.PATH, PUB_INSTALL: GATE }, encoding: 'utf8' })
-    assert.equal(r.status, 0, r.stderr)
-    assert.equal(r.stdout, '4 record(s): each a whole pair, admitted by PUB_INSTALL\n')
-    assert.deepEqual((await checkCatalog({ root, gate: 'required', env: { PUB_INSTALL: GATE } })).problems, [])
-  }
+  const records = PROJECTS.map((p) => join(dir(target, p.name), 'index.json'))
+  execFileSync(cue, ['vet', '-c', '-d', '#Record', ...SCHEMAS, ...records], { stdio: 'pipe' })
+  const r = spawnSync(process.execPath, [BIN, 'check', '--root', target, '--gate', 'required', '--catalog-url', SITE], { env: { PATH: process.env.PATH, PUB_INSTALL: GATE }, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, '4 record(s): each a whole pair, admitted by PUB_INSTALL\n')
+  assert.deepEqual((await checkCatalog({ root: target, gate: 'required', env: { PUB_INSTALL: GATE } })).problems, [])
+})
+
+test('the catalog v0.3.2 left: check refuses each card with the fix, rewrite takes it to what publish writes, byte for byte, the installers untouched', async () => {
+  const old = scratch('hub-v032-')
+  stateOfV032(old, target)
+  // admitted by PUB_INSTALL, without the site: the fix names a placeholder
+  const check = () => spawnSync(process.execPath, [BIN, 'check', '--root', old], { env: { PATH: process.env.PATH, PUB_INSTALL: GATE }, encoding: 'utf8' })
+  // --gate required needs the site
+  const bare = spawnSync(process.execPath, [BIN, 'check', '--root', old, '--gate', 'required'], { env: { PATH: process.env.PATH, PUB_INSTALL: GATE }, encoding: 'utf8' })
+  assert.equal(bare.status, 2)
+  assert.match(bare.stderr, /^--gate required needs --catalog-url URL: the https address of the catalog's site/)
+  let r = check()
+  assert.equal(r.status, 1)
+  const lines = r.stderr.trimEnd().split('\n')
+  assert.deepEqual(
+    lines,
+    [...PROJECTS]
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+      .flatMap(({ name: n, tag }) => [
+        `catalog/${n}/index.json: a card of schema 2, which install-action v0.3.1 to v0.3.2 wrote; the card is schema 1 now, with its link: publish ${n} again, or rewrite the cards: install-action rewrite --root . --catalog-url <the https address of the catalog's site>`,
+        `history/${n}/${tag}.json: no install, the commands that install ${tag}, which the file of a version carries since install-action v0.3.3: publish ${tag} again, or rewrite the files: install-action rewrite --root . --catalog-url <the https address of the catalog's site>`,
+      ]),
+  )
+  // with the catalog's address the fix is the whole command, in both lines
+  const named = spawnSync(process.execPath, [BIN, 'check', '--root', old, '--catalog-url', SITE], { env: { PATH: process.env.PATH }, encoding: 'utf8' })
+  assert.equal(named.status, 1)
+  assert.deepEqual(named.stderr.trimEnd().split('\n'), lines.map((l) => l.replaceAll("<the https address of the catalog's site>", SITE)))
+  const before = new Map(tree(old))
+  const rw = spawnSync(process.execPath, [BIN, 'rewrite', '--root', old, '--catalog-url', SITE], { encoding: 'utf8' })
+  assert.equal(rw.status, 0, rw.stderr)
+  assert.equal(rw.stderr, '')
+  const written = rw.stdout.trimEnd().split('\n')
+  assert.equal(written.at(-1), `8 file(s) rewritten; check them: install-action check --root ${old} --catalog-url ${SITE}`)
+  assert.deepEqual(written.slice(0, -1).sort(), PROJECTS.flatMap((p) => [`rewrote catalog/${p.name}/index.json`, `rewrote history/${p.name}/${p.tag}.json`]).sort())
+  const after = new Map(tree(old))
+  assert.deepEqual([...after.keys()].sort(), [...new Map(tree(target)).keys()].sort())
+  for (const [p, b] of tree(target)) assert.ok(after.get(p).equals(b), `${p}: the bytes publish writes`)
+  for (const [p, b] of before) if (!/\.json$/.test(p)) assert.ok(after.get(p).equals(b), `${p}: untouched`)
+  r = check()
+  assert.equal(r.status, 0, r.stderr)
+  // again: nothing to write
+  const again = spawnSync(process.execPath, [BIN, 'rewrite', '--root', old, '--catalog-url', SITE], { encoding: 'utf8' })
+  assert.equal(again.stdout, `0 file(s) rewritten; check them: install-action check --root ${old} --catalog-url ${SITE}\n`)
+  // a usage error, and a record it cannot rewrite
+  assert.equal(spawnSync(process.execPath, [BIN, 'rewrite', '--root', old], { encoding: 'utf8' }).status, 2)
+  writeFileSync(join(old, 'catalog/pulse/index.json'), '{"schema": 1, "name": "pulse", "project": {}}\n')
+  const left = spawnSync(process.execPath, [BIN, 'rewrite', '--root', old, '--catalog-url', SITE], { encoding: 'utf8' })
+  assert.equal(left.status, 1)
+  assert.equal(left.stderr, 'catalog/pulse/index.json: a record of the form install-action v0.1.0 to v0.3.0 wrote, with no core to keep; left as it is: publish pulse again, or revoke it\n')
+})
+
+test('rewrite leaves a card of another name, a directory of no catalog name and anything not a regular file, and follows no link out of --root', () => {
+  const root = scratch('hub-rewrite-')
+  stateOfV032(root, target)
+  const outside = scratch('hub-outside-')
+  const bait = join(outside, 'index.json')
+  const baitBytes = readFileSync(join(root, 'catalog/maintainer/index.json'))
+  writeFileSync(bait, baitBytes)
+  // a card under another name
+  const card = json(join(root, 'catalog/pulse/index.json'))
+  writeFileSync(join(root, 'catalog/pulse/index.json'), JSON.stringify({ ...card, project: { ...card.project, name: 'indexit' } }))
+  // the card of maintainer, a link to a file outside
+  rmSync(join(root, 'catalog/maintainer/index.json'))
+  symlinkSync(bait, join(root, 'catalog/maintainer/index.json'))
+  // a directory of names that is a link to a directory outside
+  mkdirSync(join(outside, 'evil'))
+  writeFileSync(join(outside, 'evil/index.json'), baitBytes)
+  symlinkSync(join(outside, 'evil'), join(root, 'catalog/evil'))
+  // a directory of no catalog name, and a file of history that is a link
+  mkdirSync(join(root, 'catalog/Bad_Name'))
+  writeFileSync(join(root, 'catalog/Bad_Name/index.json'), baitBytes)
+  const tagFile = readdirSync(join(root, 'history/reminders')).find((f) => f.endsWith('.json'))
+  rmSync(join(root, 'history/reminders', tagFile))
+  symlinkSync(bait, join(root, 'history/reminders', tagFile))
+  const { rewritten, problems } = rewriteCatalog({ root, catalogUrl: SITE })
+  assert.deepEqual(problems, [
+    'catalog/Bad_Name/: not a catalog name; left as it is',
+    'catalog/evil: not a directory; left as it is',
+    'catalog/maintainer/index.json: not a regular file; left as it is',
+    'catalog/pulse/index.json: the card of "indexit" in the directory of pulse; left as it is',
+    `history/reminders/${tagFile}: not a regular file; left as it is`,
+  ])
+  assert.ok(!rewritten.some((p) => /maintainer\/index|pulse\/index|reminders\/v|evil|Bad_Name/.test(p)), rewritten.join(' '))
+  assert.ok(readFileSync(bait).equals(baitBytes), 'the file outside --root is untouched')
+  assert.ok(readFileSync(join(outside, 'evil/index.json')).equals(baitBytes), 'the directory outside --root is untouched')
 })
 
 test('the check of the hub checks the history: the schema of each file, its tag and repository, the file of the record\'s tag against the record, the installer', async () => {
@@ -149,6 +243,9 @@ test('the check of the hub checks the history: the schema of each file, its tag 
   assert.deepEqual(await broken(() => {}), [])
   let p = await broken((root) => change(root, (v) => (v.schema = 2)))
   assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json does not pass #Version of schema\/install\.cue/m)
+  // the commands of a version are of the two forms, with its tag: a cue-only reader may show them
+  for (const bad of ['curl -sSf https://install.octolab.org/maintainer | sh -s -- -b ~/.local/bin', 'curl -sSf https://install.octolab.org/maintainer | sh -s -- -b ~/.local/bin v0.6.2 && id'])
+    assert.match((await broken((root) => change(root, (v) => (v.install[0].command = bad)))).join('\n'), /^history\/maintainer\/v0\.6\.2\.json does not pass #Version of schema\/install\.cue/m, bad)
   p = await broken((root) => change(root, (v) => (v.tag = 'v0.6.1')))
   assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json: the file of v0\.6\.1$/m)
   p = await broken((root) => change(root, (v) => (v.slogan = 'Another slogan')))
@@ -291,10 +388,14 @@ test('the action without the network: publish, link, check and link --hub from i
       encoding: 'utf8',
     })
   // dist is gone since v0.3.1: the model is held against the release
-  let r = run({ command: 'publish', token: 't', 'catalog-repository': CATALOG, tag: 'v0.6.2', dist: 'dist' }, { GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
+  let r = run({ command: 'publish', token: 't', 'catalog-repository': CATALOG, 'catalog-url': SITE, tag: 'v0.6.2', dist: 'dist' }, { GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
   assert.equal(r.status, 2)
   assert.match(r.stdout, /::error::publish takes no dist since v0.3.1/)
-  r = run({ command: 'publish', token: 't', 'catalog-repository': CATALOG, tag: 'v0.6.2', 'version-command': 'maintainer version', notice: 'Runs a service on port 17841.' }, { GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
+  // the card carries its link: publish is told where the catalog is served
+  r = run({ command: 'publish', token: 't', 'catalog-repository': CATALOG, tag: 'v0.6.2' }, { GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
+  assert.equal(r.status, 2)
+  assert.match(r.stdout, /::error::publish needs the input\(s\): catalog-url/)
+  r = run({ command: 'publish', token: 't', 'catalog-repository': CATALOG, 'catalog-url': SITE, tag: 'v0.6.2', 'version-command': 'maintainer version', notice: 'Runs a service on port 17841.' }, { GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
   assert.equal(r.status, 0, r.stdout)
   const record = json(join(out, 'catalog/maintainer/index.json'))
   assert.equal(record.version_command, 'maintainer version', 'taken as given: publish runs no binary')
@@ -313,11 +414,16 @@ test('the action without the network: publish, link, check and link --hub from i
   assert.equal(r.status, 0, r.stdout)
   const link = {
     url: 'https://install.octolab.org/catalog/maintainer/',
-    install: [{ id: 'curl', command: 'curl -sSf https://install.octolab.org/maintainer | sh -s -- -b ~/.local/bin' }],
+    install: [
+      { id: 'curl', command: 'curl -sSf https://install.octolab.org/maintainer | sh -s -- -b ~/.local/bin' },
+      { id: 'wget', command: 'wget -qO- https://install.octolab.org/maintainer | sh -s -- -b ~/.local/bin' },
+    ],
     since: 'v0.6.2',
     platforms: ['darwin/amd64', 'darwin/arm64', 'linux/amd64', 'linux/arm64'],
   }
   assert.deepStrictEqual(json(linkFile), link)
+  // the link of the card is the one link prints, less its facts
+  assert.deepStrictEqual(record.link, { url: link.url, install: link.install })
   assert.match(readFileSync(outputs, 'utf8'), /^link=\{"url":"https:\/\/install\.octolab\.org\/catalog\/maintainer\/"/m)
   assert.match(readFileSync(outputs, 'utf8'), /^decision=link\nchanged=false\n/m)
   // an empty tag: the latest stable release
@@ -340,18 +446,26 @@ test('the action without the network: publish, link, check and link --hub from i
   assert.deepStrictEqual(JSON.parse(hub.stdout), { 325270885: { repository: 'octomation/maintainer', ...link } })
   // check on the working copy
   const checkOutputs = join(d, 'check-outputs')
-  r = run({ command: 'check' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: checkOutputs })
+  // without catalog-url the check refuses at once: a pin bump fails on its pull request
+  r = run({ command: 'check' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
+  assert.equal(r.status, 2)
+  assert.match(r.stdout, /::error::check needs the input catalog-url: the https address of the catalog's site/)
+  r = run({ command: 'check', 'catalog-url': 'https://install.octolab.org/x' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
+  assert.equal(r.status, 2)
+  r = run({ command: 'check', 'catalog-url': 'https://install.octolab.org' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: checkOutputs })
   assert.equal(r.status, 0, r.stdout)
   assert.match(readFileSync(checkOutputs, 'utf8'), /^decision=pass\nchanged=false\n/)
   assert.match(r.stdout, /^preview of maintainer, as the catalog would get it without the release:\n\{/m)
+  // the preview carries the card's link
+  assert.match(r.stdout, /"link": \{\n    "url": "https:\/\/install\.octolab\.org\/catalog\/maintainer\/"/)
   // a refusal fails the step and says refuse
   const refused = join(d, 'refused-outputs')
-  r = run({ command: 'check', 'version-command': 'sh -c id' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: refused })
+  r = run({ command: 'check', 'catalog-url': 'https://install.octolab.org', 'version-command': 'sh -c id' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: refused })
   assert.equal(r.status, 1, r.stdout)
   assert.match(readFileSync(refused, 'utf8'), /^decision=refuse\nchanged=false\n/)
   // check is of the repository the workflow runs in: its id, as publish checks it;
   // the input repository is render's
-  r = run({ command: 'check', repository: 'octopot/indexit' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '42' })
+  r = run({ command: 'check', 'catalog-url': 'https://install.octolab.org', repository: 'octopot/indexit' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '42' })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /::error::octomation\/maintainer has id 325270885, but the workflow runs in repository 42/)
 })

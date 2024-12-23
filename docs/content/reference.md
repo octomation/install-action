@@ -6,10 +6,11 @@ description: Every input and output of the action, the commands check, link, pub
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/install-action@v0.3.2
+- uses: octomation/install-action@v0.3.3
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: octolab/install
+    catalog-url: https://install.octolab.org
 ```
 
 ## Commands
@@ -30,7 +31,7 @@ warning in `publish`, which fails only on identity, admission, the model
 against the release and the artifact; what is only missing or long (no
 `kind--` topic, a README paragraph over 400 characters) is a warning
 everywhere. [The hubs](/hubs/) has the details, the skill that connects a
-project and the move from v0.3.0.
+project and the move to v0.3.3.
 
 `render` reads the `dist` directory when it is set, else the configuration
 and the release of the tag, and takes `repository`, `name`, `ids`,
@@ -50,7 +51,8 @@ has an example.
   `cue` v0.18.0, which has pinned builds there only, and downloads it when
   the runner has no `cue` of that version;
 - a catalog repository that belongs to an organization: the gate is an
-  organization variable, `PUB_INSTALL`;
+  organization variable, `PUB_INSTALL`, and the address of its site, the
+  input `catalog-url`;
 - a catalog token of a GitHub App installed on the catalog, with
   **Contents: read and write** and **Variables: read**, minted without
   `permission-*` inputs.
@@ -70,7 +72,7 @@ has an example.
 | `tag` | | publish, link and render: the released tag, `vX.Y.Z`, of a published release; empty: the latest stable release of the repository (published, neither a draft nor a prerelease), read through the API |
 | `links` | | publish: the links of the other hubs, a JSON object of hub to link, the output `links` of the job `links` of `cd.hub.yml`; the record keeps them as `neighbors` by the rule of [the hubs](/hubs/#links-and-neighbors); empty: no neighbors and a warning |
 | `link-file` | | link: the file the link is written to, such as `.hub-links/install.json`; no link, no file |
-| `catalog-url` | | link only, an input of this channel: the https address of the catalog’s site with no path, such as `https://install.octolab.org`, where the link points; the action names no address of its own |
+| `catalog-url` | | check, link and publish, required by all three, an input of this channel: the https address of the catalog’s site with no path, such as `https://install.octolab.org`, where the link points; `check` shows the link in its preview, `link` prints it, `publish` writes it into the card and the commands of every file of the history; the action names no address of its own. `check` asks for it so that a workflow without it fails on its pull request, not after the release |
 | `dist` | | check only: the dist directory of `goreleaser release --snapshot`, whose archive for the runner runs `version-command`; render: a dist directory to render from. publish refuses it |
 | `repository` | `github.repository` | render: the repository of the release |
 | `catalog-repository` | | publish: the catalog, `owner/name`; required. check: with `token`, the catalog whose admission it reads |
@@ -112,10 +114,11 @@ Use the outputs in a later step:
 ```yaml
 - name: Publish the installer to install.octolab.org
   id: install
-  uses: octomation/install-action@v0.3.2
+  uses: octomation/install-action@v0.3.3
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: octolab/install
+    catalog-url: https://install.octolab.org
 - name: Announce the installer
   if: steps.install.outputs.changed == 'true'
   env:
@@ -208,6 +211,7 @@ the repository name is taken or doesn’t fit:
 with:
   token: ${{ steps.catalog.outputs.token }}
   catalog-repository: octolab/install
+  catalog-url: https://install.octolab.org
   name: tool
 ```
 
@@ -228,8 +232,8 @@ conditional write, so its owner follows these rules:
   each retry, which narrows what a slip can do and does not replace the
   rule.
 - To end a publisher, in this order: stop and drain its publications as
-  above; a commit that takes its records over (`publisher: "manual"`, or
-  the removal of `catalog/<name>/`); `install-action check` of `main` with
+  above; a commit that removes `catalog/<name>/` and `history/<name>/`;
+  `install-action check` of `main` with
   the candidate value of the variable in the environment; then the removal
   of the name from the variable.
 - To give a name to another repository: the same, with the new id in the
@@ -263,9 +267,12 @@ small file per version in the history.
 
 ## The record
 
-`catalog/<name>/index.json` is what the catalog knows about one installer.
-The action writes `schema: 2`: the common core every OctoLab hub writes with
-the same names and meaning, then the fields of this channel. It checks the
+`catalog/<name>/index.json`, the card, is what the catalog knows about one
+installer. The action writes `schema: 1`, the one number of the card of
+every hub: the common core every OctoLab hub writes with the same names and
+meaning, then the fields of this channel and the card's own link. The shape
+grows within `schema: 1` by fields a reader may ignore; a number above 1 is
+a change of the shape every hub makes together. It checks the
 record with `cue vet -c -d '#Record'` against
 [`schema/core.cue`](https://github.com/octomation/install-action/blob/main/schema/core.cue)
 and
@@ -275,7 +282,7 @@ action could not read is `null`.
 
 | Key | |
 |:--|:--|
-| `schema` | `2` |
+| `schema` | `1` |
 | `profile` | `published`: written by `publish` |
 | `repository_id` | the GitHub id of the repository, which survives a rename or a transfer |
 | `repository` | `<owner>/<repo>`, the name at the publication; a rename reaches the record with the next publication |
@@ -295,6 +302,7 @@ action could not read is `null`.
 | `script` | `install.sh`, the file next to the record |
 | `version_command` | the input `version-command`, or `null` |
 | `notice` | the input `notice`, or `null` |
+| `link` | the card's own link, the one `link` prints for the neighbours: `url`, the project's page, and `install`, the two ways that install the current version, `curl` then `wget`; see [The link](#the-link) |
 | `neighbors` | optional: what the record keeps of the input `links`, the hubs and fields below; absent when there is none |
 
 The bytes are canonical: two-space JSON, every character past ASCII as
@@ -303,10 +311,13 @@ repository, the release and the files at the tag is the common
 specification of the hubs; [The hubs](/hubs/) lists what a project
 prepares for each.
 
-The record of v0.1.0 to v0.3.0, `schema: 1`, stays valid and `#Record`
-reads it: `name` in place of `project.name`, a `project` of `title`,
-`emoji`, `about`, `url`, `repository` as it was named then, and `publisher`
-that may be `manual`. The next publication writes schema 2.
+v0.3.1 to v0.3.2 wrote the same card as `schema: 2`, without `link`; the
+check refuses it and names the fix: publish the name again, or rewrite the
+cards of the catalog in place, `install-action rewrite --root .
+--catalog-url <catalog-url>`, which changes `schema` and adds `link` and
+nothing else. The record of v0.1.0 to v0.3.0, with `name` at the top and a
+`project` of four keys, is read by no version any more: no catalog holds
+one, and one found is refused, to be published again or removed.
 
 A catalog reads the record and serves `install.sh` and `icon.svg` as opaque
 files: it never parses the installer.
@@ -347,6 +358,7 @@ checked with `cue vet -c -d '#Version'` against both schema files:
 | `publisher` | the action and its version that wrote the file |
 | `platforms`, `layout` | of this version |
 | `installer` | `catalog/<name>/install.sh` or `history/<name>/install.<layout>.sh`, from the root of the catalog |
+| `install` | the commands that install exactly this version, in the two ways of the card: the `installer` at its address, `<catalog-url>/<name>` for the current one and `<catalog-url>/history/<name>/install.<layout>.sh` for an earlier layout, piped to `sh -s -- -b ~/.local/bin <tag>`; written again whenever the `installer` moves |
 
 A version names the current installer only when its `layout` is the
 record’s and its tag is not older than the record’s `since`; otherwise it
@@ -356,7 +368,19 @@ replaces is kept for the versions the new one doesn’t install; installers
 of the same bytes are kept once, one no version uses is deleted, and the
 files of another repository id are deleted by the same commit. The rule of
 addresses of octolab/install serves an earlier installer at
-`https://install.octolab.org/history/<name>/install.<layout>.sh`.
+`https://install.octolab.org/history/<name>/install.<layout>.sh`, so the
+file of `v0.6.1` of an earlier layout of `maintainer` carries
+
+```json
+"install": [
+  { "id": "curl", "command": "curl -sSf https://install.octolab.org/history/maintainer/install.<layout>.sh | sh -s -- -b ~/.local/bin v0.6.1" },
+  { "id": "wget", "command": "wget -qO- https://install.octolab.org/history/maintainer/install.<layout>.sh | sh -s -- -b ~/.local/bin v0.6.1" }
+]
+```
+
+The files a publication of v0.3.2 or earlier wrote have no `install`: the
+check refuses them with the fix, and the next publication of the name, or
+`install-action rewrite`, writes it into every file of the name.
 
 ## The link
 
@@ -366,9 +390,20 @@ of `#Link`:
 | Key | |
 |:--|:--|
 | `url` | the project’s page in the catalog, `<catalog-url>/catalog/<name>/` |
-| `install` | one command, `{ "id": "curl", "command": "curl -sSf <catalog-url>/<name> \| sh -s -- -b ~/.local/bin" }` |
+| `install` | two commands, in this order: `{ "id": "curl", "command": "curl -sSf <catalog-url>/<name> \| sh -s -- -b ~/.local/bin" }` and `{ "id": "wget", "command": "wget -qO- <catalog-url>/<name> \| sh -s -- -b ~/.local/bin" }` |
 | `since` | the input `since`, only when set: the link reads no catalog |
 | `platforms` | the platforms of the model of the configuration at the tag |
+
+`url` and `install` are the link of the card, `link` in `index.json`: one
+rule of addresses, one code path, for the neighbours and for the card. The
+schema holds each command to its form: `curl -sSf` or `wget -qO-` of an
+https address of the installer, piped to `sh -s -- -b ~/.local/bin`, with
+the tag after it in a file of the history and nothing else, so a reader
+of the schema alone may show it as it is. The
+shape is the one every hub shares, `{ url, install: [{ id, command }],
+life? }`, where `life` lists the commands of the roles `upgrade`, `remove`,
+`start` and `stop`; an installer has none, and the card of this channel
+carries no `life`.
 
 It takes the inputs of `publish` that shape the installer, `name`,
 `since`, `config`, `ids` and `tag`, and `catalog-url` and `link-file`.
@@ -384,8 +419,8 @@ install-action link --catalog-url URL [--tag TAG] [--repository OWNER/NAME]
 install-action link --hub DIR --catalog-url URL [--output FILE]
 ```
 
-`--hub` reads the records of a working copy of the catalog, of both
-schemas, and prints `#HubLinks`: the links of every record by
+`--hub` reads the records of a working copy of the catalog and prints
+`#HubLinks`: the links of every record by
 `repository_id`, each with its `repository` and the `since` of its record;
 a repository with several names gives the link of its main one, the rule
 of every hub: the name equal to the repository's name, case aside, else
@@ -401,7 +436,7 @@ pins the release it follows as a dev dependency:
 ```json
 {
   "devDependencies": {
-    "octomation-install-action": "github:octomation/install-action#v0.3.2"
+    "octomation-install-action": "github:octomation/install-action#v0.3.3"
   }
 }
 ```
@@ -409,11 +444,12 @@ pins the release it follows as a dev dependency:
 and runs the check the package ships before its deploy:
 
 ```sh
-PUB_INSTALL='…' GITHUB_TOKEN='…' npx install-action check --gate required
+PUB_INSTALL='…' GITHUB_TOKEN='…' npx install-action check --gate required --catalog-url https://install.octolab.org
 ```
 
 ```text
-install-action check [--root DIR] [--gate required]
+install-action check [--root DIR] [--gate required] [--catalog-url URL]
+install-action rewrite --catalog-url URL [--root DIR]
 ```
 
 It checks every directory `catalog/<name>/` and `history/<name>/` under
@@ -422,25 +458,31 @@ the root (`.` by default):
 - the directory holds `index.json` and `install.sh`, and `icon.svg`
   exactly when the record names it, nothing else;
 - the record passes `#Record` of `schema/core.cue` and `schema/install.cue`
-  together with the pinned `cue`, as `schema: 1` or `schema: 2`, is of its
-  directory’s name and has `since` no later than `tag`; a record of
-  `schema: 1` also has a `project.url` the URL parser reads;
+  together with the pinned `cue`, as `schema: 1`, is of its directory’s
+  name and has `since` no later than `tag`; a card of `schema: 2`, as
+  v0.3.1 to v0.3.2 wrote it, is refused with the fix;
+- the card's `link` is the one the rule of addresses gives for its name at
+  the site of its own `url`: `<site>/catalog/<name>/` and the two commands
+  of `<site>/<name>`; every card of the catalog is of one site, the one of
+  `--catalog-url` when it is given. A link that differs is refused, naming
+  the fix: publish the name again, or `install-action rewrite`;
 - the icon, when the record names it, is one a hub takes: an SVG of at
   most 64 KiB with an `svg` root, and no scripts, event attributes or
   external references;
 - the installer agrees with its record: the name, the tag, `since`, the
-  checksum algorithm, the platforms, the binaries, the layout and, unless
-  `manual`, the publisher; in `schema: 1` the repository too, by its name;
-- in `schema: 2`, the repository the installer downloads from, its
+  checksum algorithm, the platforms, the binaries, the layout and the
+  publisher;
+- the repository the installer downloads from, its
   `OWNER` and `REPO`, is the record’s `repository`, or an earlier name of
   the same repository: the check asks GitHub, `GET /repos/{OWNER}/{REPO}`,
   and a rename is a warning only when GitHub answers with the record’s
   `repository_id`; a 404, another id, an error of the API or no network
   is a refusal: an installer that downloads from another repository is
   never served;
-- with `PUB_INSTALL` in the environment, every record not written by hand
-  is admitted for its `repository_id`; `--gate required` fails without the
-  variable. An empty `PUB_INSTALL` is the same as none;
+- with `PUB_INSTALL` in the environment, every record is admitted for its
+  `repository_id`; `--gate required` fails without the
+  variable, and needs `--catalog-url`, the site every link is held to. An
+  empty `PUB_INSTALL` is the same as none;
 - every file of `history/<name>/` is `<tag>.json`, which passes `#Version`,
   is named after its `tag` and has the record’s `repository_id`, or
   `install.<layout>.sh`;
@@ -450,13 +492,17 @@ the root (`.` by default):
   `publisher`, `platforms` and `layout`;
 - the `installer` of each version exists, is an installer of the same
   name, has the version’s layout, and its `since` is no later than the tag;
+- the `install` of each version runs its `installer` at its address by
+  the rule of addresses, at the site of the card's link, with its tag; a
+  file without `install`, as v0.3.2 and earlier wrote it, is refused with
+  the fix;
 - a history without a record is a refusal: revoking a name removes both.
-  A record of `schema: 2` without the file of its tag, and an installer
-  no version uses, are warnings.
+  A record without the file of its tag, and an installer no version uses,
+  are warnings.
 
 The check asks GitHub with `GITHUB_TOKEN`, else `GH_TOKEN`, else without a
 token, where the API allows 60 requests an hour; it asks only for an
-installer of `schema: 2` whose `OWNER/REPO` is not the record’s
+installer whose `OWNER/REPO` is not the record’s
 `repository`, once per name. A catalog runs it with a token: in a
 workflow, its own `GITHUB_TOKEN`, passed in the step’s `env`.
 
@@ -481,29 +527,39 @@ refuses, the action has refused before its push. A catalog writes none of
 these rules itself; its own rules, its pages and its paths, apply when its
 owner admits a name.
 
+`install-action rewrite` writes the cards and the files of the history of
+a working copy in the form of this version, in place and without the
+network: a card of `schema: 2` becomes `schema: 1` with its `link`, by the
+rule of addresses of `--catalog-url`, a card of `schema: 1` gets its `link`
+again, and each `history/<name>/<tag>.json` gets the `install` of its
+`installer`. Nothing else changes: the installers and the icons keep their
+bytes, and a card keeps its `publisher`, which its installer's
+`# generator:` line repeats. The result is the bytes a publication of this
+version would write for the same release. It names each file it wrote on
+stdout and each file it left on stderr, a record of the form of v0.1.0 to
+v0.3.0 among them, and exits 1 when it left one. Run `install-action check`
+after it.
+
 The package also ships an example catalog, `examples/catalog/`, written by
 the action’s own tests from the fixture release and kept current by them,
 with the `PUB_INSTALL.json` that admits it; `install-action check --root
-examples/catalog --gate required` passes with it, and asks GitHub nothing:
+examples/catalog --gate required --catalog-url https://install.octolab.org`
+passes with it, and asks GitHub nothing:
 each installer downloads from its record’s repository. A catalog tests its
 build on it; it can’t make more examples by copying, since the check
-compares each installer with its record. Its four names, all of one
-repository, `octomation/hello`, are the cases a catalog meets:
+compares each installer with its record. Its two names, both of one
+repository, `octomation/hello`, are the cases a catalog meets, each with
+its link of `https://install.octolab.org`:
 
-- `hello`: `schema: 2` of this version, archives for seven platforms, with
+- `hello`: `schema: 1` of this version, archives for seven platforms, with
   the whole card (the title and the paragraph of the README, the emoji,
   about, homepage, kind, theme and license), `icon.svg` beside the
   record, and `history/hello/v1.2.3.json`;
-- `hello-raw`: `schema: 2` of this version, uploaded binaries, another
+- `hello-raw`: `schema: 1` of this version, uploaded binaries, another
   layout, from a repository with no description, homepage, topics or
   license, and no README or icon at the tag, so the card is `null` where it
   has no source and `icon` is `null`; its version file is
-  `history/hello-raw/v1.2.3.json`;
-- `hello-v1`: `schema: 1`, the record and the installer v0.3.0 wrote, which
-  a catalog keeps until the next publication of the name replaces them;
-- `hello-legacy`: `schema: 1`, a record the catalog took over by hand,
-  `publisher: "manual"`, with a title, `Hello Legacy`, which passes without
-  an entry in `PUB_INSTALL.json`.
+  `history/hello-raw/v1.2.3.json`.
 
 ## Versions
 
@@ -525,7 +581,15 @@ a writer it still admits can write:
 - a catalog renders every value its pinned schema takes, of every number,
   without failing.
 
-v0.3.0 is the first writer of `catalog/` under this contract, `schema: 1`.
-v0.1.0 wrote `dist/<name>` only, which the check does not read; a catalog
-treats it as a leftover it may replace. v0.2.0 cannot pass the gate any
-more.
+v0.3.0 is the first writer of `catalog/` under this contract. v0.1.0 wrote
+`dist/<name>` only, which the check does not read; a catalog treats it as
+a leftover it may replace. v0.2.0 cannot pass the gate any more.
+
+v0.3.3 is the one exception to the first rule, made once while the hubs
+are below 1.0: the number of the card becomes the number every hub writes,
+`schema: 1`, and the card of v0.3.1 to v0.3.2, `schema: 2`, is refused
+rather than read on. So the move is one step for a catalog and one for its
+writers: the catalog pins v0.3.3 and rewrites its cards and history with
+`install-action rewrite` in one commit; its projects move to v0.3.3 before
+their next publication, since a card that v0.3.1 to v0.3.2 writes after it is refused
+by the catalog's check.

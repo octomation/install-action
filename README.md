@@ -71,13 +71,14 @@ tag; and the job `hub-check` in CI. The job `install`, shortened:
           # no permission-* inputs: the token inherits the App's Contents:
           # write and Variables: read, which the gate needs
       - name: Publish the installer
-        uses: octomation/install-action@v0.3.2
+        uses: octomation/install-action@v0.3.3
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}
           links: ${{ needs.links.outputs.links }}
           token: ${{ steps.hub.outputs.token }}
           catalog-repository: octolab/install
+          catalog-url: https://install.octolab.org
           # name: tool # when the repository name is taken or doesn't fit
 ```
 
@@ -107,7 +108,7 @@ in the history.
 | `notice` | | one line the catalog shows by the install command, at most 200 characters |
 | `tag` | | the released tag, `vX.Y.Z`, of a published release; empty: the latest stable release, read through the API |
 | `links` | | `publish`: the links of the other hubs, the output of the job `links` of `cd.hub.yml`; kept as `neighbors` |
-| `link-file`, `catalog-url` | | `link`: the file the link is written to, and the https address of the catalog's site (an input of this channel: the action names no address of its own) |
+| `link-file`, `catalog-url` | | `link`: the file the link is written to; `check`, `link` and `publish`: the https address of the catalog's site, required by all three, where the link of the card points (an input of this channel: the action names no address of its own) |
 | `dist` | | `check`: a snapshot dist whose archive runs `version-command`; `render`: a dist to render from; `publish` refuses it |
 | `repository` | `github.repository` | `render` only: the repository of the release |
 | `catalog-repository` | | the catalog, `owner/name`: required to publish |
@@ -144,7 +145,8 @@ in the history.
 4. Reads the repository on GitHub with `github-token`: its id, the same as
    the workflow's `GITHUB_REPOSITORY_ID`, its description, homepage, topics
    and license, and `README.md` and `docs/public/icon.svg` at the tag, and
-   builds the record, with the links of the other hubs as `neighbors`,
+   builds the record, with its own link by the rule of addresses of
+   `catalog-url` and the links of the other hubs as `neighbors`,
    checked with `cue` against `schema/core.cue` and `schema/install.cue`.
 5. Reads `PUB_INSTALL` among the organization variables shared with the
    catalog, with `token`: it must map the name to that id. Every other
@@ -168,9 +170,9 @@ in the history.
    record while the layout holds and no stable release in between went
    unpublished, else this tag with a warning; the `since` input is the
    project's word, checked against its releases.
-8. Writes the file of the version, `history/<name>/<tag>.json`, and keeps
-   the installer of an earlier layout in `history/<name>/` while a version
-   uses it.
+8. Writes the file of the version, `history/<name>/<tag>.json`, with the
+   commands that install it, and keeps the installer of an earlier layout
+   in `history/<name>/` while a version uses it.
 9. Runs `install-action check` on the directories as the commit would leave
    them, then commits with GraphQL `createCommitOnBranch`, so GitHub signs it
    as the token's App: `chore(<name>): install vX.Y.Z`, with
@@ -185,15 +187,16 @@ in the history.
 ## 🗂️ The record
 
 `catalog/<name>/index.json` says what the catalog knows about one
-installer. From v0.3.1 it is `schema: 2`: the common core of the OctoLab
-hubs, read from the repository, the release and the files at the tag, then
-the fields of this channel. A value the action could not read, or that the
+installer, its card. It is `schema: 1`, the one number of the card of every
+hub: the common core of the OctoLab hubs, read from the repository, the
+release and the files at the tag, then the fields of this channel and the
+card's own link. A value the action could not read, or that the
 project declares wrongly, is `null` with a warning: `publish` fails only on
 identity, admission and the artifact.
 
 ```json
 {
-  "schema": 2,
+  "schema": 1,
   "profile": "published",
   "repository_id": 325270885,
   "repository": "octomation/maintainer",
@@ -204,7 +207,7 @@ identity, admission and the artifact.
   "links": {
     "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2"
   },
-  "publisher": "octomation/install-action@v0.3.2",
+  "publisher": "octomation/install-action@v0.3.3",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",
@@ -236,7 +239,20 @@ identity, admission and the artifact.
   "layout": "541dacb7f94410b36212a9229961e8509e9ce663a769fbb54ac1d2150bc672e6",
   "script": "install.sh",
   "version_command": null,
-  "notice": null
+  "notice": null,
+  "link": {
+    "url": "https://install.octolab.org/catalog/maintainer/",
+    "install": [
+      {
+        "id": "curl",
+        "command": "curl -sSf https://install.octolab.org/maintainer | sh -s -- -b ~/.local/bin"
+      },
+      {
+        "id": "wget",
+        "command": "wget -qO- https://install.octolab.org/maintainer | sh -s -- -b ~/.local/bin"
+      }
+    ]
+  }
 }
 ```
 
@@ -246,27 +262,33 @@ and the paragraph under it, `emoji` and `about` the repository description,
 `family--…`, `status--…` (open vocabularies), and `icon` the copy of
 `docs/public/icon.svg` next to the record when it passes. An optional
 `neighbors` holds what the record keeps of the links of the other hubs:
-`brew`, `skills`, `vanity`, `changelog`. `slogan` is the release title `<tag> — Slogan.`
+`brew`, `skills`, `vanity`, `changelog`. `link` is the card's own: the page
+and the two ways that install the current version, `curl` and `wget`, by
+the rule of addresses of the input `catalog-url`, the link `link` prints
+for the neighbours. `slogan` is the release title `<tag> — Slogan.`
 less the tag and the period. Every key is there, in this order, two-space
 JSON with everything past ASCII escaped and a final newline.
 [`schema/core.cue`](schema/core.cue) and
 [`schema/install.cue`](schema/install.cue) together are the contract: the
 action runs `cue vet -c -d '#Record'` on both and the record before it
-writes. Records of `schema: 1`, written by v0.1.0 to v0.3.0, stay valid.
+writes. The card of v0.3.1 to v0.3.2, `schema: 2`, is refused with the fix:
+`install-action rewrite --root . --catalog-url <catalog-url>` rewrites a
+catalog in place, its installers untouched.
 
 A catalog pins the same package, `github:octomation/install-action#vX.Y.Z`
 as a dev dependency, and runs its check before it deploys:
 
 ```bash
-PUB_INSTALL='…' npx install-action check --gate required
+PUB_INSTALL='…' npx install-action check --gate required --catalog-url https://install.octolab.org
 ```
 
 It checks that every `catalog/<name>/` holds `index.json`, `install.sh` and
-`icon.svg` when the record names it, that the record passes the schema and
-agrees with its installer, and that `PUB_INSTALL` admits it; and that every
-`history/<name>/` belongs to a record, each version file passes `#Version`
-and names an installer that installs it, and the file of the record's tag
-agrees with the record. `examples/catalog/` in the package is a catalog
+`icon.svg` when the record names it, that the record passes the schema,
+carries the link the rule of addresses gives and agrees with its installer,
+and that `PUB_INSTALL` admits it; and that every `history/<name>/` belongs
+to a record, each version file passes `#Version`, names an installer that
+installs it and carries its commands, `install`, and the file of the
+record's tag agrees with the record. `examples/catalog/` in the package is a catalog
 that passes. A catalog reads the record and serves the installer and the
 icon as opaque files.
 
@@ -276,10 +298,11 @@ icon as opaque files.
   before the tag, prints the record the catalog would get, without the
   release fields, a line per axis (`axis kind: cli`) and its warnings, and
   refuses what would be wrong at the release; locally:
-  `npx -y github:octomation/install-action#v0.3.2 preview --path .`.
+  `npx -y github:octomation/install-action#v0.3.3 preview --path .`.
 - `command: link`, the step `Link install` of `cd.hub.yml`, prints the
   link the other hubs put into their records about the installer: its page
-  `<catalog-url>/catalog/<name>/`, the `curl` command and the platforms;
+  `<catalog-url>/catalog/<name>/`, the `curl` and `wget` commands and the
+  platforms, the link its card carries too;
   none for a private repository or a release the catalog does not install.
   `install-action link --hub DIR --catalog-url URL` gives the links of
   every record of a catalog.
@@ -295,7 +318,7 @@ icon as opaque files.
   copy it:
 
   ```bash
-  d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.2 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+  d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.3 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
   ```
 
 [The hubs](https://install-action.octolab.org/hubs/) has the details and the
@@ -375,7 +398,7 @@ previous one in `history/<name>/` for the releases of its layout.
 ## 🧑‍🔧 Render an installer
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.2 render \
+npx --yes github:octomation/install-action#v0.3.3 render \
   [--dist DIR | --release TAG [--config PATH] | --config FILE --tag TAG] \
   [--repository OWNER/NAME] [--name NAME] [--ids ID,...] [--since TAG] [--output FILE]
 ```

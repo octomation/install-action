@@ -6,17 +6,20 @@
 // catalog/<name>/install.sh, while the version keeps the layout of the
 // record and is no older than its since, else the saved installer of its
 // layout. A version once confirmed (publish checked its model against the
-// assets and the sums of its release) stays installable through the hub.
+// assets and the sums of its release) stays installable through the hub,
+// and its file carries the commands that install it: that installer at its
+// address, with the tag (versionInstallOf of scripts/address.mjs).
 //
 // The neighbours: the input links of publish, the links the
 // publisher's workflow collected from the actions of the other hubs, cut
 // down to the neighbours and fields this catalog declares.
 
+import { siteOf, versionInstallOf } from './address.mjs'
 import { RefusedError } from './artifacts.mjs'
 import { isLine, isUrl } from './core.mjs'
 import { layoutOf } from './artifacts.mjs'
 import { readInstaller } from './installer.mjs'
-import { canonical, compareVersions, parseVersion, scriptPath } from './record.mjs'
+import { canonical, compareVersions, parseVersion, rewriteCommand, scriptPath } from './record.mjs'
 
 export const HISTORY = 'history'
 export const VERSION_SCHEMA = 1
@@ -49,7 +52,7 @@ export const DECLARED = {
   changelog: ['slogan'],
 }
 // The ids of the open list of install commands; another id is skipped.
-export const COMMAND_IDS = ['brew', 'curl', 'go-install', 'go-get', 'claude', 'codex', 'skills', 'binary']
+export const COMMAND_IDS = ['brew', 'curl', 'wget', 'go-install', 'go-get', 'claude', 'codex', 'skills', 'binary']
 
 const runes = (s) => [...s].length
 const STABLE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
@@ -167,6 +170,7 @@ export function versionRecord(v) {
     platforms: [...new Set(v.platforms)].sort(),
     layout: v.layout,
     installer: v.installer,
+    install: v.install,
   }
 }
 
@@ -204,11 +208,14 @@ const covers = (c, layout, tag) => Boolean(c && c.layout === layout && parseVers
 //                              not the record's and no saved installer of
 //                              its layout installs it
 //   now                        the time a new file is listed at
+//   site                       the catalog's site: the commands of every
+//                              file run its installer at its address
 // A file of another repository_id is dropped, with the installers only it
-// used.
+// used. Every file gets the commands of its installer, a file written
+// before they existed too.
 // Returns { files, changed: [names of version files it rewrote or added] }.
 export function planHistory(opts) {
-  const { name, tag, layout, record, now } = opts
+  const { name, tag, layout, record, now, site } = opts
   const current = opts.current || new Map()
   const files = new Map()
   const versions = new Map()
@@ -278,7 +285,7 @@ export function planHistory(opts) {
   for (const f of [...files.keys()]) if (!used.has(`${historyDir(name)}/${f}`)) files.delete(f)
   const changed = []
   for (const [t, v] of [...versions].sort((a, b) => compareVersions(a[0], b[0]))) {
-    const bytes = Buffer.from(canonical(v))
+    const bytes = Buffer.from(canonical({ ...v, install: versionInstallOf(site, v.installer, t) }))
     if (!current.get(versionFile(t))?.equals(bytes)) changed.push(t)
     files.set(versionFile(t), bytes)
   }
@@ -313,8 +320,10 @@ const COMMON = [
 // every file of the directory by its path inside it to its bytes; record is
 // the record of the name when the schema takes it, null else; script the
 // bytes of catalog/<name>/install.sh; vet(bytes) returns cue's problems of
-// #Version.
-export async function inspectHistory({ name, files, record, script, vet, resolveId = null }) {
+// #Version. With a record, install of every file is held to the rule of
+// addresses at the site of the record's link; site, when given, is the
+// catalog's, which a refusal names when the record has no link to read.
+export async function inspectHistory({ name, files, record, script, vet, resolveId = null, site: given = null }) {
   const checked = new Map()
   const dir = historyDir(name)
   const problems = []
@@ -326,11 +335,16 @@ export async function inspectHistory({ name, files, record, script, vet, resolve
     else if (!LAYOUT_NAME.test(f)) problems.push(`${dir}/${f}: a file the contract does not name; ${dir}/ holds <tag>.json and install.<layout>.sh`)
   }
   const used = new Set()
+  const site = (record ? siteOf(record.link?.url, name) : null) || given
   for (const [tag, f] of versions) {
     const bytes = files.get(f)
     const v = bytes ? parse(bytes) : null
     if (!v) {
       problems.push(`${dir}/${f}: not JSON`)
+      continue
+    }
+    if (v.schema === 1 && v.install === undefined) {
+      problems.push(`${dir}/${f}: no install, the commands that install ${tag}, which the file of a version carries since install-action v0.3.3: publish ${tag} again, or rewrite the files: ${rewriteCommand(site)}`)
       continue
     }
     const refused = await vet(bytes)
@@ -346,6 +360,10 @@ export async function inspectHistory({ name, files, record, script, vet, resolve
       continue
     }
     used.add(v.installer)
+    if (site) {
+      const want = versionInstallOf(site, v.installer, v.tag)
+      if (JSON.stringify(v.install) !== JSON.stringify(want)) problems.push(`${dir}/${f}: install is not what the rule of addresses gives for ${v.installer} and ${v.tag} at ${site}, ${JSON.stringify(want)}; publish ${v.tag} again, or rewrite the files: ${rewriteCommand(site)}`)
+    }
     const bytesOf = own ? script : files.get(v.installer.slice(dir.length + 1))
     if (!bytesOf) {
       // a directory without its install.sh is told by the directory's check
@@ -362,7 +380,7 @@ export async function inspectHistory({ name, files, record, script, vet, resolve
     else if (!covers(c, v.layout, v.tag)) problems.push(`${dir}/${f}: ${v.installer} does not install ${v.tag}: ${c.layout !== v.layout ? `layout ${c.layout}, the version has ${v.layout}` : `it installs from ${c.since}`}`)
   }
   for (const f of files.keys()) if (LAYOUT_NAME.test(f) && !used.has(`${dir}/${f}`)) warnings.push(`${dir}/${f}: no version uses it`)
-  if (record && record.schema !== 1) {
+  if (record) {
     const f = versions.get(record.tag)
     if (!f) warnings.push(`${dir}: no file of ${record.tag}, the version of the record: the record was written without its version file (a run on an older pin, or before the history was filled); publish ${record.tag} again`)
     else {
@@ -373,8 +391,6 @@ export async function inspectHistory({ name, files, record, script, vet, resolve
       }
     }
   }
-  // a record of schema 1 (install-action v0.3.0, or by hand) predates the
-  // history: its next publication writes the file of its tag
   return { problems, warnings }
 }
 

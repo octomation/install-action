@@ -16,6 +16,11 @@ curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
 wget -qO- https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
 ```
 
+The two fetch the script differently on a redirect: wget follows it by
+default, while `curl -sSf` without `-L` does not, and a catalog that serves
+the script under a redirect would hand curl an empty body; the catalog
+serves it at its own address, which both fetch the same.
+
 It runs in `sh`, `dash`, `bash --posix`, busybox `sh` and the `sh` of macOS,
 and needs nothing beyond a POSIX system: `uname`, `tar`, `install`, `mktemp`,
 `awk`, `sed`, curl or wget, and a tool that hashes.
@@ -192,7 +197,7 @@ one release. Here are the header and the platform function of
 octomation/maintainer v0.6.1, as the render command prints them:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.2 render \
+npx --yes github:octomation/install-action#v0.3.3 render \
   --dist tests/fixtures/maintainer --repository octomation/maintainer
 ```
 
@@ -265,7 +270,7 @@ it say from which release, and which action wrote it:
 |:--|:--|
 | `# source:` | the repository whose releases it installs |
 | `# version:` | the release it was generated from |
-| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.2` |
+| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.3` |
 | `SINCE=` | the oldest release it installs |
 
 The record next to it, `catalog/<name>/index.json`, says the same for the

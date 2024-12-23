@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 
+import { catalogSite, linkOf } from './address.mjs'
 import { expand, layoutOf, readDist, RefusedError, UsageError } from './artifacts.mjs'
 import { isTopicsError, kindAgainstFact, noticeProblem, occupancy, say, serviceOf, versionCommandProblem, versionIn } from './card.mjs'
 import { CONFIG_NAMES, makeModel, parseConfig } from './config.mjs'
@@ -103,7 +104,8 @@ export async function runDistVersion({ model, dist, command, version, platform =
 // preview runs the check. opts: path (the working copy, default .),
 // repository (owner/name), name, config (the path of the configuration in
 // the working copy), dist, ids, versionCommand, notice, since, catalog,
-// token (the catalog's, optional), githubToken, repositoryId
+// token (the catalog's, optional), catalogUrl (the catalog's site: the
+// preview carries the card's link), githubToken, repositoryId
 // (GITHUB_REPOSITORY_ID, when the repository is the workflow's). deps: sourceClient,
 // catalogClient, cue, runDistVersion, log, warn. Returns { preview,
 // warnings, problems }: problems empty when the check passes.
@@ -115,6 +117,7 @@ export async function preview(opts, deps = {}) {
   const repository = opts.repository
   if (!REPOSITORY.test(repository || '')) throw new UsageError(`the repository ${repository || 'unknown'} is not owner/name`)
   const name = checkName(opts.name || defaultName(repository.split('/')[1]))
+  const site = opts.catalogUrl ? catalogSite(opts.catalogUrl) : null
   const src = deps.sourceClient || client(opts.githubToken)
   const repo = await src.rest('GET', `/repos/${encodePath(repository)}`)
   if (!repo) throw new RefusedError(`${repository}: the repository is not readable`)
@@ -206,5 +209,6 @@ export async function preview(opts, deps = {}) {
   }
   out.version_command = versionCommand
   out.notice = notice
+  if (site) out.link = linkOf(site, name)
   return { preview: out, warnings, problems }
 }

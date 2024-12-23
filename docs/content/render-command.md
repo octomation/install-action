@@ -11,7 +11,7 @@ maintainers check what their GoReleaser configuration gives before a
 release; catalog maintainers read the installer of any published release.
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.2 render --config .goreleaser.yml --tag v0.6.1
+npx --yes github:octomation/install-action#v0.3.3 render --config .goreleaser.yml --tag v0.6.1
 ```
 
 It needs Node.js 22 or later and no install: `npx` runs the release from
@@ -48,7 +48,7 @@ value as `--flag value` or `--flag=value`.
 Before any GoReleaser run, in the project’s checkout:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.2 render --config .goreleaser.yml --tag v0.6.1 -o install.sh
+npx --yes github:octomation/install-action#v0.3.3 render --config .goreleaser.yml --tag v0.6.1 -o install.sh
 sh install.sh -h
 ```
 
@@ -69,7 +69,7 @@ After any GoReleaser run, a snapshot too:
 
 ```bash
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.3.2 render --dist dist -o install.sh
+npx --yes github:octomation/install-action#v0.3.3 render --dist dist -o install.sh
 ```
 
 The command reads `dist/config.yaml`, the configuration as GoReleaser ran
@@ -94,7 +94,7 @@ archive held against the release’s assets and the sums of its checksums
 file. The release needs no `include_meta`:
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.3.2 \
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.3.3 \
   render --release v0.6.1 --repository octomation/maintainer
 ```
 
@@ -107,7 +107,7 @@ repository when it is not one of the names GoReleaser looks for.
 
 It is the script a publication writes, byte for byte, but for two lines:
 the action writes its version into `# generator:`,
-`octomation/install-action@v0.3.2`, where the command writes
+`octomation/install-action@v0.3.3`, where the command writes
 `octomation/install-action`, and a publication’s `SINCE` may reach back
 further than the tag, where the command takes `--since` or the tag.
 [What the installer does](/installer/#the-header) shows one.
@@ -121,7 +121,7 @@ empty, the latest stable release of `repository`), and publishes nothing:
 ```yaml
 - name: Render the installer
   id: render
-  uses: octomation/install-action@v0.3.2
+  uses: octomation/install-action@v0.3.3
   with:
     command: render
     dist: dist
@@ -148,24 +148,45 @@ releases the action.
 ## Check a catalog
 
 ```text
-install-action check [--root DIR] [--gate required]
+install-action check [--root DIR] [--gate required] [--catalog-url URL]
 ```
 
 checks the records of a catalog checkout: every `catalog/<name>/` holds
 `index.json` and `install.sh`, and `icon.svg` when the record names it;
 the record passes `#Record` of `schema/core.cue` and `schema/install.cue`,
-`schema: 1` or `schema: 2`, the icon is one a hub takes, the record agrees
-with its installer, and, with `PUB_INSTALL` in the environment, is
-admitted. Every `history/<name>/` belongs to a record: each version file
-passes `#Version`, the file of the record’s tag agrees with the record,
-and each version’s installer exists and installs it. An installer of `schema: 2` that downloads from another name than
+`schema: 1`, its `link` is the one the rule of addresses gives, every card
+at one site (`--catalog-url`, when given), the icon is one a hub takes, the
+record agrees with its installer, and, with `PUB_INSTALL` in the
+environment, is admitted. A card of `schema: 2`, as v0.3.1 to v0.3.2 wrote
+it, is refused with the fix. Every `history/<name>/` belongs to a record:
+each version file passes `#Version`, the file of the record’s tag agrees
+with the record, each version’s installer exists and installs it, and its
+`install` runs that installer. An installer that downloads from another name than
 the record’s `repository` passes only when GitHub confirms it is the same
 repository, so the check asks the API, with `GITHUB_TOKEN` or `GH_TOKEN`
 when set. [The check](/reference/#the-check) has every rule.
 
 ```bash
 PUB_INSTALL="$(gh variable get PUB_INSTALL --org octolab)" GITHUB_TOKEN="$(gh auth token)" \
-  npx --yes github:octomation/install-action#v0.3.2 check --root . --gate required
+  npx --yes github:octomation/install-action#v0.3.3 check --root . --gate required --catalog-url https://install.octolab.org
+```
+
+## Rewrite a catalog
+
+```text
+install-action rewrite --catalog-url URL [--root DIR]
+```
+
+writes the cards and the files of the history of a catalog checkout in the
+form of this version, in place, without the network: a card of `schema: 2`
+becomes `schema: 1` with its `link`, by the rule of addresses of
+`--catalog-url`, and every `history/<name>/<tag>.json` gets `install`, the
+commands of its installer. The installers, the icons and every other field
+stay as they are. It names each file it wrote, and each one it left on
+stderr, exit 1; run the check after it.
+
+```bash
+npx --yes github:octomation/install-action#v0.3.3 rewrite --root . --catalog-url https://install.octolab.org
 ```
 
 ## Preview a project
@@ -185,7 +206,7 @@ note for a value no project uses yet), and its warnings.
 [The hubs](/hubs/#three-commands) has what it refuses.
 
 ```bash
-npx -y github:octomation/install-action#v0.3.2 preview --path .
+npx -y github:octomation/install-action#v0.3.3 preview --path .
 ```
 
 With `--version-command`, add `--dist dist` after
@@ -204,8 +225,9 @@ install-action link --hub DIR --catalog-url URL [--output FILE]
 
 prints the link the other hubs put into their records about the installer
 of `TAG`, one JSON object: the project’s page `<catalog-url>/catalog/<name>/`,
-the command `curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin`,
-`--since` when given, and the platforms of the configuration at `TAG`;
+the commands `curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin` and
+`wget -qO- <catalog-url>/<name> | sh -s -- -b ~/.local/bin`, the link the
+card carries, `--since` when given, and the platforms of the configuration at `TAG`;
 without `--tag`, of the latest stable release. No link prints nothing, writes no `--output`, says why on stderr and exits 0:
 a private repository, a tag that is not a stable `vX.Y.Z`, or a release
 that is missing, a draft or a prerelease. `--hub` reads the records of a
@@ -216,7 +238,7 @@ record; a repository with several names gives the link of its main one
 `notice: …` names the others. [The link](/reference/#the-link) has the fields.
 
 ```bash
-npx -y github:octomation/install-action#v0.3.2 link --hub . --catalog-url https://install.octolab.org
+npx -y github:octomation/install-action#v0.3.3 link --hub . --catalog-url https://install.octolab.org
 ```
 
 ## Exit codes

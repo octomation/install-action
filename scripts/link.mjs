@@ -3,14 +3,15 @@
 // workflow runs it before the publications of every hub it uses and passes
 // the links to them; a catalog of installers shows only what a record says.
 //
-// One link: { url, install: [{ id: 'curl', command }], since?, platforms }.
+// One link: { url, install: [{ id: 'curl', command }, { id: 'wget', command }], since?, platforms }.
 //   url      the page of the project in the catalog: <catalog-url>/catalog/<name>/
-//   install  curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin
+//   install  curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin, and
+//            wget -qO- <catalog-url>/<name> | sh -s -- -b ~/.local/bin
 //   since    the input since only: the helper reads no hub
 //   platforms  the model of the GoReleaser configuration at the tag
-// The rules of the addresses are the catalog's public rule, written in the
-// contract (docs/content/hubs.md): the catalog serves its current installer
-// at /<name> and the page of the project at /catalog/<name>/.
+// url and install are the link of the card, linkOf of scripts/address.mjs:
+// the catalog's public rule of addresses, one code path for the link, the
+// card and the check.
 //
 // No link is no output: a private repository, a tag that is no stable
 // vX.Y.Z, a release that is missing, a draft or a prerelease, no stable
@@ -20,33 +21,16 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { catalogSite, linkOf } from './address.mjs'
 import { UsageError } from './artifacts.mjs'
 import { makeModel, parseConfig } from './config.mjs'
 import { ensureCue } from './cue.mjs'
 import { client, encodePath } from './github.mjs'
-import { checkName, defaultName, REPOSITORY } from './installer.mjs'
+import { checkName, defaultName, NAME, REPOSITORY } from './installer.mjs'
 import { latestRelease, sourceConfig } from './publish.mjs'
-import { nameOf, parseVersion, recordPath, ROOT, SCHEMA_V1 } from './record.mjs'
+import { nameOf, parseVersion, recordPath, ROOT } from './record.mjs'
 
-// a catalog's site: https, a host, an optional port, nothing after
-const SITE = /^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/
-
-// catalogSite checks the input catalog-url and drops a final slash.
-export function catalogSite(url) {
-  const site = (url || '').replace(/\/$/, '')
-  if (!SITE.test(site)) {
-    throw new UsageError(`catalog-url ${JSON.stringify(url || '')}: the https address of the catalog's site, such as https://install.octolab.org, with no path`)
-  }
-  return site
-}
-
-// cardOf is the link of a name in a catalog, before its facts.
-export function cardOf(site, name) {
-  return {
-    url: `${site}/catalog/${name}/`,
-    install: [{ id: 'curl', command: `curl -sSf ${site}/${name} | sh -s -- -b ~/.local/bin` }],
-  }
-}
+export { catalogSite, linkOf }
 
 // link returns { link, why }: the link of the publisher's tag, or null
 // and why there is none. opts: repository, tag (empty: the latest stable
@@ -77,7 +61,7 @@ export async function link(opts, deps = {}) {
   const data = parseConfig(await cue(), source.text, source.file)
   const model = await makeModel({ config: { data, file: source.file }, tag }, { ids: opts.ids, cue })
   const platforms = [...new Set(model.platforms.map((p) => p.platform))].sort()
-  return { link: { ...cardOf(site, name), ...(opts.since && { since: opts.since }), platforms }, why: null }
+  return { link: { ...linkOf(site, name), ...(opts.since && { since: opts.since }), platforms }, why: null }
 }
 
 function compare(a, b) {
@@ -112,11 +96,11 @@ export function hubLinks(root, catalogUrl) {
     }
     const name = nameOf(record)
     const id = record.repository_id
-    if (name !== entry || !Number.isSafeInteger(id) || id <= 0 || !REPOSITORY.test(record.repository || '') || !parseVersion(record.tag) || !parseVersion(record.since) || !Array.isArray(record.platforms)) {
-      skipped.push(`${file}: not a record of schema ${SCHEMA_V1} or 2 of ${entry}`)
+    if (name !== entry || !NAME.test(entry) || entry.length > 64 || !Number.isSafeInteger(id) || id <= 0 || !REPOSITORY.test(record.repository || '') || !parseVersion(record.tag) || !parseVersion(record.since) || !Array.isArray(record.platforms)) {
+      skipped.push(`${file}: not a record of ${entry}`)
       continue
     }
-    const l = { repository: record.repository, ...cardOf(site, name), since: record.since, platforms: [...record.platforms] }
+    const l = { repository: record.repository, ...linkOf(site, name), since: record.since, platforms: [...record.platforms] }
     if (!byId.has(id)) byId.set(id, [])
     byId.get(id).push({ name, tag: record.tag, repository: record.repository, link: l })
   }

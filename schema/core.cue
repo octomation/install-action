@@ -2,13 +2,13 @@
 // hub writes with the same names, types and meaning, so that the records
 // of one project in four catalogs agree. Written from the common
 // specification of the OctoLab hubs, not imported: each action defines the
-// core in a file of its own and no channel includes another's. install narrows it in #RecordV2 of
+// core in a file of its own and no channel includes another's. install narrows it in #Record of
 // install.cue: one profile, published, and icon as its only picture.
 //
 //   cue vet -c -d '#Core' schema/core.cue core-only.json
 //
 // #Core is closed: it checks a record without the fields of a channel. A
-// record of install is checked with #RecordV2 or #Record of install.cue.
+// record of install is checked with #Record of install.cue.
 //
 // Every key is required (name!): a value the action could not read is
 // null, never missing. What the action derives, and from where, is in

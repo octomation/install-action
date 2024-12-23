@@ -13,9 +13,8 @@ export const SCHEMA = fileURLToPath(new URL('../schema/install.cue', import.meta
 export const SCHEMAS = [fileURLToPath(new URL('../schema/core.cue', import.meta.url)), SCHEMA]
 
 // vet checks a record against a definition of the schema and returns the
-// problems cue reports, empty when it passes. #Record takes both forms, each
-// file by the schema it declares; publish checks what it writes with
-// #RecordV2.
+// problems cue reports, empty when it passes: #Record, the card, by
+// default; #Version for a file of the history.
 export function vet(cue, record, definition = '#Record') {
   const dir = mkdtempSync(join(tmpdir(), 'install-record-'))
   try {

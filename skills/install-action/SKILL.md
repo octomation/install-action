@@ -16,9 +16,9 @@ compatibility: >-
   GitHub API. The project releases with GoReleaser v2 on GitHub.
 metadata:
   author: octomation
-  version: "0.3.2"
+  version: "0.3.3"
   tool: install-action
-  tool-version-range: ">=0.3.2 <0.4.0"
+  tool-version-range: ">=0.3.3 <0.4.0"
   summary: Connect a GoReleaser project to the install hub and keep its AGENTS.md blocks.
   platforms: macos linux
 ---
@@ -40,7 +40,10 @@ node <this skill>/scripts/connect.mjs --repo . --dry-run   # what would change
 node <this skill>/scripts/connect.mjs --repo .
 ```
 
-Inputs, only when needed, the same for `check`, `link` and `publish`:
+The hub's address, `https://install.octolab.org` by default (`--catalog-url
+URL` for another hub), goes to `check`, `link` and `publish` alike: the card the hub
+gets carries its own link, the page and the commands `curl` and `wget`, by
+that address. Inputs, only when needed, the same for `check`, `link` and `publish`:
 `--since vX.Y.Z` (the oldest release the script installs), `--version-command
 "<binary> version"`, `--notice "<one line>"`, `--name <name>` (when the
 repository name is taken or doesn't fit). A second run without them keeps the
@@ -93,7 +96,7 @@ Show the user the diff of every file it changed.
 ## 2. Check the card
 
 ```sh
-npx -y github:octomation/install-action#v0.3.2 preview --path .
+npx -y github:octomation/install-action#v0.3.3 preview --path .
 ```
 
 With the same inputs as the areas (`--version-command`, `--name`, `--since`,
@@ -128,6 +131,12 @@ run it only with the owner's OK. Then rerun the failed job:
 `gh run rerun <run-id> --failed`. A prerelease or a draft is skipped
 (`decision: skip`, a green step), not refused.
 
+`catalog-url is required`, `publish needs the input(s): catalog-url` or
+`check needs the input catalog-url`: the areas were written by a skill
+older than v0.3.3, a Dependabot bump of the pin as well. Run connect again,
+on that branch: it adds the input to the job `install` and to the step
+`Check install`.
+
 To publish a released tag again (the card after a change of the repository,
 or an older tag into the history): run the `Hubs` workflow by hand with the
 tag; empty means the latest stable release. The decision says what happened:
@@ -158,7 +167,24 @@ What the hub promises, and what it doesn't; tell the user when it matters:
    the admission variable `PUB_INSTALL`. The risk is accepted: every
    publisher is in the owner's own organizations.
 
-## 5. Revoke
+## 5. Move a hub to a new card
+
+For an owner of the hub, when a version of the action changes the form of
+the card: the hub's check names the fix. From v0.3.3 the card is
+`schema: 1` with its link, and the card of v0.3.1 to v0.3.2, `schema: 2`,
+is refused. In a clone of the hub, rewrite the cards and the files of the
+history in place, without the network, then check, and hand the change to
+the owner as one commit with the new pin of the hub's check:
+
+```sh
+npx -y github:octomation/install-action#v0.3.3 rewrite --root . --catalog-url https://install.octolab.org
+npx -y github:octomation/install-action#v0.3.3 check --root . --catalog-url https://install.octolab.org
+```
+
+The installers keep their bytes. Its projects move to v0.3.3 before their
+next publication: run connect in each.
+
+## 6. Revoke
 
 Only when an owner of the hub's organization asks, with their own `gh`
 (writing organization variables needs `admin:org`):
@@ -171,9 +197,11 @@ node <this skill>/scripts/revoke.mjs <name>... --reason <text> [--hub <dir>] [--
 into a temporary folder. `--dry-run` prints the plan (the change of
 `PUB_INSTALL`, the directories removed, the commit message) and writes
 nothing; without it the script acts. `--no-push` commits in the clone and
-does not push; a run without it pushes that commit. The extra of this
+does not push; a run without it pushes that commit. The extras of this
 channel: `--hub-repository <owner/name>`, the hub, `octolab/install` by
-default.
+default, and `--catalog-url URL`, the address of its site that its check
+holds the cards to, `https://install.octolab.org` for the default hub and
+required with any other `--hub-repository`.
 
 It takes the names out of `PUB_INSTALL` and reads the variable back, then
 deletes `catalog/<name>/` and `history/<name>/` in one commit after the hub's
@@ -188,5 +216,5 @@ publishes it there on a release; until then, copied from the action's
 repository at a tag into the agent's skills directory:
 
 ```sh
-d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.2 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.3 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
 ```

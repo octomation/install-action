@@ -1,5 +1,6 @@
 // Publishes the installer of a release into a catalog: the action's own
-// directory catalog/<name>/, which holds the record index.json of schema 2,
+// directory catalog/<name>/, which holds the card index.json of schema 1
+// with its own link (by the rule of addresses of the input catalog-url),
 // the installer install.sh and the icon icon.svg when the record names it,
 // written in one GitHub-signed commit on main of
 // the catalog repository the caller names; anything else found there is
@@ -22,6 +23,7 @@
 // GoReleaser: every archive of it must be an asset of the release with
 // the sum the release's checksums file gives (scripts/published.mjs).
 
+import { catalogSite, linkOf, siteOf } from './address.mjs'
 import { assetsOf, layoutOf, RefusedError, UsageError } from './artifacts.mjs'
 import { checkDirectory } from './check.mjs'
 import { kindAgainstFact, noticeProblem, say, serviceOf, snapshotAt, tagCommit, versionCommandProblem } from './card.mjs'
@@ -50,6 +52,7 @@ import {
   scriptPath,
   toSecond,
   versionOf,
+  withLink,
 } from './record.mjs'
 
 export { compareVersions, parseVersion }
@@ -260,7 +263,7 @@ async function sinceOf({ claim, tag, layout, kept, prior, releases, dir }) {
 async function recordOf(fields, cue) {
   const record = installRecord(fields)
   const bytes = Buffer.from(canonical(record))
-  const problems = vet(await cue(), bytes, '#RecordV2')
+  const problems = vet(await cue(), bytes, '#Record')
   if (problems.length) refuse(`the record of ${fields.name} does not pass schema/install.cue:\n${problems.join('\n')}`)
   return bytes
 }
@@ -333,8 +336,8 @@ export function checkedVersionCommand({ command, binaries, warn, log = () => {} 
 
 // publish runs one publication. opts: tag (empty: the latest stable
 // release of the caller), callerRepository,
-// repositoryId, catalog, name, since, versionCommand, notice, config, ids,
-// links, githubToken, token, dryRun, publisher. deps replace the API
+// repositoryId, catalog, catalogUrl, name, since, versionCommand, notice,
+// config, ids, links, githubToken, token, dryRun, publisher. deps replace the API
 // clients, cue, the clock (now),
 // logging and waiting in tests.
 //
@@ -356,6 +359,8 @@ export async function publish(opts, deps = {}) {
   if (!REPOSITORY.test(caller || '')) throw new UsageError(`the caller repository ${caller} is not owner/name`)
   if (!catalog) throw new UsageError('catalog-repository is required: the catalog the installer is published to, owner/name')
   if (!REPOSITORY.test(catalog)) throw new UsageError(`catalog-repository ${catalog} is not owner/name`)
+  if (!opts.catalogUrl) throw new UsageError("catalog-url is required: the https address of the catalog's site, such as https://install.octolab.org, where the card's link and the commands of the history point")
+  const site = catalogSite(opts.catalogUrl)
   const name = checkName(opts.name || defaultName(caller.split('/')[1]))
   const dir = recordDir(name)
   const src = deps.sourceClient || client(opts.githubToken)
@@ -418,6 +423,7 @@ export async function publish(opts, deps = {}) {
     publisher,
     versionCommand,
     notice: notes,
+    link: linkOf(site, name),
     neighbors,
   }
   // the fields of the file of this version, but its installer
@@ -459,13 +465,20 @@ export async function publish(opts, deps = {}) {
     else if (!found && current.size) notice(`${dir} holds no readable record; this run replaces what is there`)
     let kept = null
     if (prior) {
+      // one catalog, one site: a card whose link is of another site than
+      // this run's catalog-url is a mistake of one of the two, never
+      // rewritten by a publication
+      const own = siteOf(prior.link?.url, name)
+      if (own && own !== site) refuse(`${dir}/index.json: the card's link is of ${own}, and this run publishes for ${site} (catalog-url): a catalog is served at one site. Pass catalog-url ${own} as the catalog's other cards say, or, when the catalog has moved to ${site}, rewrite its cards first: install-action rewrite --root . --catalog-url ${site}`)
       // with resolveId: a repository renamed since its record
       // in the record, still holds a whole pair once GitHub confirms the old
       // name is the same repository
-      const problems = await pairProblems({ name, files: current, vet: vetter, resolveId })
       const theirs = versionOf(prior.publisher)
       const order = compareVersions(tag, prior.tag)
       if (order < 0) {
+        // the record stays: it must be whole as it is, in the form and at
+        // the site of this version
+        const problems = await pairProblems({ name, files: current, vet: vetter, resolveId, site })
         if (problems.length) {
           refuse(`${dir} holds the record of ${prior.tag}, newer than ${tag}, and the pair is not whole: ${problems.join('; ')}. This run cannot make the installer of ${prior.tag}: rerun the release of ${prior.tag}`)
         }
@@ -478,7 +491,7 @@ export async function publish(opts, deps = {}) {
         // the older version goes into the history only
         const script = Buffer.from(render(model, { repository: repo.full_name, name, generator: publisher, since: claim || tag }))
         const history = await readDirectory(cat.rest, catalog, name, head, { dir: historyDir(name), read: 'all' })
-        const plan = planHistory({ name, tag, sha, layout, fields: versionFields, current: history, record: { layout: prior.layout, since: prior.since }, priorScript: current.get(SCRIPT_FILE), script, now })
+        const plan = planHistory({ name, tag, sha, layout, fields: versionFields, current: history, record: { layout: prior.layout, since: prior.since }, priorScript: current.get(SCRIPT_FILE), script, now, site })
         const writes = await stage({ name, head, current, history, plan, files: null })
         if (!writes) {
           log(`${historyDir(name)} already holds ${tag}`)
@@ -490,14 +503,17 @@ export async function publish(opts, deps = {}) {
         if (!made) continue
         return done('history', { changed: true, 'catalog-commit': made.oid, ...summary })
       }
+      // the record is rewritten: its pair is judged with the card in the
+      // form this run writes, so that a card of schema 2 (v0.3.1 to v0.3.2)
+      // keeps its since while its installer is whole
+      const problems = await pairProblems({ name, files: new Map(current).set(RECORD_FILE, Buffer.from(canonical(withLink(prior, linkOf(site, name))))), vet: vetter, resolveId })
       // the same tag again: its commit is the one the record holds (a record
       // without history, by an older action, is held to it too)
       if (order === 0 && /^[0-9a-f]{40}$/.test(prior.sha || '') && prior.sha !== sha) {
         refuse(`${dir}/index.json is of ${tag} at the commit ${prior.sha}, and ${tag} points at ${sha} now: a tag is never moved`)
       }
       // and its artifact is the one the record holds, with or without a
-      // version file: the platforms, binaries and layout it names (layoutOf
-      // is the one of v0.3.0, so a record of schema 1 is held to it too)
+      // version file: the platforms, binaries and layout it names
       if (order === 0) {
         const list = (xs) => [...new Set(xs || [])].sort().join(' ')
         const ours = { platforms: list(model.platforms.map((p) => p.platform)), binaries: list(commands(model)), layout }
@@ -528,10 +544,10 @@ export async function publish(opts, deps = {}) {
     ])
     if (core.icon) files.set(ICON_FILE, snapshot.icon)
     // the check a catalog runs, on the directory as this commit leaves it
-    const after = await checkDirectory({ name, files, vet: vetter, registry: gate.registry, resolveId })
+    const after = await checkDirectory({ name, files, vet: vetter, registry: gate.registry, resolveId, site })
     if (after.length) refuse(`${dir} would not pass install-action check after this commit:\n${after.join('\n')}`)
     const history = await readDirectory(cat.rest, catalog, name, head, { dir: historyDir(name), read: 'all' })
-    const plan = planHistory({ name, tag, sha, layout, fields: versionFields, current: history, record: { layout, since }, priorScript: kept ? current.get(SCRIPT_FILE) : null, script, now })
+    const plan = planHistory({ name, tag, sha, layout, fields: versionFields, current: history, record: { layout, since }, priorScript: kept ? current.get(SCRIPT_FILE) : null, script, now, site })
     const writes = await stage({ name, head, current, history, plan, files })
     if (!writes) {
       log(`${dir} already holds this installer and its record, and ${historyDir(name)} its version`)
@@ -549,7 +565,7 @@ export async function publish(opts, deps = {}) {
   // null when it stays.
   async function stage({ name, current, history, plan, files }) {
     const record = JSON.parse((files || current).get(RECORD_FILE).toString('utf8'))
-    const checked = await inspectHistory({ name, files: plan.files, record, script: (files || current).get(SCRIPT_FILE), vet: async (bytes) => vet(await cue(), bytes, '#Version'), resolveId })
+    const checked = await inspectHistory({ name, files: plan.files, record, script: (files || current).get(SCRIPT_FILE), vet: async (bytes) => vet(await cue(), bytes, '#Version'), resolveId, site })
     if (checked.problems.length) refuse(`${historyDir(name)} would not pass install-action check after this commit:\n${checked.problems.join('\n')}`)
     const additions = []
     const deletions = []
