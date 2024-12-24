@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: What each warning, notice and error of the action, the render, check, preview and link commands and the installer means, and how to fix it. Credentials, inputs, the release and its configuration, the release model and its check against the published release, the repository, the gate in PUB_INSTALL, the card, the record and the links of the other hubs, since, the action's directories in the catalog and the history, command check before the tag, command link, the check of a catalog, and the installer on the user's machine.
+description: What each warning, notice and error of the action, the render, check, preview and link commands and the installer means, and how to fix it. Credentials, inputs, the release and its configuration, the release model and its check against the published release, the repository, the showcase's hugs.json, the gate in PUB_INSTALL, the card, the record and the links of the other hubs, since, the action's directories in the catalog and the history, command check before the tag, command link, the check of a catalog, and the installer on the user's machine.
 ---
 
 # Troubleshooting
@@ -53,19 +53,20 @@ claim is not applied: publish with the newer version to apply it.
 
 ## The inputs
 
-**`publish needs the input(s): token, catalog-repository, catalog-url`**, **`check needs the input catalog-url: the https address of the catalog's site, …`**, **`catalog-repository is required: the catalog the installer is published to, owner/name`**, **`catalog-url is required: the https address of the catalog's site, such as https://install.octolab.org, where the card's link and the commands of the history point`**
+**`publish needs the input(s): token, catalog-repository`**, **`catalog-repository is required: the catalog the installer is published to, owner/name`**
 
 `token` is the catalog token: pass `${{ steps.hub.outputs.token }}` of
 the mint step. `catalog-repository` names the catalog, such as
-`octolab/install`: there is no default. `catalog-url` is the address of the
-catalog's site, the same as the step `Link install` passes, such as
-`https://install.octolab.org`: since v0.3.3 the card carries its own link,
-and `publish` writes it; `check` asks for it before the tag, so a pin
-bumped without it fails `hub-check` on its pull request. Run the skill
-again: it adds the input to the job `install` and to the step `Check
-install`. The tag needs no input: an empty
+`example/install`: there is no default. The tag needs no input: an empty
 `tag` is the latest stable release; `cd.hub.yml` passes
 `${{ needs.tag.outputs.tag }}`.
+
+**`Unexpected input(s) 'catalog-url'`**
+
+A warning of the runner: the areas were written by a skill older than
+v0.3.4, or a Dependabot bump moved the pin alone. The action has no
+`catalog-url` since v0.3.4: the card and the link name no address. Run the
+skill again with `--catalog`: it rewrites the areas of the channel.
 
 **`<owner>/<repo> has no stable vX.Y.Z release to publish`**
 
@@ -89,7 +90,7 @@ when the card should change without a release.
 
 **`catalog-repository <repo> is not owner/name`**
 
-Pass the catalog as `owner/name`, such as `octolab/install`.
+Pass the catalog as `owner/name`, such as `example/install`.
 
 **`tag <tag>: release tags look like vX.Y.Z`**
 
@@ -368,6 +369,31 @@ account, or a name that now belongs to another repository. `publish` and
 `command: check` both refuse it. Run the job in the repository of the
 release with its own token.
 
+## The showcase
+
+**`<catalog> has no hugs.json: it is not a showcase of the Hugs contract yet; its owner adds hugs.json with the type install and the contract it accepts, then the job runs again`**
+
+`publish` reads `hugs.json` at the root of the catalog first. The catalog
+has not moved to the Hugs contract yet, or `catalog-repository` names
+another repository. Nothing was written: the catalog's owner adds
+`hugs.json` ([The showcase](/reference/#the-showcase)), then rerun the
+job.
+
+**`<catalog>/hugs.json: not JSON (<reason>)`**, **`<catalog>/hugs.json: not a JSON object`**, **`<catalog>/hugs.json: schema <value> is not the number of a contract`**
+
+The catalog's `hugs.json` is broken: its owner fixes it. Nothing was
+written.
+
+**`<catalog>/hugs.json: the showcase is of the type "<type>", and install-action publishes to a showcase of the type install; check catalog-repository`**
+
+`catalog-repository` names a showcase of another channel, such as a
+Homebrew tap. Pass the install catalog.
+
+**`<catalog>/hugs.json: the showcase accepts contract <n>, and this action writes contract <m>: the showcase moves to a version of Hugs that accepts contract <m> first, then the job runs again`**
+
+The action is newer than the catalog. The catalog moves first; until then,
+keep the pin the catalog accepts.
+
 ## The gate
 
 Every message of the gate fails the run before anything is written. Its
@@ -480,19 +506,32 @@ published. The hint says what to change, such as `keep one kind--… topic` or
 A warning: the topic `kind--…` contradicts the channel, GoReleaser’s
 `service` block under `brews`. Fix the topic, or the configuration.
 
-**`links: none given; the record goes without neighbors`**, **`links: not JSON (<reason>); the record goes without neighbors`**, **`links: not a JSON object of hub to link; the record goes without neighbors`**
+**`links: not JSON (<reason>); links is the JSON array of the link steps of the release, jq -s '.' .hub-links/*.json`**, **`links: not a JSON array; links is the JSON array of the link steps of the release, jq -s '.' .hub-links/*.json`**
 
-A warning: the input `links` is empty, or not the output of the job
-`links` of `cd.hub.yml`. The record has no `neighbors`; the installer is
-published. Pass `${{ needs.links.outputs.links }}`.
+A refusal, nothing written: the input `links` is not the output of the job
+`links` of `cd.hub.yml`, or that job is of an older skeleton that merged
+the links into an object. Pass `${{ needs.links.outputs.links }}`, and
+replace the step `Merge the links` with the one of the skill's
+`templates/cd.hub.yml`, or run the skill again. Empty `links` is no error:
+the record gets `neighbors: []`.
 
-**`links.<hub>: no https url of one line and at most 2048 characters; the link is dropped`**, **`links.<hub>.install: not a list; dropped`**, **`links.<hub>.install: an element without an id; dropped`**, **`links.<hub>.install: the <id> command is not one line of at most 512 characters; dropped`**, **`links.<hub>.<fact>: not a value a link takes; the fact is dropped`**
+**`links[<i>]: not a link of the contract (#Neighbor of schema/hugs): …`**
 
-A warning: the link of another hub, one of its commands or one of its
-facts is not one a link may carry. The rest of `neighbors` is written. The
-fix is in that hub’s action; the next publication takes the corrected
-link. A command of an id outside the shared list, an unknown field and a
-hub this catalog does not show go without a word.
+A refusal, nothing written: the link of another hub is not a ref of the
+contract, usually because its link step runs an action older than its
+version of the Hugs contract. The lines after the message are `cue vet`’s.
+Run the skill of that hub again, or bump its pin to a version of the
+contract.
+
+**`links[<i>]: a second link of type <type> into <showcase>; one channel of a type per showcase`**
+
+A refusal: two link steps gave refs of one type into one showcase. Keep
+one channel per showcase.
+
+**`links[<i>]: the link to <catalog>, the showcase of this run; dropped`**
+
+Not an error: the ref this channel wrote for the other hubs comes back in
+`links`, and the record does not name its own catalog as a neighbour.
 
 **`version-command "<command>" is not one of the binaries with plain arguments, separated by single spaces; …`**, **`version-command "<command>" runs <bin>, which is not one of the binaries: <binaries>; …`**, **`notice is longer than 200 characters; the record goes without a notice`**, **`notice is not one line: …; the record goes without a notice`**
 
@@ -509,7 +548,7 @@ rerun the job.
 GitHub has no commit for the tag, the record’s `sha`. Check that the tag
 exists on GitHub.
 
-**`the record of <name> does not pass schema/install.cue: …`**
+**`the record of <name> does not pass #InstallRecord of schema/hugs: …`**
 
 The record the action built fails its own schema, and nothing was written;
 the lines after the message are `cue vet`’s. It is a bug of the action, or a
@@ -708,10 +747,10 @@ install. The last one is the API or the token: rerun the job. The step
 `Link install` is `continue-on-error: true`, so a failure of it never
 stops the publications.
 
-**`catalog-url "<url>": the https address of the catalog's site, such as https://install.octolab.org, with no path`**
+**`catalog-repository is required: the showcase repository the installer is published to, owner/name`**, **`catalog-repository <repo> is not owner/name`**
 
-A usage error of `command: link`: pass `catalog-url` as the skill writes
-it, and the tag.
+A usage error of `command: link`: the ref names its showcase. Pass
+`catalog-repository` as the skill writes it, the same as `publish` has.
 
 ## The render and check commands
 
@@ -740,15 +779,18 @@ The `--config` file doesn’t exist.
 **`unknown command <command>`**, **`Unknown option '<flag>'`**, **`--gate takes required, not <value>`**
 
 The usage follows the message. The commands are `render`, `check`,
-`preview` and `link`.
+`preview` and `link`; `rewrite` is gone since v0.3.4, and so is
+`--catalog-url`: drop it from the command.
 
 **`--hub: the root of a working copy of the hub`**, **`--hub reads the records of the hub; it takes no --tag, …`**, **`<dir>/catalog: no directory catalog/; --hub takes the root of a working copy of the hub`**
 
-`link --hub DIR --catalog-url URL` takes the root of a checkout of the
+`link --hub DIR --catalog-repository OWNER/NAME` takes the root of a checkout of the
 catalog and nothing else. A line `warning: <file>: not a record of <name>`
 names a record it skipped. A line `notice: <owner>/<repo>
 (repository <id>) has <n> names in the hub: the link is of <name>, the main
-one; not of <names>` is not an error: one repository, one link.
+one; not of <names>` is not an error: one repository, one link. The
+links are refs, by repository id, with the `tag`, `since` and `platforms`
+of each record.
 
 **`preview: the installer of <tag> made from <file> with the defaults of GoReleaser v2.20.3; nothing GoReleaser built is compared with it`**
 
@@ -763,12 +805,6 @@ printed anyway.
 
 `check --gate required` runs without the variable, or with an empty one:
 pass it in the environment, from `vars` in a workflow.
-
-**`--gate required needs --catalog-url URL: the https address of the catalog's site, …`**
-
-A usage error, exit 2: where the admission is required, the site is too.
-Add `--catalog-url https://install.octolab.org`, or the catalog's own
-address, to the check of the deploy.
 
 **`<n> record(s): each a whole pair; their admission is not checked: PUB_INSTALL is not set, and --gate required makes that a failure`**
 
@@ -787,49 +823,27 @@ an external reference. A publication never writes such an icon: the file
 was put there by hand. Publish the name again; the project fixes
 `docs/public/icon.svg` first.
 
-**`catalog/<name>/index.json: a card of schema 2, which install-action v0.3.1 to v0.3.2 wrote; the card is schema 1 now, with its link: publish <name> again, or rewrite the cards: install-action rewrite --root . --catalog-url <catalog-url>`**, **`catalog/<name>/index.json: a card of schema 1 without its link: publish <name> again, or rewrite the cards: …`**
+**`catalog/<name>/index.json: data of the previous contract: publish it again with an action of the new contract (install-action v0.3.4 or later), once the showcase has moved to it`**, **`history/<name>/<tag>.json: data of the previous contract: …`**
 
-The catalog pins v0.3.3 or later, and the card was written by v0.3.1 to
-v0.3.2, as `schema: 2` without `link`: since v0.3.3 the card of every hub
-is `schema: 1` and carries its link. Rewrite every card of the catalog and
-every file of its history in place, without the network, in the commit
-that moves the pin, then check:
-
-```sh
-npx -y github:octomation/install-action#v0.3.3 rewrite --root . --catalog-url https://install.octolab.org
-npx -y github:octomation/install-action#v0.3.3 check --root . --catalog-url https://install.octolab.org
-```
-
-Or publish the name again with v0.3.3 (`gh workflow run cd.hub.yml -f
-tag=<tag>` in the project), which writes the same bytes. The installers
-keep theirs either way. A project still on v0.3.1 to v0.3.2 writes `schema: 2` again
-at its next publication: move it to v0.3.3 by running the skill.
+The catalog pins v0.3.4 or later, and the file was written by v0.3.3 or
+earlier: a card with `publisher`, `link` or `schema: 2`, a file of a version
+with `publisher` or `install`. Nothing rewrites it in place. Once the
+catalog is a showcase of the contract (its `hugs.json`), the project
+publishes the record's tag again with v0.3.4 or later (`gh workflow run
+cd.hub.yml -f tag=<tag>` in the project, after the skill ran again), which
+writes the card and the file of that tag anew; an older tag whose file is
+of the previous contract is published again after it. The installers keep
+their bytes. `publish` refuses an older tag while the card is of the
+previous contract, and any tag while another file of the history is: when
+both stand in the way, the catalog's owner removes the old file of the
+history first.
 
 **`catalog/<name>/index.json: a record of the form install-action v0.1.0 to v0.3.0 wrote, which no version reads any more: publish <name> again, or remove catalog/<name>/ (revoke)`**
 
-A record older than the common core, with `name` at the top. `rewrite`
-cannot make a card of it, since the core comes from the repository: publish
-the name again, or revoke it with the skill’s `revoke.mjs`.
+A record older than the common core, with `name` at the top: publish the
+name again, or revoke it with the skill’s `revoke.mjs`.
 
-**`catalog/<name>/index.json: link.url "<url>" is not <catalog-url>/catalog/<name>/, the page of <name> by the rule of addresses; …`**, **`catalog/<name>/index.json: link.install is not what the rule of addresses gives for <name> at <site>, …; …`**, **`catalog/<name>/index.json: link.url is of <site>, and the catalog is served at <catalog-url>; …`**, **`the links of the cards are of <n> sites, and a catalog is served at one: …`**
-
-The card's link is not the one the rule of addresses gives: the page
-`<catalog-url>/catalog/<name>/` and the commands of `<catalog-url>/<name>`,
-`curl` and `wget`, all cards at one site, the one of `--catalog-url` when
-the check is given it. The card was edited by hand, or published with
-another `catalog-url`. Rewrite the cards with the catalog's address, as
-the message says, or publish the name again with the right `catalog-url`.
-
-**`catalog/<name>/index.json: the card's link is of <site>, and this run publishes for <catalog-url> (catalog-url): a catalog is served at one site. …`**
-
-A refusal of `publish`, before it writes anything: the card already in the
-catalog points to another site than the input `catalog-url` of this run.
-Usually the job has a typo or the address of another hub: pass the address
-the catalog's cards name, as the message says. When the catalog has really
-moved, its owner rewrites its cards first with `install-action rewrite
---root . --catalog-url <new address>`, then the project publishes again.
-
-**`catalog/<name>/index.json does not pass schema/install.cue: …`**, **`catalog/<name>/index.json: the record of <other> in the directory of <name>`**, **`catalog/<name>/index.json: since <since> is later than tag <tag>`**
+**`catalog/<name>/index.json does not pass #InstallRecord of schema/hugs: …`**, **`catalog/<name>/index.json: the record of <other> in the directory of <name>`**, **`catalog/<name>/index.json: since <since> is later than tag <tag>`**
 
 A record the contract refuses: written by hand, or by a writer of another
 schema. Fix it, or publish the name again.
@@ -872,7 +886,7 @@ and both directories together.
 `history/<name>/` stayed after `catalog/<name>/` was removed by hand.
 Remove it too, or revoke the name with `revoke.mjs`.
 
-**`history/<name>/<file>: a file the contract does not name; history/<name>/ holds <tag>.json and install.<layout>.sh`**, **`history/<name>/<tag>.json: not JSON`**, **`history/<name>/<tag>.json does not pass #Version of schema/install.cue: …`**, **`history/<name>/<tag>.json: the file of <other tag>`**, **`history/<name>/<tag>.json: repository <id>, the record is of repository <id>`**
+**`history/<name>/<file>: a file the contract does not name; history/<name>/ holds <tag>.json and install.<layout>.sh`**, **`history/<name>/<tag>.json: not JSON`**, **`history/<name>/<tag>.json does not pass #InstallVersion of schema/hugs: …`**, **`history/<name>/<tag>.json: the file of <other tag>`**, **`history/<name>/<tag>.json: repository <id>, the record is of repository <id>`**
 
 A file of the history the contract refuses: written by hand, or left by a
 writer of another version. The next publication of the name deletes what
@@ -883,23 +897,20 @@ the contract doesn’t name and the files of another repository.
 A version names an installer that can’t install it. Publish the tag again:
 the publication saves the installer of its layout.
 
-**`history/<name>/<tag>.json: no install, the commands that install <tag>, which the file of a version carries since install-action v0.3.3: publish <tag> again, or rewrite the files: install-action rewrite --root . --catalog-url <catalog-url>`**, **`history/<name>/<tag>.json: install is not what the rule of addresses gives for <installer> and <tag> at <site>, …; …`**
-
-The file of a version was written by v0.3.2 or earlier, without the
-commands that install it, or edited by hand. `install-action rewrite`
-writes `install` into every file of the history from its `installer`, the
-same as the cards; the next publication of the name does too.
-
 **`history/<name>/<tag>.json does not agree with the record: <fields>`**
 
 The file of the record’s tag differs from the record in the fields named.
 Publish the record’s tag again.
 
-**`warning: history/<name>: no file of <tag>, the version of the record: the record was written without its version file (a run on an older pin, or before the history was filled); publish <tag> again`**, **`warning: history/<name>/install.<layout>.sh: no version uses it`**
+**`history/<name>: no file of <tag>, the version of the record; publish <tag> again`**
 
-Not errors. A record without its version file was written by an older
-pin; the next publication writes it. An installer nobody uses
-is deleted by the next publication of the name.
+A card names a tag, and the file of that version is missing: the check of
+the showcase refuses it too. Publish the record's tag again.
+
+**`warning: history/<name>/install.<layout>.sh: no version uses it`**
+
+Not an error. An installer nobody uses is deleted by the next publication
+of the name.
 
 ## The installer
 

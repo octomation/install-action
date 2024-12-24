@@ -1,6 +1,6 @@
 ---
 title: What the action does
-description: The steps of a publication in order, what each one reads and checks, the configuration at the tag checked against the assets and checksums of the published release, the card from the repository, README.md and the icon, version-command, notice and the links of the other hubs, the gate of the catalog in PUB_INSTALL, the action's own directories in the catalog, the decision its record leads to, since and the layout, the history of versions, the check before the commit, a race on main, a dry run, the log and the step summary.
+description: The steps of a publication in order, what each one reads and checks, the configuration at the tag checked against the assets and checksums of the published release, the card from the repository, README.md and the icon, version-command, notice and the links of the other hubs, the showcase's hugs.json and the gate of the catalog in PUB_INSTALL, the action's own directories in the catalog, the decision its record leads to, since and the layout, the history of versions, the check before the commit, a race on main, a dry run, the log and the step summary.
 ---
 
 # What the action does
@@ -14,8 +14,8 @@ action’s own directories of the catalog, `catalog/<name>/` and
 
 ## 1. The inputs
 
-The action checks its inputs: `token`, `catalog-repository` and
-`catalog-url`, the https address of the catalog's site, are required; the tag is the input `tag`, and an empty one is the latest stable
+The action checks its inputs: `token` and `catalog-repository` are
+required; the tag is the input `tag`, and an empty one is the latest stable
 release of the repository (published, neither a draft nor a prerelease),
 read through the API; `name` must be a valid catalog name, `since` a release tag no later than the tag, `dry-run` is
 `true` or `false`. `dist` is refused: since v0.3.1 the model is the one of
@@ -81,8 +81,9 @@ the project, `README.md` and `docs/public/icon.svg`; of the release, its
 name and its publication time.
 
 From them it builds the record of the installer, `catalog/<name>/index.json`,
-`schema: 1`: the common core of the OctoLab hubs, then the fields of this
-channel and the card's own link. [The record](/reference/#the-record) lists every field:
+`#InstallRecord` of the Hugs contract 1: the common core of the hubs, then
+the fields of this channel, and no address or command.
+[The record](/reference/#the-record) lists every field:
 
 - `sha` is the commit of the tag, `published_at` and `links.release` the
   release’s, and `slogan` its title `<tag> — Slogan.` less the tag and the
@@ -97,12 +98,12 @@ channel and the card's own link. [The record](/reference/#the-record) lists ever
 - `icon` is `icon.svg` when `docs/public/icon.svg` is one a hub takes: the
   file goes beside the record, in the same commit;
 - `version_command` and `notice` are the inputs, below;
-- `link` is the card's own link by the rule of addresses of the input
-  `catalog-url`: the page `<catalog-url>/catalog/<name>/` and the two ways
-  that install the current version, `curl -sSf <catalog-url>/<name> | sh -s
-  -- -b ~/.local/bin` and the same with `wget -qO-`, the link `link` prints;
-- `neighbors`, when the input `links` has any, is what the record keeps of
-  the links of the other hubs; see [Links and neighbors](/hubs/#links-and-neighbors).
+- `written_by` is this action and its version;
+- `neighbors` is the input `links`, the refs of the other channels of the
+  release, checked one by one with `#Neighbor`, less the ref to this
+  catalog; links that are not a JSON array, a ref that does not pass, or
+  two refs of one type into one showcase refuse the run; empty input is
+  `[]`. See [Links and neighbors](/hubs/#links-and-neighbors).
 
 A value the project declares wrongly, such as two `kind--` topics, an
 invalid value of an axis or an icon with a script, is `null` with a
@@ -128,13 +129,19 @@ edges and no two spaces in a row; another value writes `null`, with a
 warning.
 
 Before anything is written, the record is checked with `cue vet -c -d
-'#Record'` against `schema/core.cue` and `schema/install.cue`, the schema
-the action ships. The action runs `cue` v0.18.0: the runner’s own when it
+'#InstallRecord'` against the schema package the action ships in
+`schema/hugs/`. The action runs `cue` v0.18.0: the runner’s own when it
 is that version, else the release archive from GitHub, checked against its
 pinned sha256. A record the schema refuses fails the run: it is a bug of
 the action, or a value it should have refused earlier.
 
-## 5. The gate
+## 5. The showcase and the gate
+
+The catalog is a showcase of the Hugs contract: the action reads its
+`hugs.json` at the head of `main` first, and refuses a catalog without it,
+one of a type other than `install`, or one that accepts a lower contract
+than the one this action writes; nothing is written, and the catalog's
+owner fixes it ([The showcase](/reference/#the-showcase)).
 
 The catalog publishes only what its owner admits. With `token`, the action
 reads the organization variables shared with the catalog
@@ -215,12 +222,12 @@ description, homepage, topics, license), on `README.md` and the icon at
 the tag, the release’s title and the inputs `version-command` and
 `notice`, and neither on the time of the run, so a rerun of the same
 release by the same action renders the same files. A new action version
-changes the `# generator:` line and the record’s `publisher`, and with them
+changes the `# generator:` line and the record’s `written_by`, and with them
 the bytes: the next run writes the pair again, even of the same release.
 The reverse doesn’t happen: a rerun of the release with an older pin of the
 action leaves the newer action’s pair in place, with the notice
-`catalog/<name> holds the installer of <tag> by <publisher>, newer than <publisher>; nothing to do`.
-Versions compare by the `@vX.Y.Z` of the record’s `publisher` and of the
+`catalog/<name> holds the installer of <tag> by <written_by>, newer than <written_by>; nothing to do`.
+Versions compare by the `@vX.Y.Z` of the record’s `written_by` and of the
 running action, which is the `version` of its `package.json` whatever ref
 `uses:` pins, a tag, a commit or a branch.
 
@@ -287,7 +294,7 @@ moved. [The hubs](/hubs/#the-history) has the rest.
 Before the commit, the action runs `install-action check` on its two
 directories as the commit would leave them, with the `PUB_INSTALL` it
 read: the same functions a catalog runs before its deploy, the version
-files by `#Version` too. A directory that would fail the catalog’s check
+files by `#InstallVersion` too. A directory that would fail the catalog’s check
 fails the run instead, and nothing is written.
 
 The commit is made with GraphQL `createCommitOnBranch` on `main`, from the
@@ -298,7 +305,7 @@ chore(maintainer): install v0.6.1
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
-Publisher: octomation/install-action@v0.3.3
+Publisher: octomation/install-action@v0.3.4
 ```
 
 It adds `catalog/<name>/index.json`, `catalog/<name>/install.sh` and, when

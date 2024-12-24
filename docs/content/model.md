@@ -230,8 +230,7 @@ choose, and refuses; the `ids` input chooses:
 ```yaml
 with:
   token: ${{ steps.catalog.outputs.token }}
-  catalog-repository: octolab/install
-  catalog-url: https://install.octolab.org
+  catalog-repository: example/install
   ids: default
 ```
 

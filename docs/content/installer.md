@@ -1,6 +1,6 @@
 ---
 title: What the installer does
-description: The POSIX shell script the action publishes to a catalog, such as install.octolab.org/<name>. Its flags and BINDIR, the releases it installs from since on, platform detection with the armv7 and darwin/all fallbacks, curl or wget, sha256 and sha512 verification, the archive formats, wrap_in_directory, root, a mirror of github.com, exit codes, and the header that makes its bytes deterministic.
+description: The POSIX shell script the action publishes to a catalog, such as the one octolab/install serves at install.octolab.org/<name>. Its flags and BINDIR, the releases it installs from since on, platform detection with the armv7 and darwin/all fallbacks, curl or wget, sha256 and sha512 verification, the archive formats, wrap_in_directory, root, a mirror of github.com, exit codes, and the header that makes its bytes deterministic.
 ---
 
 # What the installer does
@@ -197,7 +197,7 @@ one release. Here are the header and the platform function of
 octomation/maintainer v0.6.1, as the render command prints them:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.3 render \
+npx --yes github:octomation/install-action#v0.3.4 render \
   --dist tests/fixtures/maintainer --repository octomation/maintainer
 ```
 
@@ -270,7 +270,7 @@ it say from which release, and which action wrote it:
 |:--|:--|
 | `# source:` | the repository whose releases it installs |
 | `# version:` | the release it was generated from |
-| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.3` |
+| `# generator:` | what wrote it; a published installer has the action’s version, `octomation/install-action@v0.3.4` |
 | `SINCE=` | the oldest release it installs |
 
 The record next to it, `catalog/<name>/index.json`, says the same for the

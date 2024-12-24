@@ -192,15 +192,18 @@ The record also carries what the publisher passed about the project’s
 other hubs, `neighbors`: the Homebrew formula, the skill, the Go module,
 the changelog note. They are what the release workflow collected from the
 other actions’ `link` steps at the time of the publication, not what the
-other catalogs hold now: a catalog reads no other catalog. A publication
-that failed elsewhere can leave them behind, and the next one corrects
-them; no neighbor is no block, never an error.
+other catalogs hold now: a catalog reads no other catalog. They are refs
+of the Hugs contract, facts without addresses: each names its showcase,
+and the catalog that shows them makes the links. A publication that failed
+elsewhere can leave them behind, and the next one corrects them; no
+neighbor is no block, never an error.
 
 ## The action owns the schema and the check
 
-`schema/core.cue` and `schema/install.cue` are the contract of a record,
-and `install-action check` is the check of a catalog: both ship in the
-action’s npm package, versioned by its tag. The action checks every record
+The schema package of the Hugs contract, copied unchanged into
+`schema/hugs/`, is the contract of a record, and `install-action check` is
+the check of a catalog: both ship in the action’s npm package, versioned by
+its tag. The action checks every record
 it writes against the schema with `cue` itself, not a port of its rules,
 and runs the check on its directory as the commit would leave it, before
 anything is written. A catalog pins the same package and runs the same
@@ -212,8 +215,9 @@ never at a publication.
 A rule that a writer a catalog still admits could break comes with a new
 `schema` number, never in place: a workflow pinned to an old version can
 run again years later. [Versions](/reference/#versions) has the rules, and
-the one exception, made once in v0.3.3: the number of the card became the
-one number every hub writes.
+the two exceptions: in v0.3.3 the number of the card became the one number
+every hub writes, and in v0.3.4 that number became the number of the Hugs
+contract.
 
 ## One number for the card of every hub
 
@@ -222,33 +226,32 @@ built from all of them. When the same card was `schema: 1` in one hub and
 `schema: 2` in another, every reader kept a table of which number meant
 what where. So the card of every hub is `schema: 1`, it grows by fields a
 reader of `schema: 1` may ignore, and a number above 1 means a change of
-the shape that every hub makes together. The card of v0.3.1 to v0.3.2 is
-refused rather than read on: `install-action rewrite` turns a catalog into
-the new form in place, and a catalog moves in one commit.
+the shape that every hub makes together. Since v0.3.4 the number is the
+one of the Hugs contract, and the catalog names the contract it accepts in
+its `hugs.json`, which `publish` reads first: an action never writes a
+contract the catalog does not take. The data of an earlier contract is
+refused rather than read on, and each project publishes again.
 
-## The card carries its link
+## The card holds facts, the catalog makes the addresses
 
-The installer names no address, below; the card does. A page built from
-the cards of every hub repeated each hub's rule of addresses and commands,
-and the copies drifted. So the card carries the link `link` prints for the
-neighbours, made by the same code from the same input `catalog-url`: the
-page and the whole command of each way to install, `curl` and `wget`. The
-file of each version carries the commands that install exactly that
-version, from the installer of its layout. The check refuses a card whose
-link is not what the rule gives, so a page shows the commands as they are
-and derives none. A catalog that moves its site rewrites its cards with
-the new address; its installers stay.
+The installer names no address, below, and since v0.3.4 neither does the
+card. v0.3.3 put the link into the card, the page and the commands, made
+from an input `catalog-url`, so that a page repeated no rule of addresses;
+but every hub then kept the addresses and commands of its catalog in its
+own code, and a catalog that moved its site had its cards rewritten. Now
+the card, the file of each version and the link `link` prints are facts:
+the showcase, the name, the tag, the platforms, the installer's path. The
+catalog makes its pages and commands from them and from its own
+`hugs.json`, in one place. `catalog-repository` has no default: the
+workflow says where to publish, and that is all it says about the catalog.
 
 ## The installer names no address
 
-`catalog-repository` has no default: the workflow says where to publish,
-and `catalog-url` where the catalog's site is, for the card's link; that
-is all it says about the catalog. Where the catalog serves the
-installer is the catalog’s business, so the installer doesn’t know its own
-address: its header says what it installs and from where, and its usage
-says `curl -sSf URL | sh -s -- …`. No typo in a workflow can publish an
-installer that names a wrong address. The card names it, in its link, and a
-catalog that moves its site rewrites its cards; its installers stay.
+Where the catalog serves the installer is the catalog’s business, so the
+installer doesn’t know its own address: its header says what it installs
+and from where, and its usage says `curl -sSf URL | sh -s -- …`. No typo in
+a workflow can publish an installer that names a wrong address, and a
+catalog that moves its site changes nothing in its files.
 
 ## POSIX sh
 

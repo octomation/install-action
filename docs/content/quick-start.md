@@ -17,7 +17,10 @@ steps, and the first three are done once per repository; a check before
 each tag keeps the fourth from failing. The project must
 release with [GoReleaser](https://goreleaser.com/) v2. The page publishes to
 octolab/install, the catalog behind `install.octolab.org`; another catalog
-works the same way with its own repository, site and App.
+works the same way with its own repository and App. The catalog is a
+showcase of the Hugs contract: its `hugs.json` names the type `install`, and
+the address and the command above are the catalog's own, made from it; the
+action writes no address.
 
 ## 1. Keep the configuration
 
@@ -43,9 +46,9 @@ To see the installer before a release, render it from the configuration,
 or from a snapshot:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.3 render --config .goreleaser.yml --tag v0.6.1
+npx --yes github:octomation/install-action#v0.3.4 render --config .goreleaser.yml --tag v0.6.1
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.3.3 render --dist dist
+npx --yes github:octomation/install-action#v0.3.4 render --dist dist
 ```
 
 ## 2. Make the Releaser credentials available
@@ -110,15 +113,17 @@ The skill `skills/install-action/` of this repository writes the workflows
 ([The hubs](/hubs/#the-skill) says how to get it):
 
 ```sh
-node <the skill>/scripts/connect.mjs --repo . --dry-run   # what would change
-node <the skill>/scripts/connect.mjs --repo .
+node <the skill>/scripts/connect.mjs --repo . --catalog octolab/install --dry-run   # what would change
+node <the skill>/scripts/connect.mjs --repo . --catalog octolab/install
 ```
 
 It writes three things, and shows the diff of each:
 
-- `.github/workflows/cd.hub.yml`, the workflow `Hubs` that every OctoLab
-  hub shares: a job `tag` that resolves the tag, a job `links` with the
-  step `Link install`, and the job `install` that publishes;
+- `.github/workflows/cd.hub.yml`, the workflow `Hubs` that every hub
+  shares: a job `tag` that resolves the tag, a job `links` with the step
+  `Link install`, which writes `.hub-links/install.json`, and a step that
+  merges the files of every link step into one JSON array, and the job
+  `install` that publishes;
 - the job `hub` in the workflow that runs on your release tags, after the
   job that makes the release, which calls `cd.hub.yml` with the tag;
 - the job `hub-check` with the step `Check install` in the workflow that
@@ -164,46 +169,46 @@ The job `install`, as the skill writes it into `cd.hub.yml`:
           repositories: install
       - name: Publish the installer
         if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/install-action@v0.3.3
+        uses: octomation/install-action@v0.3.4
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}
           links: ${{ needs.links.outputs.links }}
           token: ${{ steps.hub.outputs.token }}
           catalog-repository: octolab/install
-          catalog-url: https://install.octolab.org
   # /hub:publish:install
 ```
 
 and the step `Link install` of the job `links`, which runs before every
-hub publishes and gives the others the link of your installer:
+hub publishes and gives the others the facts of your installer, one ref
+of the contract in `.hub-links/install.json`:
 
 ```yaml
       # hub:link:install v1
       - name: Link install
         continue-on-error: true
-        uses: octomation/install-action@v0.3.3
+        uses: octomation/install-action@v0.3.4
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
           link-file: .hub-links/install.json
-          catalog-url: https://install.octolab.org
+          catalog-repository: octolab/install
       # /hub:link:install
 ```
 
 The skill pins every action by its commit with the tag in a comment; the
-action itself, as `@<sha> # v0.3.3`. The job reads the configuration, the
+action itself, as `@<sha> # v0.3.4`. The job reads the configuration, the
 repository and the release through the API, with the workflow’s own token:
 it needs no Go and no GoReleaser. It is a job of its own for a reason: when
 publishing fails after the release is out, rerun this job only.
 
-`catalog-repository` names the catalog the installer goes to, and
-`catalog-url` the address of its site, the same in `link` and `publish`;
-both are required, and they are all the job says about the catalog. The
-card carries its link by that address. The action writes
+`catalog-repository` names the catalog the installer goes to, the same in
+`link` and `publish`; it is required, and it is all the job says about the
+catalog. `publish` reads the catalog's `hugs.json` first and refuses a
+catalog that is not a showcase of the type `install`. The action writes
 `catalog/<name>/install.sh`, its record and the file of the version in
-`history/<name>/` there; where it is served is the catalog’s decision, and
-octolab/install serves it at `https://install.octolab.org/<name>`. The
+`history/<name>/` there, facts without addresses; where it is served is the
+catalog’s decision, from its `hugs.json`. The
 inputs `name`, `since`, `version-command` and `notice`, when you need them,
 go to `connect.mjs` (`--name tool`, `--since v0.5.0`, …), which writes them
 into the areas of `check`, `link` and `publish` alike; a configuration at
@@ -250,8 +255,8 @@ layout.
 
 ## The card
 
-What install.octolab.org says about the project comes from the repository
-itself, the same card every OctoLab hub shows:
+What the catalog says about the project comes from the repository itself,
+the same card every hub shows:
 
 - the description, `<emoji> <what it is>.`, and the homepage, when it is an
   https URL: octomation/maintainer’s description,
@@ -287,15 +292,14 @@ configuration the model doesn’t read. The skill puts it into the job
       # hub:check:install v1
       - name: Check install
         if: ${{ !cancelled() }}
-        uses: octomation/install-action@v0.3.3
+        uses: octomation/install-action@v0.3.4
         with:
           command: check
-          catalog-url: https://install.octolab.org
       # /hub:check:install
 ```
 
 Locally, the same check is
-`npx -y github:octomation/install-action#v0.3.3 preview --path .`. With
+`npx -y github:octomation/install-action#v0.3.4 preview --path .`. With
 `version-command`, only a local check runs the command, on a snapshot
 build: `goreleaser release --snapshot --clean`, then `preview --path .
 --dist dist`; without one it warns. The publication runs no binary: it
@@ -320,11 +324,11 @@ chore(maintainer): install v0.6.1
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
-Publisher: octomation/install-action@v0.3.3
+Publisher: octomation/install-action@v0.3.4
 ```
 
 Once octolab/install deploys, a few minutes later, the script installs the
-release:
+release, by the command the catalog shows:
 
 ```bash
 curl -sSf https://install.octolab.org/maintainer | sh -s -- -b /usr/local/bin
@@ -387,18 +391,17 @@ draft, with every file the installer downloads.
           repositories: install
           # no permission-* inputs: the token inherits the App's Contents:
           # write and Variables: read, which the gate needs
-      - name: Publish the installer to install.octolab.org
+      - name: Publish the installer
         if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-        uses: octomation/install-action@v0.3.3
+        uses: octomation/install-action@v0.3.4
         with:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install
-          catalog-url: https://install.octolab.org
 ```
 
 The price is the rerun, and the other hubs: a failure here fails the
-release job, a rerun of it runs GoReleaser again, and the record gets no
-`neighbors`, since no `links` job ran before it. The job `install` of
+release job, a rerun of it runs GoReleaser again, and the record gets
+`neighbors: []`, since no `links` job ran before it. The job `install` of
 `cd.hub.yml` is rerun alone.
 
 ## Next

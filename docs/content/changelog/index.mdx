@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action.
 
+<Link href="/changelog/v0.3.4/" className="release-entry">
+  <span className="release-label">v0.3.4 · LATEST</span>
+  <h2>Facts only, by the contract of Hugs.</h2>
+  <p>The card and the file of each version follow the Hugs contract 1: <code>type</code> and <code>written_by</code>, no link and no commands; <code>neighbors</code> is the array of the refs the link steps write.</p>
+  <p><code>publish</code> reads the catalog’s <code>hugs.json</code> first; <code>catalog-url</code> and <code>rewrite</code> are gone, and <code>link</code> requires <code>catalog-repository</code>. Breaking within v0.3.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.3.3/" className="release-entry">
-  <span className="release-label">v0.3.3 · LATEST</span>
+  <span className="release-label">v0.3.3 · STABLE</span>
   <h2>One number, and the card carries its link.</h2>
   <p>The card of an installer is <code>schema: 1</code>, the number every hub writes, with its own link: the page and the commands <code>curl</code> and <code>wget</code>; the file of each version carries the commands that install it.</p>
   <p>The check refuses a card of <code>schema: 2</code> and a link the rule of addresses does not give, <code>install-action rewrite</code> moves a catalog in place, and <code>publish</code> requires <code>catalog-url</code>.</p>
