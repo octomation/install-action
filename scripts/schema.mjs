@@ -1,26 +1,40 @@
-// The schema of the install channel and its check with the cue of cue.mjs:
-// core.cue, the common core of the hub, and install.cue, the records of the
-// channel, are two files of one package.
+// The contract and its check with the cue of cue.mjs: schema/hugs/ is a
+// copy, never edited here, of the one package of the Hugs contract
+// (octolab/hugs, schema/): every file of it goes to cue together. The
+// install type is #InstallRecord, the card; #InstallVersion, the file of a
+// version; #InstallRef, the link this channel gives its neighbours; and
+// #Neighbor, a link of any type.
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { cueVet } from './cue.mjs'
 
-export const SCHEMA = fileURLToPath(new URL('../schema/install.cue', import.meta.url))
-export const SCHEMAS = [fileURLToPath(new URL('../schema/core.cue', import.meta.url)), SCHEMA]
+export const PACKAGE = fileURLToPath(new URL('../schema/hugs', import.meta.url))
+export const SCHEMAS = readdirSync(PACKAGE)
+  .filter((f) => f.endsWith('.cue'))
+  .sort()
+  .map((f) => join(PACKAGE, f))
 
-// vet checks a record against a definition of the schema and returns the
-// problems cue reports, empty when it passes: #Record, the card, by
-// default; #Version for a file of the history.
-export function vet(cue, record, definition = '#Record') {
+// the number of the contract this copy of the package is: a showcase that
+// accepts a lower one is refused by publish
+export const CONTRACT = 1
+
+export const RECORD = '#InstallRecord'
+export const VERSION = '#InstallVersion'
+export const REF = '#InstallRef'
+export const NEIGHBOR = '#Neighbor'
+
+// vet checks a value against a definition of the package and returns the
+// problems cue reports, empty when it passes: the card by default.
+export function vet(cue, record, definition = RECORD) {
   const dir = mkdtempSync(join(tmpdir(), 'install-record-'))
   try {
     const file = join(dir, 'index.json')
     writeFileSync(file, record)
-    return cueVet(cue, ['-c', '-d', definition, ...SCHEMAS, file]).map((line) => line.replaceAll(dir, '.'))
+    return cueVet(cue, ['-c', '-d', definition, ...SCHEMAS, file]).map((line) => line.replaceAll(dir, '.').replaceAll(PACKAGE, 'schema/hugs'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

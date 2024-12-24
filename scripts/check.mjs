@@ -2,31 +2,28 @@
 // directory it is about to commit: the same functions, so that what a
 // catalog refuses at its deploy the action has refused before its push.
 //
-//   install-action check [--root DIR] [--gate required] [--catalog-url URL]
+//   install-action check [--root DIR] [--gate required]
 //
 // Every directory catalog/<name>/ under the root holds index.json and
 // install.sh, and icon.svg exactly when the record names it; the record
-// passes #Record of schema/core.cue and schema/install.cue with the pinned
-// cue, schema 1 (a card of schema 2 is refused with the fix), is of its
-// directory's name, has since no later than tag and the link the rule of
-// addresses gives, every card at one site (--catalog-url, when given); the
-// installer agrees with the record, and the icon is fit
-// (scripts/svg.mjs). With PUB_INSTALL in
-// the environment, every record is admitted for its repository_id; --gate required fails without it. The history,
-// history/<name>/ (scripts/history.mjs): each <tag>.json passes #Version,
-// is of the record's repository, its installer exists and installs it, and
-// install runs that installer by the rule of addresses; the file of the
-// record's tag agrees with the record; a record without one is a warning.
-// A history without a record is a problem. The
-// check reads nothing else of the catalog and nothing of the network but
-// the pinned cue.
+// passes #InstallRecord of schema/hugs/ with the pinned cue (a card of the
+// previous contract is refused with the fix), is of its directory's name,
+// has since no later than tag; the installer agrees with the record, and
+// the icon is fit (scripts/svg.mjs). With PUB_INSTALL in the environment,
+// every record is admitted for its repository_id; --gate required fails
+// without it. The history, history/<name>/ (scripts/history.mjs): each
+// <tag>.json passes #InstallVersion, is of the record's repository, its
+// installer exists and installs it; the file of the record's tag agrees
+// with the record; a record without one is a problem. A history without a
+// record is a problem. The check reads nothing else of the catalog and
+// nothing of the network but the pinned cue and GitHub's word on a renamed
+// repository; the pages, the addresses and the commands are Hugs's.
 
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { catalogSite, siteOf } from './address.mjs'
 import { ensureCue } from './cue.mjs'
-import { vet } from './schema.mjs'
+import { VERSION, vet } from './schema.mjs'
 import { decide, registryOf, VARIABLE } from './gate.mjs'
 import { HISTORY, inspectHistory } from './history.mjs'
 import { client } from './github.mjs'
@@ -48,17 +45,16 @@ export function admission(registry, record) {
 // admission when a registry is given: { problems, warnings }. files maps
 // every file of the directory, by its path inside it, to its bytes.
 // history, when given, is the map of the files of history/<name>/, and
-// vetVersion vets one of them against #Version. site, when given, is the
-// site every link must be of. Returns the record too, when the schema
-// takes it.
-export async function inspectDirectory({ name, files, vet, registry = null, resolveId = null, history = null, vetVersion = null, site = null }) {
-  const { problems, warnings, record } = await inspectPair({ name, files, vet, resolveId, site })
+// vetVersion vets one of them against #InstallVersion. Returns the record
+// too, when the schema takes it.
+export async function inspectDirectory({ name, files, vet, registry = null, resolveId = null, history = null, vetVersion = null }) {
+  const { problems, warnings, record } = await inspectPair({ name, files, vet, resolveId })
   if (record && registry) {
     const refused = admission(registry, record)
     if (refused) problems.push(refused)
   }
   if (history && vetVersion && (record || history.size)) {
-    const h = await inspectHistory({ name, files: history, record, script: files.get('install.sh'), vet: vetVersion, resolveId, site })
+    const h = await inspectHistory({ name, files: history, record, script: files.get('install.sh'), vet: vetVersion, resolveId })
     problems.push(...h.problems)
     warnings.push(...h.warnings)
   }
@@ -129,10 +125,8 @@ export function resolverFromEnv(env = process.env) {
 // cue: a function that returns the path of cue; resolveId: confirms the
 // repository an installer downloads from, GitHub by default
 // (resolverFromEnv), asked only for an installer whose OWNER/REPO is not
-// the record's repository; catalogUrl: the site every link must be of,
-// else the cards must agree on one.
-export async function checkCatalog({ root = '.', gate = '', env = process.env, cue = () => ensureCue(), resolveId = resolverFromEnv(env), catalogUrl = '' } = {}) {
-  const site = catalogUrl ? catalogSite(catalogUrl) : null
+// the record's repository.
+export async function checkCatalog({ root = '.', gate = '', env = process.env, cue = () => ensureCue(), resolveId = resolverFromEnv(env) } = {}) {
   const problems = []
   let registry = null
   if (env[VARIABLE] !== undefined && env[VARIABLE] !== '') {
@@ -150,10 +144,8 @@ export async function checkCatalog({ root = '.', gate = '', env = process.env, c
   if (!lstatSync(join(root, ROOT)).isDirectory()) return { records: 0, problems: [...problems, ...tree.problems], warnings }
   const bin = await cue()
   const vetter = async (bytes) => vet(bin, bytes)
-  const vetVersion = async (bytes) => vet(bin, bytes, '#Version')
+  const vetVersion = async (bytes) => vet(bin, bytes, VERSION)
   let records = 0
-  // the site of every card whose link passed: one catalog, one site
-  const sites = new Map()
   const all = [...tree.names].map(([name, files]) => ({ name, files }))
   const stray = tree.problems
   // the problems in the order of the names, a stray file where it sorts
@@ -164,15 +156,9 @@ export async function checkCatalog({ root = '.', gate = '', env = process.env, c
       continue
     }
     records++
-    const r = await inspectDirectory({ name: item.x.name, files: item.x.files, vet: vetter, registry, resolveId, history: histories.get(item.x.name) || new Map(), vetVersion, site })
+    const r = await inspectDirectory({ name: item.x.name, files: item.x.files, vet: vetter, registry, resolveId, history: histories.get(item.x.name) || new Map(), vetVersion })
     problems.push(...r.problems)
     warnings.push(...r.warnings)
-    const own = r.record && siteOf(r.record.link?.url, item.x.name)
-    if (own) sites.set(own, [...(sites.get(own) || []), item.x.name])
-  }
-  // with --catalog-url each card of another site was named already
-  if (sites.size > 1 && !site) {
-    problems.push(`the links of the cards are of ${sites.size} sites, and a catalog is served at one: ${[...sites].map(([s, names]) => `${s} (${names.join(', ')})`).join('; ')}; rewrite the cards with the catalog's address: install-action rewrite --root . --catalog-url <catalog-url>`)
   }
   return { records, problems, warnings }
 }

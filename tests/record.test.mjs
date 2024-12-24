@@ -1,20 +1,19 @@
-// The contract a catalog pins: schema/core.cue and schema/install.cue,
-// checked with the real cue on the card the action writes and on cards it
-// must refuse, the rule of addresses of the card's link, the directory of a
-// name, and the gate's reading of PUB_INSTALL. The card is schema 1, the
-// number of the card of every hub; schema 2, as v0.3.1 to v0.3.2 wrote the
-// same card, is refused with the fix.
+// The contract: #InstallRecord of schema/hugs/, the copy of the package of
+// Hugs, checked with the real cue on the card the action writes and on
+// cards it must refuse, the directory of a name, and the gate's reading of
+// PUB_INSTALL. A card of the previous contract is refused with the fix.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { catalogSite, installOf, linkOf, pageOf, servedAt, siteOf, versionInstallOf } from '../scripts/address.mjs'
+import { readFileSync } from 'node:fs'
+
 import { layoutOf } from '../scripts/artifacts.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
-import { SCHEMA, vet } from '../scripts/schema.mjs'
+import { PACKAGE, SCHEMAS, vet } from '../scripts/schema.mjs'
 import { decide, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
 import { render } from '../scripts/installer.mjs'
-import { canonical, cardOf, commands, compareInstaller, inspectPair, installRecord, pairProblems, recordPath, scriptPath, urlFits, withLink } from '../scripts/record.mjs'
+import { canonical, cardOf, commands, compareInstaller, inspectPair, installRecord, pairProblems, recordPath, scriptPath, urlFits } from '../scripts/record.mjs'
 import { fixtureModel } from './fake.mjs'
 
 const HELLO = await fixtureModel(['hello'])
@@ -67,7 +66,6 @@ test('urlFits: a URL of the schema that the URL parser reads with a host', () =>
 
 // --- the card -------------------------------------------------------------------
 
-const SITE = 'https://install.octolab.org'
 const CORE = {
   repository_id: 7,
   repository: 'octomation/hello',
@@ -89,8 +87,7 @@ const card = (o = {}) =>
     binaries: commands(HELLO),
     checksum: HELLO.algorithm,
     layout: layoutOf(HELLO),
-    publisher: 'octomation/install-action@v0.3.3',
-    link: linkOf(SITE, 'hello'),
+    writtenBy: 'octomation/install-action@v0.3.3',
     ...o.record,
   })
 function set(o = {}) {
@@ -106,49 +103,22 @@ function set(o = {}) {
 const vetCard = async (b) => vet(cue, b)
 const check = (record) => vet(cue, Buffer.from(canonical(record)))
 
-test('the rule of addresses: the page, the current installer, an earlier layout, curl and wget', () => {
-  assert.equal(catalogSite('https://install.octolab.org/'), SITE)
-  assert.throws(() => catalogSite('https://install.octolab.org/x'), /catalog-url "https:\/\/install\.octolab\.org\/x": the https address of the catalog's site/)
-  assert.throws(() => catalogSite(''), /catalog-url ""/)
-  assert.deepStrictEqual(linkOf(SITE, 'hello'), {
-    url: 'https://install.octolab.org/catalog/hello/',
-    install: [
-      { id: 'curl', command: 'curl -sSf https://install.octolab.org/hello | sh -s -- -b ~/.local/bin' },
-      { id: 'wget', command: 'wget -qO- https://install.octolab.org/hello | sh -s -- -b ~/.local/bin' },
-    ],
-  })
-  assert.deepStrictEqual(installOf(`${SITE}/hello`, 'v1.2.3')[1], { id: 'wget', command: 'wget -qO- https://install.octolab.org/hello | sh -s -- -b ~/.local/bin v1.2.3' })
-  const layout = 'a'.repeat(64)
-  assert.equal(servedAt(SITE, 'catalog/hello/install.sh'), `${SITE}/hello`)
-  assert.equal(servedAt(SITE, `history/hello/install.${layout}.sh`), `${SITE}/history/hello/install.${layout}.sh`)
-  for (const path of ['catalog/hello/index.json', 'history/hello/v1.2.3.json', '../install.sh', '']) assert.equal(servedAt(SITE, path), null, path)
-  assert.deepStrictEqual(versionInstallOf(SITE, `history/hello/install.${layout}.sh`, 'v1.0.0'), [
-    { id: 'curl', command: `curl -sSf ${SITE}/history/hello/install.${layout}.sh | sh -s -- -b ~/.local/bin v1.0.0` },
-    { id: 'wget', command: `wget -qO- ${SITE}/history/hello/install.${layout}.sh | sh -s -- -b ~/.local/bin v1.0.0` },
-  ])
-  assert.equal(siteOf('https://install.octolab.org/catalog/hello/', 'hello'), SITE)
-  assert.equal(siteOf('https://install.octolab.org:8443/catalog/hello/', 'hello'), 'https://install.octolab.org:8443')
-  // no address is made of a name outside the names of a catalog
-  for (const name of ['', 'Hello', '../etc', 'a/b', 'a b', 'x'.repeat(65), undefined]) {
-    assert.throws(() => linkOf(SITE, name), /kebab-case, at most 64 characters/, String(name))
-    assert.throws(() => pageOf(SITE, name), /kebab-case, at most 64 characters/, String(name))
-  }
-  for (const url of ['https://install.octolab.org/catalog/hi/', 'https://install.octolab.org/x/catalog/hello/', 'http://install.octolab.org/catalog/hello/', null]) assert.equal(siteOf(url, 'hello'), null, String(url))
-})
-
-test('the schema ships with the package and takes the card the action writes: schema 1 with its link', () => {
-  assert.match(SCHEMA, /schema\/install\.cue$/)
+test('the schema ships with the package and takes the card the action writes: contract 1, facts and neighbours', () => {
+  assert.match(PACKAGE, /schema\/hugs$/)
+  assert.deepEqual(SCHEMAS.map((f) => f.slice(PACKAGE.length + 1)), ['brew.cue', 'changelog.cue', 'core.cue', 'install.cue', 'schema.cue', 'skills.cue', 'vanity.cue'], 'the whole package, one directory')
+  assert.match(readFileSync(SCHEMAS[3], 'utf8'), /^#InstallRecord: \{$/m)
   assert.equal(recordPath('hello'), 'catalog/hello/index.json')
   assert.equal(scriptPath('hello'), 'catalog/hello/install.sh')
   const r = card()
   assert.equal(r.schema, 1)
   assert.deepEqual(r.platforms, [...new Set(r.platforms)].sort(), 'sorted, once each')
   assert.equal(r.script, 'install.sh')
-  assert.deepEqual(Object.keys(r), ['schema', 'profile', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'publisher', 'project', 'icon', 'since', 'platforms', 'binaries', 'checksum', 'layout', 'script', 'version_command', 'notice', 'link'])
+  assert.deepEqual([r.type, r.written_by, r.neighbors], ['install', 'octomation/install-action@v0.3.3', []])
+  assert.deepEqual(Object.keys(r), ['schema', 'type', 'profile', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'written_by', 'project', 'neighbors', 'icon', 'since', 'platforms', 'binaries', 'checksum', 'layout', 'script', 'version_command', 'notice'])
   assert.deepEqual(Object.keys(r.project), ['name', 'title', 'about', 'description', 'emoji', 'url', 'kind', 'theme', 'family', 'status', 'archived', 'fork', 'upstream', 'license'])
   assert.deepEqual(check(r), [])
-  const neighbors = { changelog: { url: 'https://changelog.octolab.org/x/' } }
-  assert.deepEqual(Object.keys(card({ record: { neighbors } })).slice(-2), ['link', 'neighbors'], 'the link before the neighbours')
+  const neighbors = [{ type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: 'v1.2.3', notes: null, slogan: 'Says hello' }]
+  assert.deepEqual(card({ record: { neighbors } }).neighbors, neighbors)
   assert.deepEqual(check({ ...r, neighbors }), [])
   assert.deepEqual(check({ ...r, version_command: 'hello --version', notice: 'Needs a terminal.' }), [])
   assert.deepEqual(check({ ...r, since: r.tag, checksum: 'sha512' }), [])
@@ -160,27 +130,21 @@ test('the schema ships with the package and takes the card the action writes: sc
 test('the schema refuses what a catalog must not hold', () => {
   const r = card()
   const project = (o) => ({ ...r, project: { ...r.project, ...o } })
-  const ways = r.link.install
+  const link = { type: 'brew', showcase: 'example/homebrew-tap', name: 'hello', tag: 'v1.2.3', package: 'formula', service: false }
   for (const [what, bad] of [
     ['an unknown key', { ...r, hub: {} }],
     ['a missing key', (({ links, ...rest }) => rest)(r)],
     ['schema 2', { ...r, schema: 2 }],
-    ['no link', (({ link, ...rest }) => rest)(r)],
-    ['a link without install', { ...r, link: { url: r.link.url } }],
-    ['a link with the curl way only', { ...r, link: { ...r.link, install: [ways[0]] } }],
-    ['the ways in another order', { ...r, link: { ...r.link, install: [ways[1], ways[0]] } }],
-    ['a way of another id', { ...r, link: { ...r.link, install: [ways[0], { id: 'brew', command: 'brew install hello' }] } }],
-    ['a command of two lines', { ...r, link: { ...r.link, install: [ways[0], { id: 'wget', command: 'wget\nx' }] } }],
-    ['a link of an http page', { ...r, link: { ...r.link, url: 'http://install.octolab.org/catalog/hello/' } }],
-    ['a life', { ...r, link: { ...r.link, life: [{ role: 'remove', command: 'rm ~/.local/bin/hello' }] } }],
-    ['a curl way that runs more after sh', { ...r, link: { ...r.link, install: [{ id: 'curl', command: 'curl -sSf https://install.octolab.org/hello | sh -s -- -b ~/.local/bin; rm -rf ~' }, ways[1]] } }],
-    ['a curl way that follows redirects', { ...r, link: { ...r.link, install: [{ id: 'curl', command: 'curl -sSfL https://install.octolab.org/hello | sh -s -- -b ~/.local/bin' }, ways[1]] } }],
-    ['a curl way of an http address', { ...r, link: { ...r.link, install: [{ id: 'curl', command: 'curl -sSf http://install.octolab.org/hello | sh -s -- -b ~/.local/bin' }, ways[1]] } }],
-    ['a curl way piped to bash', { ...r, link: { ...r.link, install: [{ id: 'curl', command: 'curl -sSf https://install.octolab.org/hello | bash' }, ways[1]] } }],
-    ['a curl way of another directory', { ...r, link: { ...r.link, install: [{ id: 'curl', command: 'curl -sSf https://install.octolab.org/hello | sh -s -- -b /usr/local/bin' }, ways[1]] } }],
-    ['a curl way of the card with a tag', { ...r, link: { ...r.link, install: [{ id: 'curl', command: 'curl -sSf https://install.octolab.org/hello | sh -s -- -b ~/.local/bin v1.2.3' }, ways[1]] } }],
-    ['a curl way of a file of history on the card', { ...r, link: { ...r.link, install: [{ id: 'curl', command: `curl -sSf https://install.octolab.org/history/hello/install.${'a'.repeat(64)}.sh | sh -s -- -b ~/.local/bin` }, ways[1]] } }],
-    ['a wget command under the id curl', { ...r, link: { ...r.link, install: [{ id: 'curl', command: 'wget -qO- https://install.octolab.org/hello | sh -s -- -b ~/.local/bin' }, ways[1]] } }],
+    ['another type', { ...r, type: 'brew' }],
+    ['no type', (({ type, ...rest }) => rest)(r)],
+    ['no neighbors', (({ neighbors, ...rest }) => rest)(r)],
+    ['a link of the previous contract', { ...r, link: { url: 'https://install.example.org/catalog/hello/', install: [] } }],
+    ['a publisher for written_by', (({ written_by, ...rest }) => ({ ...rest, publisher: written_by }))(r)],
+    ['neighbours of the previous contract', { ...r, neighbors: { brew: { url: 'https://brew.example.org/catalog/hello/' } } }],
+    ['a neighbour with its url', { ...r, neighbors: [{ ...link, url: 'https://brew.example.org/catalog/hello/' }] }],
+    ['a neighbour with its commands', { ...r, neighbors: [{ ...link, install: [{ id: 'brew', command: 'brew install example/tap/hello' }] }] }],
+    ['a neighbour without its showcase', { ...r, neighbors: [(({ showcase, ...rest }) => rest)(link)] }],
+    ['two neighbours of one type into one showcase', { ...r, neighbors: [link, { ...link, name: 'hello-next' }] }],
     ['a name that is not kebab-case', project({ name: 'Hello' })],
     ['a script elsewhere', { ...r, script: 'dist/hello' }],
     ['no since', (({ since, ...rest }) => rest)(r)],
@@ -208,8 +172,7 @@ test('the schema refuses what a catalog must not hold', () => {
     ['an empty title', project({ title: '' })],
     ['a title of two lines', project({ title: 'Tact\nReminders' })],
     ['an about of two lines', project({ about: 'Says\nhello' })],
-    ['a publisher of no version', { ...r, publisher: 'octomation/install-action' }],
-    ['a publisher by hand', { ...r, publisher: 'manual' }],
+    ['a writer of no version', { ...r, written_by: 'octomation/install-action' }],
     ['a binary that is a path', { ...r, binaries: ['..'] }],
     ['a binary that is a dot', { ...r, binaries: ['.'] }],
     ['a URL that leaves its quotes', project({ url: 'https://"><script>alert(1)</script>' })],
@@ -223,9 +186,9 @@ test('the schema refuses what a catalog must not hold', () => {
   }
 })
 
-const problems = (files, name = 'hello', site = null) => pairProblems({ name, files, vet: vetCard, site })
-const one = async (files, re, name, site) => {
-  const p = await problems(files, name, site)
+const problems = (files, name = 'hello') => pairProblems({ name, files, vet: vetCard })
+const one = async (files, re, name) => {
+  const p = await problems(files, name)
   assert.equal(p.length, 1, p.join('\n'))
   assert.match(p[0], re)
 }
@@ -238,44 +201,31 @@ test('pairProblems: a whole pair has none; each break is one line', async () => 
   await one(new Map([...set()].filter(([f]) => f !== 'install.sh')), /^catalog\/hello: no install\.sh$/)
   await one(new Map([...noIcon()].filter(([f]) => f !== 'index.json')), /^catalog\/hello: no index\.json$/)
   await one(new Map([...noIcon(), ['index.json', Buffer.from('{')]]), /^catalog\/hello\/index\.json: not JSON$/)
-  await one(new Map([...noIcon(), ['index.json', Buffer.from('{"schema": 1, "link": {}}\n')]]), /^catalog\/hello\/index\.json does not pass schema\/install\.cue: /)
+  await one(new Map([...noIcon(), ['index.json', Buffer.from('{"schema": 1, "type": "install"}\n')]]), /^catalog\/hello\/index\.json does not pass #InstallRecord of schema\/hugs: /)
   await one(set({ core: { tag: 'v1.2.4', links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.4' } } }), /^catalog\/hello\/install\.sh does not agree with index\.json: tag is "v1\.2\.4" in index\.json, "v1\.2\.3" in install\.sh$/)
   await one(set({ render: { since: 'v1.1.0' } }), /since is "v1\.0\.0" in index\.json, "v1\.1\.0" in install\.sh$/)
   await one(set({ record: { layout: 'b'.repeat(64) } }), /layout is "b{64}" in index\.json/)
   await one(set({ record: { checksum: 'sha512' } }), /checksum is "sha512" in index\.json, "sha256" in install\.sh/)
-  await one(set({ render: { generator: 'octomation/install-action@v0.4.1' } }), /publisher is "octomation\/install-action@v0\.3\.3" in index\.json/)
+  await one(set({ render: { generator: 'octomation/install-action@v0.4.1' } }), /written_by is "octomation\/install-action@v0\.3\.3" in index\.json/)
   await one(new Map([...set(), ['install.sh', Buffer.from('#!/bin/sh\necho hi\n')]]), /^catalog\/hello\/install\.sh is not an installer of install-action$/)
-  // the record of hello in the directory of hi: its link is of hello too
+  // the record of hello in the directory of hi
   const elsewhere = await problems(set(), 'hi')
   assert.match(elsewhere[0], /^catalog\/hi\/index\.json: the record of hello in the directory of hi$/)
   // since later than tag: the schema cannot see it
   await one(set({ record: { since: 'v1.2.4' }, render: { since: 'v1.2.4' } }), /^catalog\/hello\/index\.json: since v1\.2\.4 is later than tag v1\.2\.3$/)
 })
 
-test('check refuses a card of schema 2, of the form of v0.1.0 to v0.3.0, or without its link, naming the fix', async () => {
+test('check refuses a card of the previous contract, or of the form of v0.1.0 to v0.3.0, naming the fix', async () => {
   const of = (record) => new Map([...set(), ['index.json', Buffer.from(canonical(record))]])
-  const { link, ...v2 } = { ...card(), schema: 2 }
-  await one(of(v2), /^catalog\/hello\/index\.json: a card of schema 2, which install-action v0\.3\.1 to v0\.3\.2 wrote; the card is schema 1 now, with its link: publish hello again, or rewrite the cards: install-action rewrite --root \. --catalog-url <the https address of the catalog's site>$/)
-  await one(of(v2), /rewrite --root \. --catalog-url https:\/\/install\.octolab\.org$/, 'hello', SITE)
-  const { link: _, ...bare } = card()
-  await one(of(bare), /^catalog\/hello\/index\.json: a card of schema 1 without its link: publish hello again, or rewrite the cards: /)
+  const { type, written_by: publisher, neighbors, ...rest } = card()
+  const fix = /^catalog\/hello\/index\.json: data of the previous contract: publish it again with an action of the new contract \(install-action v0\.3\.4 or later\), once the showcase has moved to it$/
+  // as v0.3.3 wrote it: publisher, its link; as v0.3.1 to v0.3.2: schema 2
+  await one(of({ ...rest, publisher, link: { url: 'https://install.example.org/catalog/hello/', install: [] } }), fix)
+  await one(of({ ...rest, schema: 2, publisher }), fix)
+  // a card of this contract that kept one field of the previous one
+  await one(of({ ...card(), link: { url: 'https://install.example.org/catalog/hello/' } }), fix)
   const old = { schema: 1, name: 'hello', project: { title: null, emoji: null, about: null, url: null }, repository: 'octomation/hello', repository_id: 7, tag: 'v1.2.3' }
   await one(new Map([...set({ core: { icon: null } }), ['index.json', Buffer.from(canonical(old))]]), /^catalog\/hello\/index\.json: a record of the form install-action v0\.1\.0 to v0\.3\.0 wrote, which no version reads any more: publish hello again, or remove catalog\/hello\/ \(revoke\)$/)
-  // rewritten in place, a card of schema 2 is the card publish writes, byte for byte
-  assert.equal(canonical(withLink(v2, linkOf(SITE, 'hello'))), canonical(card()))
-  assert.deepEqual(await problems(of(withLink(v2, linkOf(SITE, 'hello')))), [])
-})
-
-test('check refuses a card whose link is not the one the rule of addresses gives, naming the fix', async () => {
-  const of = (l) => new Map([...set(), ['index.json', Buffer.from(canonical(card({ record: { link: l } })))]])
-  const good = linkOf(SITE, 'hello')
-  await one(of({ ...good, url: 'https://install.octolab.org/hello/' }), /^catalog\/hello\/index\.json: link\.url "https:\/\/install\.octolab\.org\/hello\/" is not <catalog-url>\/catalog\/hello\/, the page of hello by the rule of addresses; publish hello again, or rewrite the cards: install-action rewrite/)
-  // of the form the schema takes, of another name
-  const curl = { id: 'curl', command: 'curl -sSf https://install.octolab.org/hi | sh -s -- -b ~/.local/bin' }
-  await one(of({ ...good, install: [curl, good.install[1]] }), /^catalog\/hello\/index\.json: link\.install is not what the rule of addresses gives for hello at https:\/\/install\.octolab\.org, \[\{"id":"curl","command":"curl -sSf https:\/\/install\.octolab\.org\/hello \| sh -s -- -b ~\/\.local\/bin"\},.*\]; publish hello again, or rewrite the cards: install-action rewrite --root \. --catalog-url https:\/\/install\.octolab\.org$/)
-  const other = linkOf('https://get.example.org', 'hello')
-  assert.deepEqual(await problems(of(other)), [], 'the rule at the site of its own url')
-  await one(of(other), /^catalog\/hello\/index\.json: link\.url is of https:\/\/get\.example\.org, and the catalog is served at https:\/\/install\.octolab\.org; publish hello again, or rewrite the cards: install-action rewrite --root \. --catalog-url https:\/\/install\.octolab\.org$/, 'hello', SITE)
 })
 
 test('the directory holds icon.svg exactly when the record names it, and the icon of 2.6', async () => {

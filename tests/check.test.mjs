@@ -17,7 +17,7 @@ import { checkCatalog } from '../scripts/check.mjs'
 import { render } from '../scripts/installer.mjs'
 import { publish } from '../scripts/publish.mjs'
 import { canonical } from '../scripts/record.mjs'
-import { CATALOG, CONFIG, cue as realCue, DIST, FakeGitHub, fixtureModel, registry, scratch, SOURCE, SOURCE_ID, TAG, publishedFiles } from './fake.mjs'
+import { CATALOG, CONFIG, cue as realCue, DIST, FakeGitHub, fixtureModel, HUGS, registry, scratch, SOURCE, SOURCE_ID, TAG, publishedFiles } from './fake.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
 const EXAMPLE = fileURLToPath(new URL('../examples/catalog', import.meta.url))
@@ -30,20 +30,25 @@ const API = await gh.listen()
 after(() => gh.close())
 const quiet = { log: () => {}, notice: () => {}, warn: () => {}, wait: async () => {} }
 
-// the example: the fixture release under the names a catalog meets:
-// - hello: the archives, published by this version of the action, schema 1
-//   with the card of the repository, its icon and its link;
+// the example: the fixture release under the names a catalog meets, in a
+// showcase of the made-up family of the contract (hugs.json):
+// - hello: the archives, published by this version of the action, contract
+//   1 with the card of the repository, its icon and the links of the other
+//   channels of the release as its neighbours;
 // - hello-raw: the uploaded binaries, another layout, published by this
 //   version from a repository with no description, homepage, topics or
-//   license, and no README.md or icon at the tag: the card null where it has
-//   no source, the link all the same
+//   license, and no README.md or icon at the tag, and no links: the card
+//   null where it has no source
 gh.release(SOURCE, TAG, releaseFiles())
 gh.variables = [registry({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID })]
+const LINKS = [
+  { type: 'brew', showcase: 'example/homebrew-tap', name: 'hello', tag: TAG, package: 'formula', service: false },
+  { type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: TAG, notes: null, slogan: 'Says hello' },
+]
 // each publication may touch its own directory only
-const SITE = 'https://install.octolab.org'
-const publishAs = (name, ids) => ((gh.scope = new Set([name])), publish({ tag: TAG, callerRepository: SOURCE, catalog: CATALOG, catalogUrl: SITE, name, ids, publisher: PUBLISHER }, { ...gh.clients(), ...quiet, now: () => new Date('2026-12-06T12:00:00Z') }))
+const publishAs = (name, ids, links = '') => ((gh.scope = new Set([name])), publish({ tag: TAG, callerRepository: SOURCE, catalog: CATALOG, name, ids, links, writtenBy: PUBLISHER }, { ...gh.clients(), ...quiet, now: () => new Date('2026-12-06T12:00:00Z') }))
 gh.repo(SOURCE)
-await publishAs('hello', ['hello'])
+await publishAs('hello', ['hello'], JSON.stringify(LINKS))
 gh.repo(SOURCE, { description: null, homepage: null, topics: [], license: null })
 gh.tree(SOURCE, TAG, { '.goreleaser.yml': CONFIG })
 await publishAs('hello-raw', ['raw'])
@@ -51,7 +56,8 @@ gh.repo(SOURCE)
 gh.release(SOURCE, TAG, releaseFiles())
 gh.scope = new Set(['hello'])
 assert.deepEqual(gh.violations, [])
-const published = new Map([...gh.head().files].filter(([p]) => p.startsWith('catalog/') || p.startsWith('history/')).map(([p, b]) => [p, Buffer.from(b)]))
+const published = new Map([...gh.head().files].filter(([p]) => p.startsWith('catalog/') || p.startsWith('history/') || p === 'hugs.json').map(([p, b]) => [p, Buffer.from(b)]))
+assert.equal(published.get('hugs.json').toString('utf8'), HUGS)
 published.set('PUB_INSTALL.json', Buffer.from(`${JSON.stringify({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID })}\n`))
 
 const listTree = (dir, rel = '') =>
@@ -87,32 +93,31 @@ function spawnNode(args, env) {
   })
 }
 const gate = () => readFileSync(join(EXAMPLE, 'PUB_INSTALL.json'), 'utf8').trim()
-const check = (root, { gate: value = gate(), args = ['--gate', 'required', '--catalog-url', SITE] } = {}) =>
+const check = (root, { gate: value = gate(), args = ['--gate', 'required'] } = {}) =>
   spawnNode([BIN, 'check', '--root', root, ...args], { PATH: process.env.PATH, ...(value !== null && { PUB_INSTALL: value }) })
 
-test('the example catalog holds the cases a catalog meets: a card whole and bare, each with its link', () => {
+test('the example catalog holds the cases a catalog meets: a card whole and bare, facts and no address', async () => {
   const record = (name) => JSON.parse(readFileSync(join(EXAMPLE, 'catalog', name, 'index.json'), 'utf8'))
   const [hello, raw] = ['hello', 'hello-raw'].map(record)
-  assert.equal(hello.schema, 1)
+  assert.deepEqual([hello.schema, hello.type, hello.written_by], [1, 'install', PUBLISHER])
   assert.equal(hello.icon, 'icon.svg')
   assert.equal(hello.project.title, 'Hello', 'the heading of README.md')
+  assert.deepStrictEqual(hello.neighbors, LINKS)
   assert.equal(raw.schema, 1)
   assert.notEqual(raw.layout, hello.layout)
   assert.equal(raw.icon, null)
+  assert.deepEqual(raw.neighbors, [])
   const p = raw.project
   assert.deepEqual([p.title, p.description, p.emoji, p.about, p.url, p.kind, p.license], [null, null, null, null, null, null, null])
-  assert.deepStrictEqual(raw.link, {
-    url: `${SITE}/catalog/hello-raw/`,
-    install: [
-      { id: 'curl', command: `curl -sSf ${SITE}/hello-raw | sh -s -- -b ~/.local/bin` },
-      { id: 'wget', command: `wget -qO- ${SITE}/hello-raw | sh -s -- -b ~/.local/bin` },
-    ],
-  })
   const version = JSON.parse(readFileSync(join(EXAMPLE, 'history', 'hello', `${TAG}.json`), 'utf8'))
-  assert.deepStrictEqual(version.install, [
-    { id: 'curl', command: `curl -sSf ${SITE}/hello | sh -s -- -b ~/.local/bin ${TAG}` },
-    { id: 'wget', command: `wget -qO- ${SITE}/hello | sh -s -- -b ~/.local/bin ${TAG}` },
-  ])
+  assert.deepEqual([version.type, version.installer, version.notes, version.written_by], ['install', 'catalog/hello/install.sh', null, PUBLISHER])
+  for (const f of listTree(EXAMPLE).filter((f) => f.endsWith('.json') && f !== 'hugs.json')) assert.doesNotMatch(readFileSync(join(EXAMPLE, f), 'utf8'), /install\.example\.org|curl -sSf|wget -qO-/, f)
+  // what Hugs checks, the contract's own definitions, passes too
+  const { vet, RECORD, VERSION: VERSION_DEF } = await import('../scripts/schema.mjs')
+  const cue = await realCue()
+  for (const f of listTree(EXAMPLE).filter((f) => /^catalog\/[^/]+\/index\.json$/.test(f))) assert.deepEqual(vet(cue, readFileSync(join(EXAMPLE, f)), RECORD), [], f)
+  for (const f of listTree(EXAMPLE).filter((f) => /^history\/[^/]+\/v[^/]+\.json$/.test(f))) assert.deepEqual(vet(cue, readFileSync(join(EXAMPLE, f)), VERSION_DEF), [], f)
+  assert.deepEqual(vet(cue, readFileSync(join(EXAMPLE, 'hugs.json')), '#Showcase'), [])
 })
 
 test('install-action check passes the example catalog', async () => {
@@ -120,13 +125,8 @@ test('install-action check passes the example catalog', async () => {
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stdout, '2 record(s): each a whole pair, admitted by PUB_INSTALL\n')
   assert.equal(r.stderr, '')
-  // the site of the links, when the catalog names it
-  r = await check(EXAMPLE, { args: ['--gate', 'required', '--catalog-url', `${SITE}/`] })
-  assert.equal(r.status, 0, r.stderr)
-  r = await check(EXAMPLE, { args: ['--catalog-url', 'https://get.example.org'] })
-  assert.equal(r.status, 1)
-  assert.match(r.stderr, /^catalog\/hello\/index\.json: link\.url is of https:\/\/install\.octolab\.org, and the catalog is served at https:\/\/get\.example\.org; publish hello again, or rewrite the cards: install-action rewrite --root \. --catalog-url https:\/\/get\.example\.org$/m)
-  r = await check(EXAMPLE, { args: ['--catalog-url', 'http://get.example.org'] })
+  // the check takes no address: the pages are Hugs's
+  r = await check(EXAMPLE, { args: ['--catalog-url', 'https://install.example.org'] })
   assert.equal(r.status, 2)
   // without the gate, unless it is required, the line says what was skipped;
   // an empty PUB_INSTALL is the same as none
@@ -165,7 +165,7 @@ test('install-action check fails each broken catalog with one message', async ()
     ['a stray directory', (d) => (mkdirSync(join(d, 'og')), writeFileSync(join(d, 'og', 'og.png'), 'x')), {}, /^catalog\/hello\/og\/og\.png: a file the contract does not name/],
     ['a missing installer', (d) => rmSync(join(d, 'install.sh')), {}, /^catalog\/hello: no install\.sh$/],
     ['an installer of another record', (d) => writeFileSync(join(d, 'install.sh'), other), {}, /^catalog\/hello\/install\.sh does not agree with index\.json: .*layout is /],
-    ['a record the schema refuses', (d) => writeFileSync(join(d, 'index.json'), readFileSync(join(d, 'index.json'), 'utf8').replace('"script": "install.sh"', '"script": "dist/hello"')), {}, /^catalog\/hello\/index\.json does not pass schema\/install\.cue: /],
+    ['a record the schema refuses', (d) => writeFileSync(join(d, 'index.json'), readFileSync(join(d, 'index.json'), 'utf8').replace('"script": "install.sh"', '"script": "dist/hello"')), {}, /^catalog\/hello\/index\.json does not pass #InstallRecord of schema\/hugs: /],
     ['a record whose since is later than its tag', (d) => {
       writeFileSync(join(d, 'index.json'), readFileSync(join(d, 'index.json'), 'utf8').replace('"since": "v1.2.3"', '"since": "v1.2.4"'))
       writeFileSync(join(d, 'install.sh'), readFileSync(join(d, 'install.sh'), 'utf8').replace("SINCE='v1.2.3'", "SINCE='v1.2.4'"))
@@ -175,44 +175,23 @@ test('install-action check fails each broken catalog with one message', async ()
     ['a name not admitted', () => {}, { gate: JSON.stringify({ 'hello-raw': SOURCE_ID, other: 987654321 }) }, /^catalog\/hello: PUB_INSTALL does not admit hello$/],
     ['a name admitted for another id', () => {}, { gate: JSON.stringify({ hello: 987654321, 'hello-raw': SOURCE_ID }) }, new RegExp(`^catalog/hello: PUB_INSTALL admits hello for another repository; the record is of octomation/hello \\(repository ${SOURCE_ID}\\)$`)],
     ['a broken PUB_INSTALL', () => {}, { gate: '{' }, /^PUB_INSTALL is not valid JSON$/],
-    ['a card of schema 2', (d) => {
-      const { link, ...r } = JSON.parse(readFileSync(join(d, 'index.json'), 'utf8'))
-      writeFileSync(join(d, 'index.json'), canonical({ ...r, schema: 2 }))
-    }, {}, /^catalog\/hello\/index\.json: a card of schema 2, which install-action v0\.3\.1 to v0\.3\.2 wrote; the card is schema 1 now, with its link: publish hello again, or rewrite the cards: install-action rewrite --root \. --catalog-url /],
-    ['a link of another rule', (d) => {
-      const r = JSON.parse(readFileSync(join(d, 'index.json'), 'utf8'))
-      // of the form the schema takes, of another name
-      r.link.install[1].command = r.link.install[1].command.replace('/hello ', '/hello-raw ')
-      writeFileSync(join(d, 'index.json'), canonical(r))
-    }, {}, /^catalog\/hello\/index\.json: link\.install is not what the rule of addresses gives for hello at https:\/\/install\.octolab\.org, /],
-    ['links of two sites', (d, root) => {
-      const file = join(root, 'catalog', 'hello-raw', 'index.json')
-      const r = JSON.parse(readFileSync(file, 'utf8'))
-      r.link = { url: 'https://get.example.org/catalog/hello-raw/', install: r.link.install.map((w) => ({ ...w, command: w.command.replace(SITE, 'https://get.example.org') })) }
-      writeFileSync(file, canonical(r))
-      const v = join(root, 'history', 'hello-raw', `${TAG}.json`)
-      writeFileSync(v, readFileSync(v, 'utf8').replaceAll(SITE, 'https://get.example.org'))
-    }, { args: [] }, /^the links of the cards are of 2 sites, and a catalog is served at one: https:\/\/install\.octolab\.org \(hello\); https:\/\/get\.example\.org \(hello-raw\); rewrite the cards with the catalog's address: install-action rewrite --root \. --catalog-url <catalog-url>$/],
-    ['a card of another site than --catalog-url, named once', (d, root) => {
-      const file = join(root, 'catalog', 'hello-raw', 'index.json')
-      const r = JSON.parse(readFileSync(file, 'utf8'))
-      r.link = { url: 'https://get.example.org/catalog/hello-raw/', install: r.link.install.map((w) => ({ ...w, command: w.command.replace(SITE, 'https://get.example.org') })) }
-      writeFileSync(file, canonical(r))
-      const v = join(root, 'history', 'hello-raw', `${TAG}.json`)
-      writeFileSync(v, readFileSync(v, 'utf8').replaceAll(SITE, 'https://get.example.org'))
-    }, {}, /^catalog\/hello-raw\/index\.json: link\.url is of https:\/\/get\.example\.org, and the catalog is served at https:\/\/install\.octolab\.org; publish hello-raw again, or rewrite the cards: install-action rewrite --root \. --catalog-url https:\/\/install\.octolab\.org$/],
-    ['a file of a version without install', (d, root) => {
-      const file = join(root, 'history', 'hello', `${TAG}.json`)
-      const { install, ...v } = JSON.parse(readFileSync(file, 'utf8'))
-      writeFileSync(file, canonical(v))
-    }, {}, /^history\/hello\/v1\.2\.3\.json: no install, the commands that install v1\.2\.3, which the file of a version carries since install-action v0\.3\.3: publish v1\.2\.3 again, or rewrite the files: install-action rewrite --root \. --catalog-url https:\/\/install\.octolab\.org$/],
-    ['a file of a version whose install is of another installer', (d, root) => {
+    ['a card of the previous contract', (d) => {
+      const { type, written_by: publisher, neighbors, ...r } = JSON.parse(readFileSync(join(d, 'index.json'), 'utf8'))
+      writeFileSync(join(d, 'index.json'), canonical({ ...r, publisher, link: { url: 'https://install.example.org/catalog/hello/', install: [] } }))
+    }, {}, /^catalog\/hello\/index\.json: data of the previous contract: publish it again with an action of the new contract \(install-action v0\.3\.4 or later\), once the showcase has moved to it$/],
+    ['a file of a version of the previous contract', (d, root) => {
       const file = join(root, 'history', 'hello', `${TAG}.json`)
       const v = JSON.parse(readFileSync(file, 'utf8'))
-      // of the form the schema takes, of another installer
-      v.install = v.install.map((w) => ({ ...w, command: w.command.replace('/hello ', '/hello-raw ') }))
-      writeFileSync(file, canonical(v))
-    }, {}, /^history\/hello\/v1\.2\.3\.json: install is not what the rule of addresses gives for catalog\/hello\/install\.sh and v1\.2\.3 at https:\/\/install\.octolab\.org, /],
+      writeFileSync(file, canonical({ ...v, install: [{ id: 'curl', command: 'curl -sSf https://install.example.org/hello | sh -s -- -b ~/.local/bin v1.2.3' }] }))
+    }, {}, /^history\/hello\/v1\.2\.3\.json: data of the previous contract: publish it again with an action of the new contract/],
+    ['a file of a version the schema refuses', (d, root) => {
+      const file = join(root, 'history', 'hello', `${TAG}.json`)
+      writeFileSync(file, canonical({ ...JSON.parse(readFileSync(file, 'utf8')), installer: 'dist/hello' }))
+    }, {}, /^history\/hello\/v1\.2\.3\.json does not pass #InstallVersion of schema\/hugs: /],
+    ['a file of a version that does not agree with the card', (d, root) => {
+      const file = join(root, 'history', 'hello', `${TAG}.json`)
+      writeFileSync(file, canonical({ ...JSON.parse(readFileSync(file, 'utf8')), written_by: 'manual' }))
+    }, {}, /^history\/hello\/v1\.2\.3\.json does not agree with the record: written_by$/],
   ]
   for (const [what, fn, o, re] of cases) {
     const r = await check(broken(fn), o)
@@ -236,8 +215,11 @@ test('install-action check: usage', async () => {
   r = await spawnNode([BIN, 'check', '--bogus'], { PATH: process.env.PATH })
   assert.equal(r.status, 2)
   r = await spawnNode([BIN, '--help'], { PATH: process.env.PATH })
-  assert.match(r.stdout, /^ {7}install-action check \[--root DIR\] \[--gate required\] \[--catalog-url URL\]$/m)
-  assert.match(r.stdout, /^ {7}install-action rewrite --catalog-url URL \[--root DIR\]$/m)
+  assert.match(r.stdout, /^ {7}install-action check \[--root DIR\] \[--gate required\]$/m)
+  assert.doesNotMatch(r.stdout, /rewrite|catalog-url/)
+  r = await spawnNode([BIN, 'rewrite', '--root', '.'], { PATH: process.env.PATH })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /^unknown command rewrite$/m)
 })
 
 test('checkCatalog is the function the command runs', async () => {
@@ -251,12 +233,12 @@ test('publish runs the check on the directory as its commit leaves it, and write
   // it after, when the check of the directory vets it again
   const dir = scratch('cue-')
   const cue = join(dir, 'cue')
-  writeFileSync(cue, `#!/bin/sh\n[ "$1" = export ] && exec '${await realCue()}' "$@"\nif [ -e "${dir}/once" ]; then echo "#Record.layout: invalid value" >&2; exit 1; fi\n: >"${dir}/once"\n`, { mode: 0o755 })
+  writeFileSync(cue, `#!/bin/sh\n[ "$1" = export ] && exec '${await realCue()}' "$@"\nif [ -e "${dir}/once" ]; then echo "#InstallRecord.layout: invalid value" >&2; exit 1; fi\n: >"${dir}/once"\n`, { mode: 0o755 })
   gh.commits.splice(1)
   const commits = gh.commits.length
   await assert.rejects(
-    publish({ tag: TAG, callerRepository: SOURCE, catalog: CATALOG, catalogUrl: SITE, ids: ['hello'], publisher: PUBLISHER }, { ...gh.clients(), ...quiet, cue: async () => cue }),
-    (err) => err instanceof RefusedError && err.message === 'catalog/hello would not pass install-action check after this commit:\ncatalog/hello/index.json does not pass schema/install.cue: #Record.layout: invalid value',
+    publish({ tag: TAG, callerRepository: SOURCE, catalog: CATALOG, ids: ['hello'], writtenBy: PUBLISHER }, { ...gh.clients(), ...quiet, cue: async () => cue }),
+    (err) => err instanceof RefusedError && err.message === 'catalog/hello would not pass install-action check after this commit:\ncatalog/hello/index.json does not pass #InstallRecord of schema/hugs: #InstallRecord.layout: invalid value',
   )
   assert.equal(gh.commits.length, commits)
   assert.deepEqual(gh.violations, [])
@@ -264,7 +246,7 @@ test('publish runs the check on the directory as its commit leaves it, and write
 
 test('an installer downloads from the repository of its record, or GitHub confirms it is the same one', async () => {
   const env = (o = {}) => ({ PATH: process.env.PATH, PUB_INSTALL: gate(), GITHUB_API_URL: API, ...o })
-  const spawnCheck = (root, o) => spawnNode([BIN, 'check', '--root', root, '--gate', 'required', '--catalog-url', SITE], env(o))
+  const spawnCheck = (root, o) => spawnNode([BIN, 'check', '--root', root, '--gate', 'required'], env(o))
   // a record of the new name next to an installer of the old one (as the
   // describe of v0.3 left them): install.sh downloads from the old name,
   // which GitHub still answers with the same id

@@ -1,16 +1,17 @@
 name: OctoLab install
 description: >-
-  Publishes the installer of a GoReleaser release to a catalog repository:
+  Publishes the installer of a GoReleaser release to a catalog repository,
+  a showcase of the Hugs contract 1 of the type install (its hugs.json):
   the action's own directory catalog/<name>/ with exactly the POSIX shell
   script install.sh, made from the project's .goreleaser.yml at the tag and
   checked against the assets and the checksums of the published release,
-  its card index.json, schema 1 with the common core of the hub, its own
-  link, the links of the other hubs and the project's icon.svg next to it,
-  and the file of the version in history/<name>/ with the commands that
-  install it, checked against the schema the
-  action ships, once the catalog's PUB_INSTALL admits the name for the
-  repository. check runs in CI, publish and link in cd.hub.yml after the
-  release; publishing a released tag again updates the record.
+  its card index.json (#InstallRecord: facts only, the links of the other
+  channels as neighbors, no address and no command) and the project's
+  icon.svg next to it, and the file of the version in history/<name>/
+  (#InstallVersion), checked against the schema package the action ships,
+  once the catalog's PUB_INSTALL admits the name for the repository. check
+  runs in CI, publish and link in cd.hub.yml after the release; publishing
+  a released tag again updates the record.
 author: OctoLab
 
 branding:
@@ -22,9 +23,10 @@ inputs:
     description: >-
       check (in CI and before the tag, on the working copy: what publish
       would write, refusals and warnings, the axes read from the topics),
-      publish, link (the link the other hubs put into their records about
-      this installer, written to link-file and the output link; none for a
-      private repository or a tag the catalog does not install), or render
+      publish, link (the facts the other channels put into their records
+      about this installer, one #InstallRef written to link-file and the
+      output link; none for a private repository or a tag the catalog does
+      not install), or render
       (write the installer to a file and print where). publish of a tag
       older than the catalog's record writes the file of its version in the
       history only; of the record's tag again, the record and the file
@@ -94,42 +96,30 @@ inputs:
     required: false
   links:
     description: >-
-      publish: the links the other hubs' actions gave, a JSON object of hub
-      (brew, install, skills, vanity, changelog) to link, the output links
-      of the job links of cd.hub.yml. The record keeps, as neighbors, the
-      hubs and fields the catalog of installers shows: brew url, install,
-      name, service; skills url; vanity url, install; changelog url,
-      slogan. This channel's own link, an undeclared hub, an unknown field
-      and a command of an unknown id go silently; a link without an https
-      url, a bad command or a bad fact goes with a warning; empty, not JSON
-      or not an object: no neighbors, a warning.
+      publish: the links the link steps of the release wrote, a JSON array
+      of #Neighbor (one ref of the type brew, install, skills, vanity or
+      changelog each), the output links of the job links of cd.hub.yml,
+      jq -s '.' .hub-links/*.json. The record keeps them as neighbors, in
+      their order. A link to the catalog of this run is dropped with a note;
+      a link that is not of the contract, a second link of one type into
+      one showcase, or links that are not a JSON array refuse the
+      publication. Empty: no neighbors.
     required: false
   link-file:
     description: >-
-      link: the file to write the link to, such as .hub-links/install.json;
-      no link, no file.
-    required: false
-  catalog-url:
-    description: >-
-      check, link and publish, required by all three, an input of this channel: the
-      https address of the catalog's site with no path, such as
-      https://install.octolab.org, where the link of the card points. The
-      catalog serves the page of the project at
-      <catalog-url>/catalog/<name>/, the installer at <catalog-url>/<name>
-      and the installer of an earlier layout at its path under
-      <catalog-url>/history/; the action names no address of its own, so
-      link and publish are told where. link prints the link the card
-      carries; publish writes it, and the commands of every file of the
-      history.
+      link: the file to write the link to, .hub-links/<channel>.json, such
+      as .hub-links/install.json; no link, no file.
     required: false
   repository:
     description: render. The repository of the release, owner/name; the workflow's repository by default.
     required: false
   catalog-repository:
     description: >-
-      publish: the catalog repository, owner/name, required; check: with
-      token, to read the admission. The installer names no
-      address; the catalog decides where it serves it.
+      publish and link: the catalog repository, owner/name, required; link
+      names it as the showcase of its ref, publish reads its hugs.json and
+      refuses a catalog that is not a showcase of the type install of
+      contract 1 or later. check: with token, to read the admission. The
+      action names no address: the catalog decides where it serves what.
     required: false
   github-token:
     description: Token that reads the release; the workflow's own token by default.
@@ -163,7 +153,7 @@ outputs:
       (unchanged, skip, a dry run, history already there).
   link:
     description: >-
-      link. The link as one line of JSON; empty when there is none.
+      link. The #InstallRef as one line of JSON; empty when there is none.
   name:
     description: The installer's name in the catalog.
   script-path:

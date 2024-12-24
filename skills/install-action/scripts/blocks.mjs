@@ -16,9 +16,10 @@
 // - headings inside a block sit one level below the section they are in;
 //   comparing a block with ours ignores that level, and a block of our
 //   version and text is left at the level it has;
-// - a block of our version and text is left alone; an older version, or
-//   text changed by hand, is replaced (and the change is told); a newer
-//   version is left alone and told.
+// - a block of our version and text is left alone; a block of any other
+//   version, lower or higher, or text changed by hand, is replaced (and the
+//   change is told): the versions of the blocks started again at 1 with the
+//   contract, so a higher number is an older block, not a newer one.
 //
 // No dependencies: the skill is copied on its own.
 
@@ -136,14 +137,10 @@ function apply(text, block, { blank = 0 } = {}) {
   const label = `hub:${block.name} v${block.version}`
   if (there) {
     const current = lines.slice(there.start, there.end + 1)
-    if (there.version > block.version) {
-      notes.push(`kept hub:${block.name} v${there.version}: newer than this skill's v${block.version}`)
-      return { text, notes }
-    }
     const ours = shift(block.lines, levelAt(headings, there.start))
     // the same version and text, whatever the heading level: left alone
     if (there.version === block.version && flat(current) === flat(block.lines)) return { text, notes }
-    if (there.version < block.version) notes.push(`replaced hub:${block.name} v${there.version} with ${label}`)
+    if (there.version !== block.version) notes.push(`replaced hub:${block.name} v${there.version} with ${label}`)
     else notes.push(`replaced ${label}: its text was changed by hand`, ...diff(flat(current), flat(block.lines)).map((l) => `  ${l}`))
     lines.splice(there.start, current.length, ...ours)
     return { text: lines.join('\n'), notes }

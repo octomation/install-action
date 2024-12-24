@@ -1,17 +1,17 @@
-// link: the thin link other hubs put into their records about this
-// installer. The publisher's
-// workflow runs it before the publications of every hub it uses and passes
-// the links to them; a catalog of installers shows only what a record says.
+// link: the link other channels of the same release put into their records
+// about this installer, #InstallRef of the contract (schema/hugs/): the
+// showcase this channel publishes into, the name of the installer there,
+// the tag, and the facts of the channel. The publisher's workflow runs it
+// before the publications of every channel and passes the links to them.
+// A link holds facts, never addresses or commands: Hugs makes those from
+// the showcase's own configuration.
 //
-// One link: { url, install: [{ id: 'curl', command }, { id: 'wget', command }], since?, platforms }.
-//   url      the page of the project in the catalog: <catalog-url>/catalog/<name>/
-//   install  curl -sSf <catalog-url>/<name> | sh -s -- -b ~/.local/bin, and
-//            wget -qO- <catalog-url>/<name> | sh -s -- -b ~/.local/bin
-//   since    the input since only: the helper reads no hub
+// One link: { type: "install", showcase, name, tag, since, platforms }.
+//   showcase   the input catalog-repository, owner/name
+//   name       the name of the installer in that showcase
+//   tag        the released tag
+//   since      the input since only, else null: the helper reads no showcase
 //   platforms  the model of the GoReleaser configuration at the tag
-// url and install are the link of the card, linkOf of scripts/address.mjs:
-// the catalog's public rule of addresses, one code path for the link, the
-// card and the check.
 //
 // No link is no output: a private repository, a tag that is no stable
 // vX.Y.Z, a release that is missing, a draft or a prerelease, no stable
@@ -21,23 +21,32 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { catalogSite, linkOf } from './address.mjs'
 import { UsageError } from './artifacts.mjs'
 import { makeModel, parseConfig } from './config.mjs'
 import { ensureCue } from './cue.mjs'
 import { client, encodePath } from './github.mjs'
 import { checkName, defaultName, NAME, REPOSITORY } from './installer.mjs'
 import { latestRelease, sourceConfig } from './publish.mjs'
-import { nameOf, parseVersion, recordPath, ROOT } from './record.mjs'
+import { nameOf, parseVersion, recordPath, ROOT, TYPE } from './record.mjs'
+import { REF, vet } from './schema.mjs'
 
-export { catalogSite, linkOf }
+// refOf is the link of a name in a showcase, with the facts of the channel,
+// in the order of #InstallRef.
+export const refOf = ({ showcase, name, tag, since, platforms }) => ({ type: TYPE, showcase, name, tag: tag ?? null, since: since || null, platforms: [...new Set(platforms)].sort() })
+
+// checkShowcase checks the input catalog-repository: the showcase, owner/name.
+export function checkShowcase(showcase) {
+  if (!showcase) throw new UsageError('catalog-repository is required: the showcase repository the installer is published to, owner/name')
+  if (!REPOSITORY.test(showcase)) throw new UsageError(`catalog-repository ${showcase} is not owner/name`)
+  return showcase
+}
 
 // link returns { link, why }: the link of the publisher's tag, or null
-// and why there is none. opts: repository, tag (empty: the latest stable
-// release), name, since, config, ids, catalogUrl, githubToken; deps:
-// sourceClient, cue.
+// and why there is none. opts: catalog (the showcase), repository, tag
+// (empty: the latest stable release), name, since, config, ids,
+// githubToken; deps: sourceClient, cue.
 export async function link(opts, deps = {}) {
-  const site = catalogSite(opts.catalogUrl)
+  const showcase = checkShowcase(opts.catalog)
   const repository = opts.repository
   if (!repository || !REPOSITORY.test(repository)) throw new UsageError(`repository: ${repository || 'unknown'} is not owner/name`)
   if (opts.since && !parseVersion(opts.since)) throw new UsageError(`since ${opts.since}: release tags look like vX.Y.Z`)
@@ -60,8 +69,12 @@ export async function link(opts, deps = {}) {
   const cue = deps.cue || (() => ensureCue())
   const data = parseConfig(await cue(), source.text, source.file)
   const model = await makeModel({ config: { data, file: source.file }, tag }, { ids: opts.ids, cue })
-  const platforms = [...new Set(model.platforms.map((p) => p.platform))].sort()
-  return { link: { ...linkOf(site, name), ...(opts.since && { since: opts.since }), platforms }, why: null }
+  const ref = refOf({ showcase, name, tag, since: opts.since, platforms: model.platforms.map((p) => p.platform) })
+  // what this channel tells its neighbours passes the contract, or nothing
+  // is told
+  const refused = vet(await cue(), Buffer.from(JSON.stringify(ref)), REF)
+  if (refused.length) throw new Error(`the link of ${name} does not pass ${REF} of schema/hugs: ${refused.join(' ')}`)
+  return { link: ref, why: null }
 }
 
 function compare(a, b) {
@@ -70,17 +83,19 @@ function compare(a, b) {
   return 0
 }
 
-// hubLinks reads the records of a hub at root, catalog/<name>/index.json,
-// and returns { links, skipped, notices }: links { "<repository_id>": link
-// with repository and since }, in the order of the ids; skipped, lines that
+// hubLinks reads the records of a showcase at root,
+// catalog/<name>/index.json, and returns { links, skipped, notices }: links
+// { "<repository_id>": #InstallRef of the record's tag, its since and
+// platforms }, in the order of the ids; showcase is the repository of the
+// showcase, owner/name, which a link names; skipped, lines that
 // name a record it could not read; notices, the lines that name the other
 // names of a repository with several. Every installer of a catalog installs
 // public releases, so no record is private. A repository with several names
 // in the hub gives the link of its main one, the rule of every hub: the
 // name that equals the repository's name (case aside), else the one whose
 // record has the newest tag, a tie by the order of the names.
-export function hubLinks(root, catalogUrl) {
-  const site = catalogSite(catalogUrl)
+export function hubLinks(root, showcase) {
+  checkShowcase(showcase)
   const dir = join(root, ROOT)
   if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`${dir}: no directory catalog/; --hub takes the root of a working copy of the hub`)
   const byId = new Map()
@@ -100,7 +115,7 @@ export function hubLinks(root, catalogUrl) {
       skipped.push(`${file}: not a record of ${entry}`)
       continue
     }
-    const l = { repository: record.repository, ...linkOf(site, name), since: record.since, platforms: [...record.platforms] }
+    const l = refOf({ showcase, name, tag: record.tag, since: record.since, platforms: record.platforms })
     if (!byId.has(id)) byId.set(id, [])
     byId.get(id).push({ name, tag: record.tag, repository: record.repository, link: l })
   }

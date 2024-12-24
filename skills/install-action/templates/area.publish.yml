@@ -1,6 +1,6 @@
-  # hub:publish:install v1
-  install:
-    name: Install
+  # hub:publish:__CHANNEL__ v1
+  __CHANNEL__:
+    name: __CHANNEL_TITLE__
     needs: [ tag, links ]
     if: ${{ !cancelled() && needs.tag.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -19,7 +19,7 @@
           if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
             echo 'ready=true' >> "${GITHUB_OUTPUT}"
           else
-            echo '::warning title=Install::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available; nothing was published.'
+            echo '::warning title=__CHANNEL_TITLE__::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available; nothing was published.'
             echo 'ready=false' >> "${GITHUB_OUTPUT}"
           fi
       # no permission-* inputs: the token gets every permission of the App's
@@ -42,6 +42,5 @@
           links: ${{ needs.links.outputs.links }}
           token: ${{ steps.hub.outputs.token }}
           catalog-repository: __CATALOG__
-          catalog-url: __CATALOG_URL__
 __INPUTS_PUBLISH__
-  # /hub:publish:install
+  # /hub:publish:__CHANNEL__

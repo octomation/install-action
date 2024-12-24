@@ -84,6 +84,35 @@ export function placeArea(text, { region, kind, channel, version, area }) {
   return { text: lines.join('\n'), note: `the area hub:${kind}:${channel}: added` }
 }
 
+// placeMerge keeps the step Merge the links of cd.hub.yml in the form of
+// the skeleton, step (its lines ending in \n, at the indentation of the
+// skeleton): the one step of every hub action that gathers the link files
+// into one array. A step of another form, the object by channel of the
+// earlier skeleton included, is replaced whole. The step is looked for in
+// the job links only; no such job, no such step, or two, is a refusal that
+// names the line. { text, note } or { refusal }.
+export function placeMerge(text, step) {
+  const lines = text.split('\n')
+  const STEP = /^(\s*)- (?:name:\s*["']?Merge the links["']?|id:\s*["']?merge["']?)\s*(#.*)?$/
+  const job = jobsOf(lines).find((j) => j.id === 'links')
+  if (!job) return { refusal: 'no job links' }
+  const at = lines.flatMap((l, i) => (i > job.start && i < job.end && STEP.test(l) ? [i] : []))
+  if (!at.length) return { refusal: 'no step Merge the links (id: merge) in the job links' }
+  if (at.length > 1) return { refusal: `line ${at[1] + 1}: a second step Merge the links` }
+  const start = at[0]
+  const indent = STEP.exec(lines[start])[1].length
+  let end = start + 1
+  while (end < lines.length && (lines[end].trim() === '' || /^(\s*)/.exec(lines[end])[1].length > indent)) end++
+  while (end > start + 1 && lines[end - 1].trim() === '') end--
+  const ours = step.replace(/\n$/, '').split('\n')
+  const shift = indent - /^(\s*)/.exec(ours[0])[1].length
+  const block = ours.map((l) => (l.trim() === '' ? l : shift >= 0 ? ' '.repeat(shift) + l : l.slice(-shift)))
+  const now = lines.slice(start, end)
+  if (now.join('\n') === block.join('\n')) return { text, note: 'the step Merge the links: unchanged' }
+  lines.splice(start, end - start, ...block)
+  return { text: lines.join('\n'), note: `the step Merge the links (line ${start + 1}): replaced with the array of the skeleton\n${diff(now, block)}` }
+}
+
 // diff is a plain line diff for the notes: the lines removed, then added.
 export function diff(was, now) {
   return [...was.map((l) => `- ${l}`), ...now.map((l) => `+ ${l}`)].join('\n')

@@ -41,7 +41,7 @@ const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'u
 let remoteRoot = null
 const run = (args) =>
   new Promise((resolve) => {
-    const p = spawn(process.execPath, [REVOKE, ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_API_URL: API, GH_TOKEN: 'owner-token', INSTALL_ACTION_BIN: BIN, REVOKE_REMOTE_ROOT: remoteRoot } })
+    const p = spawn(process.execPath, [REVOKE, ...(args.includes('--hub-repository') || args.includes('--no-hub') ? args.filter((a) => a !== '--no-hub') : [...args, '--hub-repository', 'octolab/install'])], { env: { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_API_URL: API, GH_TOKEN: 'owner-token', INSTALL_ACTION_BIN: BIN, REVOKE_REMOTE_ROOT: remoteRoot } })
     let out = ''
     p.stdout.on('data', (d) => (out += d))
     p.stderr.on('data', (d) => (out += d))
@@ -178,19 +178,22 @@ test('revoke: the variable first, then one commit after the check; dry run write
   assert.match(r.out, /unknown: --name/)
 })
 
-test('revoke: another hub needs its --catalog-url, refused before the variable; the flag reaches the check of the hub', async () => {
+test('revoke: the hub is named, refused before the variable without it; the check of the hub takes no site', async () => {
   requests.length = 0
-  const r = await run(['pulse', '--reason', 'Moved.', '--hub-repository', 'acme/install'])
+  let r = await run(['pulse', '--reason', 'Moved.', '--no-hub'])
   assert.equal(r.status, 2, r.out)
-  assert.match(r.out, /--hub-repository acme\/install needs --catalog-url URL, the https address of that hub's site/)
+  assert.match(r.out, /--hub-repository OWNER\/NAME: the hub the names are revoked from/)
+  r = await run(['pulse', '--reason', 'Moved.', '--hub-repository', 'acme/install', '--catalog-url', 'https://get.example.org'])
+  assert.equal(r.status, 2, r.out)
+  assert.match(r.out, /unknown: --catalog-url/)
   assert.deepEqual(requests, [], 'nothing asked of GitHub')
-  // the check gets the site: a stub of the action that prints its arguments
+  // the check: a stub of the action that prints its arguments
   const { checkHub } = await import('../skills/install-action/scripts/revoke.mjs')
   const stub = join(scratch('revoke-stub-'), 'bin.mjs')
   writeFileSync(stub, 'console.log(JSON.stringify(process.argv.slice(2)))\n')
-  const out = checkHub('/hub', '{}', 'https://get.example.org', { PATH: process.env.PATH, INSTALL_ACTION_BIN: stub }, () => {})
+  const out = checkHub('/hub', '{}', { PATH: process.env.PATH, INSTALL_ACTION_BIN: stub }, () => {})
   assert.equal(out.status, 0, out.output)
-  assert.deepEqual(JSON.parse(out.output), ['check', '--root', '/hub', '--gate', 'required', '--catalog-url', 'https://get.example.org'])
+  assert.deepEqual(JSON.parse(out.output), ['check', '--root', '/hub', '--gate', 'required'])
 })
 
 test('the check of revoke runs npx of the commit of the tag, or of the tag with a line that says why', async () => {

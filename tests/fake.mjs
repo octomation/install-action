@@ -33,7 +33,10 @@ export const DIST = fileURLToPath(new URL('./fixtures/dist', import.meta.url))
 // CONFIG is the GoReleaser configuration of the fixture project
 export const CONFIG = readFileSync(join(PROJECT, '.goreleaser.yml'), 'utf8')
 export const SOURCE = 'octomation/hello'
-export const CATALOG = 'octolab/install'
+export const CATALOG = 'example/install'
+// HUGS is hugs.json of the catalog: a showcase of the type install that
+// accepts contract 1, the one of the made-up family of the contract
+export const HUGS = '{\n  "schema": 1,\n  "type": "install",\n  "site": "https://install.example.org"\n}\n'
 export const TAG = 'v1.2.3'
 
 const has = (cmd) => {
@@ -143,10 +146,10 @@ export const registry = (pairs = { hello: SOURCE_ID }) => ({ name: 'PUB_INSTALL'
 
 // FakeGitHub holds releases of source repositories with the files of the
 // repository at their tags, and the main branch and the organization
-// variables of the catalog. Every commit is { oid, files: Map<path, string |
-// Buffer>, message }.
+// variables of the catalog, hugs.json among its files. Every commit is
+// { oid, files: Map<path, string | Buffer>, message }.
 export class FakeGitHub {
-  constructor({ catalogFiles = {}, catalog = CATALOG } = {}) {
+  constructor({ catalogFiles = { 'hugs.json': HUGS }, catalog = CATALOG } = {}) {
     this.catalog = catalog
     this.releases = new Map() // `${repo}@${tag}` -> { tag_name, draft, prerelease, published_at, files: Map }
     this.repos = new Map() // repo -> { id, full_name, description, homepage }: the source repositories
@@ -166,8 +169,9 @@ export class FakeGitHub {
   }
 
   // allowed tells whether a path of the catalog is in the action's
-  // directory of a name in scope.
-  allowed(path) {
+  // directory of a name in scope; hugs.json may be read, never written.
+  allowed(path, { write = false } = {}) {
+    if (path === 'hugs.json') return !write
     return [...this.scope].some((n) => ['catalog', 'history'].some((d) => path === `${d}/${n}` || path.startsWith(`${d}/${n}/`)))
   }
 
@@ -231,7 +235,7 @@ export class FakeGitHub {
       const { variables } = JSON.parse(body)
       const input = variables.input
       const changes = [...(input.fileChanges.additions || []), ...(input.fileChanges.deletions || [])]
-      const outside = changes.filter((c) => !this.allowed(c.path))
+      const outside = changes.filter((c) => !this.allowed(c.path, { write: true }))
       if (outside.length) return violation(`a commit to ${outside.map((c) => c.path).join(', ')}`)
       if (this.moveBeforeCommit > 0) {
         this.moveBeforeCommit--

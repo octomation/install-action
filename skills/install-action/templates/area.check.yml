@@ -1,9 +1,8 @@
-      # hub:check:install v1
-      - name: Check install
+      # hub:check:__CHANNEL__ v1
+      - name: Check __CHANNEL__
         if: ${{ !cancelled() }}
         uses: __PIN__
         with:
           command: check
-          catalog-url: __CATALOG_URL__
 __INPUTS_CHECK__
-      # /hub:check:install
+      # /hub:check:__CHANNEL__

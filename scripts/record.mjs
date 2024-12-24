@@ -1,10 +1,11 @@
 // The record of an installer and its place in a catalog: the action's own
 // directory catalog/<name>/ holds index.json, the record, install.sh, the
 // installer, and icon.svg when the record names it.
-// schema/core.cue and schema/install.cue are the contract; this file writes
-// it, and tells whether a directory holds a whole set of files.
+// #InstallRecord of schema/hugs/ is the contract; this file writes it, and
+// tells whether a directory holds a whole set of files. A record holds
+// facts, never addresses or commands: Hugs makes the pages and the commands
+// of a showcase from them.
 
-import { linkOf, siteOf } from './address.mjs'
 import { layoutOf } from './artifacts.mjs'
 import { readInstaller } from './installer.mjs'
 import { iconProblem } from './svg.mjs'
@@ -15,19 +16,22 @@ export const SCRIPT_FILE = 'install.sh'
 export const ICON_FILE = 'icon.svg'
 // the files of a directory: the record, the installer, the icon
 export const FILES = [RECORD_FILE, SCRIPT_FILE, ICON_FILE]
-// the schema the action writes and reads, the one number of the card of
-// every hub; 2 is the number install-action v0.3.1 to v0.3.2 wrote the
-// same card with, which check refuses with the fix
+// the number of the contract the action writes, and the type of its
+// showcase
 export const SCHEMA_VERSION = 1
-export const SCHEMA_OF_V031 = 2
+export const TYPE = 'install'
 export const PROFILE = 'published'
 
 // nameOf is the name in the hub a record is of: project.name.
 export const nameOf = (record) => record?.project?.name
 
-// rewriteCommand is the command that rewrites the cards and the files of the
-// history of a catalog in the form of this version, in place.
-export const rewriteCommand = (site) => `install-action rewrite --root . --catalog-url ${site || '<the https address of the catalog\'s site>'}`
+// PREVIOUS is the fix of a file of the previous contract: the form
+// install-action v0.3.3 and earlier wrote, with publisher, link or install.
+export const PREVIOUS = 'data of the previous contract: publish it again with an action of the new contract (install-action v0.3.4 or later), once the showcase has moved to it'
+
+// previousForm tells whether a parsed file is of the previous contract: the
+// fields only that contract wrote.
+export const previousForm = (v) => Boolean(v && typeof v === 'object' && !Array.isArray(v) && (v.publisher !== undefined || v.link !== undefined || v.install !== undefined || v.schema === 2))
 
 export const recordDir = (name) => `${ROOT}/${name}`
 export const recordPath = (name) => `${recordDir(name)}/${RECORD_FILE}`
@@ -107,16 +111,16 @@ export const commands = (model) =>
 
 const sorted = (xs) => [...xs].sort()
 
-// installRecord builds the record of schema 1 an installer is published
-// with: the core of the hub (core: the block of coreOf, without thumb), the
-// fields of the channel and its own link (link: linkOf of
-// scripts/address.mjs), every key in the order of the schema and every
-// absent value null.
+// installRecord builds the record of contract 1 an installer is published
+// with: the core of the hub (core: the block of coreOf, without thumb),
+// neighbors (the checked input links), and the facts of the channel, every
+// key in the order of the contract's example and every absent value null.
 export function installRecord(r) {
   const c = r.core
   const p = c.project
   return {
     schema: SCHEMA_VERSION,
+    type: TYPE,
     profile: PROFILE,
     repository_id: c.repository_id,
     repository: c.repository,
@@ -125,7 +129,7 @@ export function installRecord(r) {
     published_at: c.published_at,
     slogan: c.slogan,
     links: { release: c.links.release },
-    publisher: r.publisher,
+    written_by: r.writtenBy,
     project: {
       name: r.name,
       title: p.title,
@@ -142,6 +146,7 @@ export function installRecord(r) {
       upstream: p.upstream,
       license: p.license,
     },
+    neighbors: r.neighbors ?? [],
     icon: c.icon ?? null,
     since: r.since,
     platforms: sorted(new Set(r.platforms)),
@@ -151,22 +156,7 @@ export function installRecord(r) {
     script: SCRIPT_FILE,
     version_command: r.versionCommand ?? null,
     notice: r.notice ?? null,
-    link: r.link,
-    // what the publisher passed about the neighbouring hubs: absent when
-    // nothing is left of the input links
-    ...(r.neighbors && { neighbors: r.neighbors }),
   }
-}
-
-// withLink is a card with its link: schema 1, link in its place before
-// neighbors, every other key as it was. rewrite takes a card of schema 2 to
-// schema 1 with it; the bytes are then those publish writes.
-export function withLink(record, link) {
-  const out = {}
-  for (const [k, v] of Object.entries(record)) if (k !== 'link' && k !== 'neighbors') out[k] = k === 'schema' ? SCHEMA_VERSION : v
-  out.link = link
-  if (record.neighbors !== undefined) out.neighbors = record.neighbors
-  return out
 }
 
 // canonical is the one byte form of a record: two-space JSON in the key order
@@ -200,7 +190,7 @@ export async function compareInstaller(record, text, { resolveId = null } = {}) 
   pair('platforms', record.platforms, i.platforms.map((p) => p.platform).sort())
   pair('binaries', record.binaries, commands(i))
   pair('layout', record.layout, layoutOf(i))
-  pair('publisher', record.publisher, i.generator)
+  pair('written_by', record.written_by, i.generator)
   let warning = null
   if (from.toLowerCase() !== String(record.repository).toLowerCase()) {
     const unconfirmed = (why) => diffs.push(`${SCRIPT_FILE} downloads from ${from}, ${RECORD_FILE} is of ${record.repository} (repository ${record.repository_id}), and ${why}`)
@@ -246,54 +236,32 @@ export function resolverOf(rest) {
   }
 }
 
-// linkProblem tells why the link of a card is not the one the rule of
-// addresses gives for its name (linkOf of scripts/address.mjs), at the
-// site of its own url, or at site when given: one line that names the fix,
-// or null.
-export function linkProblem(record, name, site = null) {
-  const at = `${recordDir(name)}/${RECORD_FILE}`
-  const own = siteOf(record.link?.url, name)
-  const fix = `publish ${name} again, or rewrite the cards: ${rewriteCommand(site || own)}`
-  if (!own) return `${at}: link.url ${JSON.stringify(record.link?.url)} is not <catalog-url>/catalog/${name}/, the page of ${name} by the rule of addresses; ${fix}`
-  if (site && own !== site) return `${at}: link.url is of ${own}, and the catalog is served at ${site}; ${fix}`
-  const want = linkOf(own, name)
-  const differ = Object.keys(want).filter((k) => JSON.stringify(record.link[k]) !== JSON.stringify(want[k]))
-  if (differ.length) return `${at}: link.${differ.join(', link.')} is not what the rule of addresses gives for ${name} at ${own}, ${differ.map((k) => JSON.stringify(want[k])).join(', ')}; ${fix}`
-  return null
-}
-
-// formProblem tells why a parsed index.json is no card of this version
-// before the schema looks at it, naming the fix: a card of schema 2 (v0.3.1
-// to v0.3.2), a record of the form of v0.1.0 to v0.3.0, a card of schema 1
-// without its link; null otherwise.
-function formProblem(record, name, site) {
+// formProblem tells why a parsed index.json is no card of this contract
+// before the schema looks at it, naming the fix: a card of the previous
+// contract (publisher, link, schema 2), a record of the form of v0.1.0 to
+// v0.3.0; null otherwise.
+function formProblem(record, name) {
   const at = `${recordDir(name)}/${RECORD_FILE}`
   if (!record || typeof record !== 'object' || Array.isArray(record)) return null
-  if (record.schema === SCHEMA_OF_V031) {
-    return `${at}: a card of schema ${SCHEMA_OF_V031}, which install-action v0.3.1 to v0.3.2 wrote; the card is schema ${SCHEMA_VERSION} now, with its link: publish ${name} again, or rewrite the cards: ${rewriteCommand(site)}`
-  }
   if (record.schema === SCHEMA_VERSION && typeof record.name === 'string' && record.profile === undefined) {
     return `${at}: a record of the form install-action v0.1.0 to v0.3.0 wrote, which no version reads any more: publish ${name} again, or remove ${recordDir(name)}/ (revoke)`
   }
-  if (record.schema === SCHEMA_VERSION && record.link === undefined) {
-    return `${at}: a card of schema ${SCHEMA_VERSION} without its link: publish ${name} again, or rewrite the cards: ${rewriteCommand(site)}`
-  }
+  if (previousForm(record)) return `${at}: ${PREVIOUS}`
   return null
 }
 
 // inspectPair tells what keeps the directory of a name from holding a
 // whole set: index.json and install.sh, and icon.svg exactly when the
 // record names it; a record the schema takes (vet, which returns cue's
-// problems) of this name, with since no later than tag, the link the rule
-// of addresses gives (at site when given, else at the site of its own
-// url), an installer that agrees with it and a fit icon (scripts/svg.mjs).
+// problems) of this name, with since no later than tag, an installer that
+// agrees with it and a fit icon (scripts/svg.mjs).
 // files maps every file under the
 // directory, by its path inside it, to its bytes (null when they are not
 // known); resolveId, when given, confirms that the repository an installer
 // downloads from is the record's (compareInstaller). Each problem is one line; a record the schema
 // refuses is one problem, and nothing is compared with it. record is the
 // record when the schema takes it, else null.
-export async function inspectPair({ name, files, vet, resolveId = null, site = null }) {
+export async function inspectPair({ name, files, vet, resolveId = null }) {
   const dir = recordDir(name)
   const problems = []
   const warnings = []
@@ -324,22 +292,19 @@ export async function inspectPair({ name, files, vet, resolveId = null, site = n
     problems.push(`${dir}/${RECORD_FILE}: not JSON`)
     return result()
   }
-  const form = formProblem(record, name, site)
+  const form = formProblem(record, name)
   if (form) {
     problems.push(form)
     return result()
   }
   const refused = await vet(bytes)
   if (refused.length) {
-    problems.push(`${dir}/${RECORD_FILE} does not pass schema/install.cue: ${refused.join(' ')}`)
+    problems.push(`${dir}/${RECORD_FILE} does not pass #InstallRecord of schema/hugs: ${refused.join(' ')}`)
     return result()
   }
   const own = nameOf(record)
   if (own !== name) problems.push(`${dir}/${RECORD_FILE}: the record of ${own} in the directory of ${name}`)
   if (compareVersions(record.since, record.tag) > 0) problems.push(`${dir}/${RECORD_FILE}: since ${record.since} is later than tag ${record.tag}`)
-  // the link of a record of another name is told by its name, once
-  const link = own === name ? linkProblem(record, name, site) : null
-  if (link) problems.push(link)
   if (iconNamed) {
     if (!files.has(ICON_FILE)) problems.push(`${dir}: no ${ICON_FILE}, which ${RECORD_FILE} names`)
     else {

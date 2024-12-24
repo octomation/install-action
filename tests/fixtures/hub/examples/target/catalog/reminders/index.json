@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "type": "install",
   "profile": "published",
   "repository_id": 1477481831,
   "repository": "tact-app/reminders",
@@ -10,7 +11,7 @@
   "links": {
     "release": "https://github.com/tact-app/reminders/releases/tag/v0.1.0"
   },
-  "publisher": "octomation/install-action@v0.3.3",
+  "written_by": "octomation/install-action@v0.3.4",
   "project": {
     "name": "reminders",
     "title": "Tact Reminders",
@@ -27,6 +28,7 @@
     "upstream": null,
     "license": "MIT"
   },
+  "neighbors": [],
   "icon": null,
   "since": "v0.1.0",
   "platforms": [
@@ -43,18 +45,5 @@
   "layout": "cdf0308e5b652e74bdac8f1fe6728cdd51e68a3276b5dfdaa2783e7832a36e47",
   "script": "install.sh",
   "version_command": null,
-  "notice": null,
-  "link": {
-    "url": "https://install.octolab.org/catalog/reminders/",
-    "install": [
-      {
-        "id": "curl",
-        "command": "curl -sSf https://install.octolab.org/reminders | sh -s -- -b ~/.local/bin"
-      },
-      {
-        "id": "wget",
-        "command": "wget -qO- https://install.octolab.org/reminders | sh -s -- -b ~/.local/bin"
-      }
-    ]
-  }
+  "notice": null
 }

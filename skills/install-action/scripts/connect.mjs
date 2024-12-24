@@ -1,15 +1,19 @@
 #!/usr/bin/env node
-// connect connects a repository to the install hub: it keeps the blocks of AGENTS.md (the common block
+// connect connects a repository to an install hub, the showcase --catalog
+// names: it keeps the blocks of AGENTS.md (the common block
 // hub:presentation word for word and the block hub:install), puts the areas
-// of the channel install into .github/workflows/cd.hub.yml (the step Link
-// install, the job install), calls cd.hub.yml from the release workflow (the
-// job hub), puts the check of install into the CI (the job hub-check), and
-// drops release.include_meta from the GoReleaser configuration. It writes
-// nothing with --dry-run, and nothing at all when one of the files cannot
-// take its part: the reason and the line are told. It reads and writes only
-// files of the repository at --repo.
+// of the channel into .github/workflows/cd.hub.yml (the step Link <channel>,
+// which writes the link to .hub-links/<channel>.json, and the job
+// <channel>), calls cd.hub.yml from the release workflow (the job hub), puts
+// the check of the channel into the CI (the job hub-check), and drops
+// release.include_meta from the GoReleaser configuration. The channel is
+// install unless --channel names another: two install hubs are two
+// channels. The skill knows no hub of its own: --catalog is required. It
+// writes nothing with --dry-run, and nothing at all when one of the files
+// cannot take its part: the reason and the line are told. It reads and
+// writes only files of the repository at --repo.
 //
-//   node connect.mjs [--repo DIR] [--catalog OWNER/NAME] [--catalog-url URL]
+//   node connect.mjs --catalog OWNER/NAME [--repo DIR] [--channel NAME]
 //                    [--name N] [--since vX.Y.Z] [--version-command CMD]
 //                    [--notice TEXT] [--dry-run]
 
@@ -19,13 +23,21 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { insertBlocks, parseBlock } from './blocks.mjs'
-import { appendJob, diff, jobsOf, placeArea, triggers } from './workflows.mjs'
+import { appendJob, diff, jobsOf, placeArea, placeMerge, triggers } from './workflows.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const skill = join(here, '..')
 const template = (f) => readFileSync(join(skill, 'templates', f), 'utf8')
 
-const CHANNEL = 'install'
+// the channel of a hub of the type install, unless the publisher names
+// another
+export const CHANNEL = 'install'
+export const CHANNEL_NAME = /^[a-z][a-z0-9-]*$/
+// the jobs of cd.hub.yml and of the release and CI workflows, and the
+// channels of the other hub types, whose areas are theirs
+const RESERVED = ['tag', 'links', 'hub', 'hub-check', 'brew', 'skills', 'vanity', 'changelog']
+const channelProblem = (c) =>
+  !CHANNEL_NAME.test(c) ? `channel ${JSON.stringify(c)}: lowercase letters, digits and -, a letter first` : RESERVED.includes(c) ? `channel ${JSON.stringify(c)}: the name of a job of the workflows or of the channel of another hub type (${RESERVED.join(', ')})` : null
 const AREA_VERSION = 1
 const WORKFLOWS = '.github/workflows'
 const HUB = `${WORKFLOWS}/cd.hub.yml`
@@ -121,7 +133,9 @@ export function isSelf(repo) {
   return urls.length > 0 && urls.every(ours)
 }
 
-export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 'https://install.octolab.org', inputs = {}, dryRun = false, pinRemote } = {}) {
+export function connect({ repo = '.', catalog, channel = CHANNEL, inputs = {}, dryRun = false, pinRemote } = {}) {
+  if (!catalog || !/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(catalog)) throw new Error(`catalog: OWNER/NAME of the hub, the showcase this repository publishes to; got ${JSON.stringify(catalog ?? null)}`)
+  if (channelProblem(channel)) throw new Error(channelProblem(channel))
   const notes = []
   const writes = new Map()
   const read = (f) => (writes.has(f) ? writes.get(f) : existsSync(join(repo, f)) ? readFileSync(join(repo, f), 'utf8') : null)
@@ -133,17 +147,17 @@ export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 
   // AGENTS.md: the blocks, and og.png as thumb.png; the npx command of the
   // block hub:install pinned by the commit like the areas
   const common = parseBlock(readFileSync(join(skill, 'blocks/presentation.md'), 'utf8'))
-  const channel = parseBlock(pinNpx(readFileSync(join(skill, 'blocks/install.md'), 'utf8'), pinned.npx))
+  const block = parseBlock(pinNpx(readFileSync(join(skill, 'blocks/install.md'), 'utf8'), pinned.npx))
   const before = read('AGENTS.md') ?? ''
   if (read('AGENTS.md') === null) notes.push('AGENTS.md: created')
-  const blocks = insertBlocks(before, { common, channel })
+  const blocks = insertBlocks(before, { common, channel: block })
   notes.push(...blocks.notes.map((n) => `AGENTS.md: ${n}`))
   if (blocks.refused) return refuse('nothing written: fix AGENTS.md first')
   if (blocks.text !== before) writes.set('AGENTS.md', blocks.text)
   else notes.push('AGENTS.md: unchanged')
 
   // the inputs: the flags, else those the areas already hold
-  const held = heldInputs(read(HUB))
+  const held = heldInputs(read(HUB), channel)
   const set = Object.fromEntries(INPUTS.map((k) => [k, inputs[k] ?? held[k]]).filter(([, v]) => v))
   const withLines = (indent) =>
     Object.entries(set)
@@ -155,7 +169,8 @@ export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 
   const fill = (t) =>
     t
       .replaceAll('__PIN__', pinned.uses)
-      .replaceAll('__CATALOG_URL__', catalogUrl)
+      .replaceAll('__CHANNEL_TITLE__', channel[0].toUpperCase() + channel.slice(1))
+      .replaceAll('__CHANNEL__', channel)
       .replaceAll('__CATALOG_OWNER__', owner)
       .replaceAll('__CATALOG_NAME__', name)
       .replaceAll('__CATALOG__', catalog)
@@ -166,7 +181,7 @@ export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 
       .replaceAll('__INPUTS_PUBLISH__', withLines(10))
       .replaceAll('__INPUTS_CHECK__', withLines(10))
 
-  // cd.hub.yml: the skeleton, the step Link install, the job install
+  // cd.hub.yml: the skeleton, the step Link <channel>, the job <channel>
   let hub = read(HUB)
   if (hub === null) {
     hub = template('cd.hub.yml')
@@ -178,11 +193,17 @@ export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 
     ['links', 'link', 'area.link.yml'],
     ['publish', 'publish', 'area.publish.yml'],
   ]) {
-    const r = placeArea(hub, { region, kind, channel: CHANNEL, version: AREA_VERSION, area: fill(template(file)) })
+    const r = placeArea(hub, { region, kind, channel, version: AREA_VERSION, area: fill(template(file)) })
     if (r.refusal) return refuse(`${HUB}: ${r.refusal}; nothing written`)
     hub = r.text
     notes.push(`${HUB}: ${r.note}`)
   }
+  // the step that gathers the link files: the array of the skeleton
+  const skeletonMerge = /^ *- name: Merge the links\n(?: {8,}.*\n)+/m.exec(template('cd.hub.yml'))[0]
+  const merged = placeMerge(hub, skeletonMerge)
+  if (merged.refusal) return refuse(`${HUB}: ${merged.refusal}; the job links gathers the link files with the step of templates/cd.hub.yml; nothing written`)
+  hub = merged.text
+  if (!merged.note.endsWith('unchanged')) notes.push(`${HUB}: ${merged.note}`)
   if (hub !== read(HUB)) writes.set(HUB, hub)
 
   // the release workflow: the job hub after the job that makes the release
@@ -220,7 +241,7 @@ export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 
     }
   }
 
-  // CI: the job hub-check and the area check:install
+  // CI: the job hub-check and the area check:<channel>
   const ci = files.filter((f) => triggers(read(wf(f)).split('\n')).pullRequest)
   const withCheck = ci.filter((f) => jobsOf(read(wf(f)).split('\n')).some((j) => j.id === 'hub-check'))
   let target = withCheck[0] || (ci.length === 1 ? ci[0] : ci.find((f) => /^ci\.ya?ml$/.test(f)))
@@ -239,7 +260,7 @@ export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 
       notes.push(`${wf(target)}: the job hub-check added`)
     }
   }
-  const r = placeArea(text, { region: 'check', kind: 'check', channel: CHANNEL, version: AREA_VERSION, area: fill(template('area.check.yml')) })
+  const r = placeArea(text, { region: 'check', kind: 'check', channel, version: AREA_VERSION, area: fill(template('area.check.yml')) })
   if (r.refusal) return refuse(`${wf(target)}: ${r.refusal}; nothing written`)
   notes.push(`${wf(target)}: ${r.note}`)
   if (r.text !== read(wf(target))) writes.set(wf(target), r.text)
@@ -277,14 +298,14 @@ export function connect({ repo = '.', catalog = 'octolab/install', catalogUrl = 
 
 // heldInputs reads the inputs of the channel's areas already in cd.hub.yml:
 // the project's own values survive a run without flags.
-function heldInputs(text) {
+function heldInputs(text, channel) {
   if (!text) return {}
   const lines = text.split('\n')
   const out = {}
   let inside = false
   for (const l of lines) {
-    if (/^\s*# hub:(link|publish):install v\d+\s*$/.test(l)) inside = true
-    else if (/^\s*# \/hub:(link|publish):install\s*$/.test(l)) inside = false
+    if (new RegExp(`^\\s*# hub:(link|publish):${channel} v\\d+\\s*$`).test(l)) inside = true
+    else if (new RegExp(`^\\s*# /hub:(link|publish):${channel}\\s*$`).test(l)) inside = false
     else if (inside) {
       const m = /^\s{10}(name|since|version-command|notice):\s*(.*?)\s*$/.exec(l)
       if (m && !(m[1] in out)) out[m[1]] = unquote(m[2])
@@ -357,8 +378,8 @@ function isMain() {
 
 if (isMain()) {
   const args = process.argv.slice(2)
-  const VALUED = ['--repo', '--catalog', '--catalog-url', ...INPUTS.map((k) => `--${k}`)]
-  const usage = `usage: node connect.mjs [--repo DIR] [--catalog OWNER/NAME] [--catalog-url URL] [--name N] [--since vX.Y.Z] [--version-command CMD] [--notice TEXT] [--dry-run]`
+  const VALUED = ['--repo', '--catalog', '--channel', ...INPUTS.map((k) => `--${k}`)]
+  const usage = `usage: node connect.mjs --catalog OWNER/NAME [--repo DIR] [--channel NAME] [--name N] [--since vX.Y.Z] [--version-command CMD] [--notice TEXT] [--dry-run]`
   if (args.includes('--help') || args.includes('-h')) {
     console.log(usage)
     process.exit(0)
@@ -381,12 +402,16 @@ if (isMain()) {
     console.error(`${repoDir}: not the root of a repository (no .git, no GoReleaser configuration); nothing written`)
     process.exit(2)
   }
-  if (opts['--catalog'] !== undefined && !/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(opts['--catalog'])) {
+  if (opts['--catalog'] === undefined) {
+    console.error(`--catalog OWNER/NAME is required: the hub this repository publishes to; ${usage}`)
+    process.exit(2)
+  }
+  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(opts['--catalog'])) {
     console.error(`--catalog ${opts['--catalog']}: OWNER/NAME; nothing written`)
     process.exit(2)
   }
-  if (opts['--catalog-url'] !== undefined && !/^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(opts['--catalog-url'].replace(/\/$/, ''))) {
-    console.error(`--catalog-url ${opts['--catalog-url']}: the https address of the catalog's site, with no path; nothing written`)
+  if (opts['--channel'] !== undefined && channelProblem(opts['--channel'])) {
+    console.error(`--${channelProblem(opts['--channel'])}; nothing written`)
     process.exit(2)
   }
   if (opts['--since'] !== undefined && !/^v\d+\.\d+\.\d+$/.test(opts['--since'])) {
@@ -396,8 +421,8 @@ if (isMain()) {
   const inputs = Object.fromEntries(INPUTS.filter((k) => opts[`--${k}`] !== undefined).map((k) => [k, opts[`--${k}`]]))
   const r = connect({
     repo: repoDir,
-    catalog: opts['--catalog'] ?? 'octolab/install',
-    catalogUrl: (opts['--catalog-url'] ?? 'https://install.octolab.org').replace(/\/$/, ''),
+    catalog: opts['--catalog'],
+    channel: opts['--channel'] ?? CHANNEL,
     inputs,
     dryRun: args.includes('--dry-run'),
   })

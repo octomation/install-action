@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "type": "install",
   "profile": "published",
   "repository_id": 1480960522,
   "repository": "octomation/hello",
@@ -10,7 +11,7 @@
   "links": {
     "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
   },
-  "publisher": "octomation/install-action@v0.3.3",
+  "written_by": "octomation/install-action@v0.3.4",
   "project": {
     "name": "hello-raw",
     "title": null,
@@ -27,6 +28,7 @@
     "upstream": null,
     "license": null
   },
+  "neighbors": [],
   "icon": null,
   "since": "v1.2.3",
   "platforms": [
@@ -45,18 +47,5 @@
   "layout": "e2247004f7d759fc5febc2164f9dc1915acb0171c22fec7a97ee9f350ca5ba9e",
   "script": "install.sh",
   "version_command": null,
-  "notice": null,
-  "link": {
-    "url": "https://install.octolab.org/catalog/hello-raw/",
-    "install": [
-      {
-        "id": "curl",
-        "command": "curl -sSf https://install.octolab.org/hello-raw | sh -s -- -b ~/.local/bin"
-      },
-      {
-        "id": "wget",
-        "command": "wget -qO- https://install.octolab.org/hello-raw | sh -s -- -b ~/.local/bin"
-      }
-    ]
-  }
+  "notice": null
 }

@@ -1,11 +1,11 @@
-      # hub:link:install v1
-      - name: Link install
+      # hub:link:__CHANNEL__ v1
+      - name: Link __CHANNEL__
         continue-on-error: true
         uses: __PIN__
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
-          link-file: .hub-links/install.json
-          catalog-url: __CATALOG_URL__
+          link-file: .hub-links/__CHANNEL__.json
+          catalog-repository: __CATALOG__
 __INPUTS_LINK__
-      # /hub:link:install
+      # /hub:link:__CHANNEL__

@@ -1,8 +1,8 @@
 ---
 name: install-action
 description: >-
-  Connect a GoReleaser project to the OctoLab install hub (install.octolab.org)
-  with octomation/install-action: keep the hub blocks of AGENTS.md (the common
+  Connect a GoReleaser project to an install hub, a showcase of the Hugs
+  contract of the type install, with octomation/install-action: keep the hub blocks of AGENTS.md (the common
   block hub:presentation word for word and the block hub:install), put the
   install areas into .github/workflows/cd.hub.yml, call it from the release
   workflow, add the check to CI, run the check and show what the project's
@@ -16,17 +16,17 @@ compatibility: >-
   GitHub API. The project releases with GoReleaser v2 on GitHub.
 metadata:
   author: octomation
-  version: "0.3.3"
+  version: "0.3.4"
   tool: install-action
-  tool-version-range: ">=0.3.3 <0.4.0"
+  tool-version-range: ">=0.3.4 <0.4.0"
   summary: Connect a GoReleaser project to the install hub and keep its AGENTS.md blocks.
   platforms: macos linux
 ---
 
 # install-action
 
-This skill connects the repository in the working directory to the install
-hub: on every release the hub gets the project's `install.sh`, made from its
+This skill connects the repository in the working directory to an install
+hub, the showcase the user names: on every release the hub gets the project's `install.sh`, made from its
 GoReleaser configuration at the tag and checked against the release's assets
 and checksums, a card built from the repository itself, and the file of the
 version in its history. Nothing in the hub is written by hand.
@@ -36,14 +36,17 @@ version in its history. Nothing in the hub is written by hand.
 Run from the root of the project's repository:
 
 ```sh
-node <this skill>/scripts/connect.mjs --repo . --dry-run   # what would change
-node <this skill>/scripts/connect.mjs --repo .
+node <this skill>/scripts/connect.mjs --repo . --catalog <owner/name> --dry-run   # what would change
+node <this skill>/scripts/connect.mjs --repo . --catalog <owner/name>
 ```
 
-The hub's address, `https://install.octolab.org` by default (`--catalog-url
-URL` for another hub), goes to `check`, `link` and `publish` alike: the card the hub
-gets carries its own link, the page and the commands `curl` and `wget`, by
-that address. Inputs, only when needed, the same for `check`, `link` and `publish`:
+`--catalog` is required: the repository of the hub, which `link` and
+`publish` both take as `catalog-repository`. The skill knows no hub of its
+own: ask the user which one. The card and the link carry facts only; the hub
+makes its page and its commands from its own `hugs.json`. `--channel <name>`
+names the channel when the project publishes to two install hubs: each
+channel has its own areas, its link file `.hub-links/<channel>.json` and its
+job; the default is `install`. Inputs, only when needed, the same for `check`, `link` and `publish`:
 `--since vX.Y.Z` (the oldest release the script installs), `--version-command
 "<binary> version"`, `--notice "<one line>"`, `--name <name>` (when the
 repository name is taken or doesn't fit). A second run without them keeps the
@@ -66,14 +69,23 @@ It prints each change and writes nothing when one file cannot take its part
 - `AGENTS.md`: the blocks `hub:presentation` (the same text in every hub
   skill: never edit it) and `hub:install`, in the section about a release,
   before the tag step; with no such section, `## Before a release` at the end.
-  The picture: `og.png` becomes `thumb.png` in every line outside the blocks, code
+  A block of any other version than the skill's, `v2` of the earlier
+  skills included, or one edited by hand, is replaced whole and the change
+  is told. The picture: `og.png` becomes `thumb.png` in every line outside the blocks, code
   included, shown as a diff; a size or check in those steps that disagrees
   with `docs/public/thumb.png` is named, never changed: settle it with the
   user. Otherwise text outside the markers is the user's;
 - `.github/workflows/cd.hub.yml`: made from the skeleton when missing; the
-  step `Link install` between `# hub:links begin`/`end` and the job `install`
-  between `# hub:publish begin`/`end`. Other hubs' skills put their areas in
-  the same file; the order is by channel, any order of runs gives one file;
+  step `Link install` (area `# hub:link:install v1`) between
+  `# hub:links begin`/`end` and the job `install` (area
+  `# hub:publish:install v1`) between `# hub:publish begin`/`end`. Each link
+  step writes one object to `.hub-links/<channel>.json`; the job `links`
+  merges them into one array, `jq -s '.' .hub-links/*.json`, the input `links`
+  of every `publish`. The step `Merge the links` of an earlier skeleton,
+  which made an object by channel, is replaced with the one of the skeleton,
+  shown as a diff; no such step, or two, is a refusal with the line. Other
+  hubs' skills put their areas in the same file; the order is by channel,
+  any order of runs gives one file;
 - the release workflow (a push of tags): the job `hub` after the job that
   makes the release (GoReleaser, or a release created), calling
   `cd.hub.yml` with the tag. When no single such job is found it says so and
@@ -96,7 +108,7 @@ Show the user the diff of every file it changed.
 ## 2. Check the card
 
 ```sh
-npx -y github:octomation/install-action#v0.3.3 preview --path .
+npx -y github:octomation/install-action#v0.3.4 preview --path .
 ```
 
 With the same inputs as the areas (`--version-command`, `--name`, `--since`,
@@ -131,11 +143,20 @@ run it only with the owner's OK. Then rerun the failed job:
 `gh run rerun <run-id> --failed`. A prerelease or a draft is skipped
 (`decision: skip`, a green step), not refused.
 
-`catalog-url is required`, `publish needs the input(s): catalog-url` or
-`check needs the input catalog-url`: the areas were written by a skill
-older than v0.3.3, a Dependabot bump of the pin as well. Run connect again,
-on that branch: it adds the input to the job `install` and to the step
-`Check install`.
+`has no hugs.json`, `the showcase is of the type …` or `the showcase accepts
+contract N`: the hub is not ready for this version of the action, or
+`catalog-repository` names another kind of hub. Tell the user; the owner of
+the hub fixes it, the project changes nothing.
+
+The warning `Unexpected input(s) 'catalog-url'`, or `catalog-repository is
+required` in `link`: the areas were written by a skill older than v0.3.4, a Dependabot
+bump of the pin as well. Run connect again with `--catalog`, on that branch:
+it rewrites the areas of the channel.
+
+`links: not a link of the contract` or `links: not a JSON array`: a link step
+of another hub is of an older action, or the job `links` is of an older
+skeleton. Run the skill of that hub again, or replace the step `Merge the
+links` with the one of `templates/cd.hub.yml`.
 
 To publish a released tag again (the card after a change of the repository,
 or an older tag into the history): run the `Hubs` workflow by hand with the
@@ -153,7 +174,8 @@ What the hub promises, and what it doesn't; tell the user when it matters:
    only when the project publishes again (the `Hubs` workflow by hand, empty
    tag = latest stable release).
 2. What the record says about the neighbours is what the publisher passed at
-   the time of publishing; it may differ from the neighbour catalog (a
+   the time of publishing, facts without addresses (a link to the hub of the
+   run itself is dropped); it may differ from the neighbour catalog (a
    publish failed there, the neighbour was revoked). Publishing again fixes
    it.
 3. No data about a neighbour, no neighbour block: a missing link is not an
@@ -170,19 +192,12 @@ What the hub promises, and what it doesn't; tell the user when it matters:
 ## 5. Move a hub to a new card
 
 For an owner of the hub, when a version of the action changes the form of
-the card: the hub's check names the fix. From v0.3.3 the card is
-`schema: 1` with its link, and the card of v0.3.1 to v0.3.2, `schema: 2`,
-is refused. In a clone of the hub, rewrite the cards and the files of the
-history in place, without the network, then check, and hand the change to
-the owner as one commit with the new pin of the hub's check:
-
-```sh
-npx -y github:octomation/install-action#v0.3.3 rewrite --root . --catalog-url https://install.octolab.org
-npx -y github:octomation/install-action#v0.3.3 check --root . --catalog-url https://install.octolab.org
-```
-
-The installers keep their bytes. Its projects move to v0.3.3 before their
-next publication: run connect in each.
+the card: the hub's check names the fix. From v0.3.4 the card and the file of
+a version are of the Hugs contract 1 (`type`, `written_by`, `neighbors` as an
+array, no link and no commands), and the cards of earlier versions are
+refused as data of the previous contract. There is no rewrite: once the hub
+has moved to the contract (its `hugs.json`), each project publishes again
+with v0.3.4 or later; run connect in each.
 
 ## 6. Revoke
 
@@ -190,18 +205,15 @@ Only when an owner of the hub's organization asks, with their own `gh`
 (writing organization variables needs `admin:org`):
 
 ```sh
-node <this skill>/scripts/revoke.mjs <name>... --reason <text> [--hub <dir>] [--dry-run] [--no-push]
+node <this skill>/scripts/revoke.mjs <name>... --hub-repository <owner/name> --reason <text> [--hub <dir>] [--dry-run] [--no-push]
 ```
 
 `--hub` is a local clone of the hub; without it the script clones the hub
 into a temporary folder. `--dry-run` prints the plan (the change of
 `PUB_INSTALL`, the directories removed, the commit message) and writes
 nothing; without it the script acts. `--no-push` commits in the clone and
-does not push; a run without it pushes that commit. The extras of this
-channel: `--hub-repository <owner/name>`, the hub, `octolab/install` by
-default, and `--catalog-url URL`, the address of its site that its check
-holds the cards to, `https://install.octolab.org` for the default hub and
-required with any other `--hub-repository`.
+does not push; a run without it pushes that commit. `--hub-repository` is
+required: the hub the names leave, as the owner names it.
 
 It takes the names out of `PUB_INSTALL` and reads the variable back, then
 deletes `catalog/<name>/` and `history/<name>/` in one commit after the hub's
@@ -211,10 +223,10 @@ OK.
 
 ## Getting this skill
 
-From the skills hub `octolab/skills` as a plugin, once install-action
-publishes it there on a release; until then, copied from the action's
+From a skills hub as a plugin, once install-action publishes it there on a
+release; until then, copied from the action's
 repository at a tag into the agent's skills directory:
 
 ```sh
-d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.3 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.4 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
 ```

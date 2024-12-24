@@ -4,8 +4,8 @@
 // owner's own credentials (gh; the token needs to write the organization's
 // variables) and the owner's git.
 //
-//   node revoke.mjs <name>... --reason TEXT [--hub DIR] [--dry-run]
-//                   [--no-push] [--hub-repository OWNER/NAME] [--catalog-url URL]
+//   node revoke.mjs <name>... --hub-repository OWNER/NAME --reason TEXT
+//                   [--hub DIR] [--dry-run] [--no-push]
 //
 // In this order:
 //   1. the names leave PUB_INSTALL (PATCH, read back); a value is never
@@ -23,9 +23,8 @@
 // variable, the directories deleted, the commit message) and writes
 // nothing, on GitHub or in git. --no-push commits in the clone and stops
 // there: a run without it pushes that commit. --hub-repository names the
-// hub, octolab/install by default, and --catalog-url the address of its
-// site, which its check holds every card's link to: https://install.octolab.org
-// for the default hub, required for any other.
+// hub, the showcase the names are revoked from: the skill knows no hub of
+// its own.
 //
 // The installer a user already downloaded stays theirs: /<name> of
 // the hub answers nothing after the deploy.
@@ -88,19 +87,12 @@ const git = (dir, ...args) => {
   }
 }
 
-const HUB = 'octolab/install'
-const HUB_URL = 'https://install.octolab.org'
-
-export async function revoke({ names, reason, catalog = HUB, catalogUrl, hub, dryRun = false, push = true, env = process.env, log = console.log }) {
-  // the site of the default hub is known; another hub names its own
-  if (catalogUrl === undefined) {
-    if (catalog !== HUB) misuse(`--hub-repository ${catalog} needs --catalog-url URL, the https address of that hub's site, which its check holds every card to`)
-    catalogUrl = HUB_URL
-  }
+export async function revoke({ names, reason, catalog, hub, dryRun = false, push = true, env = process.env, log = console.log }) {
+  // the hub is named, never assumed
+  if (!catalog) misuse('--hub-repository OWNER/NAME: the hub the names are revoked from')
   if (!names.length || names.some((n) => !NAME.test(n))) misuse(`names: the names of the hub as arguments, such as maintainer; got ${names.map((n) => JSON.stringify(n)).join(' ') || 'none'}`)
   if (!reason || /[\r\n]/.test(reason)) misuse('--reason: one line, why the names are revoked; the commit keeps it')
   if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(catalog)) misuse(`--hub-repository ${catalog}: OWNER/NAME`)
-  if (!/^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?\/?$/.test(catalogUrl)) misuse(`--catalog-url ${catalogUrl}: the https address of the hub's site, with no path`)
   const org = catalog.split('/')[0]
   const api = apiOf(env)
 
@@ -168,7 +160,7 @@ export async function revoke({ names, reason, catalog = HUB, catalogUrl, hub, dr
       }
       // the hub may have moved since: the commit goes on top of it, checked again
       git(dir, 'rebase', '--quiet', 'origin/main')
-      const again = checkHub(dir, JSON.stringify(next), catalogUrl, env, log)
+      const again = checkHub(dir, JSON.stringify(next), env, log)
       if (again.status !== 0) fail(`the check of the hub refuses the hub without ${names.join(', ')}; the revoke commit stays local, not pushed:\n${again.output.trim()}`)
       git(dir, 'push', '--quiet', 'origin', 'main')
       log(`${catalog}: the revoke commit of an interrupted run is pushed now (${git(dir, 'rev-parse', '--short', 'HEAD')})`)
@@ -193,7 +185,7 @@ export async function revoke({ names, reason, catalog = HUB, catalogUrl, hub, dr
       return { changed: false }
     }
     git(dir, 'rm', '-r', '--quiet', ...paths)
-    const check = checkHub(dir, JSON.stringify(next), catalogUrl, env, log)
+    const check = checkHub(dir, JSON.stringify(next), env, log)
     if (check.status !== 0) {
       git(dir, 'reset', '--quiet', '--hard', 'HEAD')
       fail(`the check of the hub refuses the hub without ${names.join(', ')}; nothing committed:\n${check.output.trim()}`)
@@ -233,9 +225,9 @@ export function checkCommand(args, env, log) {
 }
 
 // checkHub runs the check of the hub, the command the hub runs before it
-// deploys, with the gate and the site given.
-export function checkHub(dir, gate, catalogUrl, env, log) {
-  const cmd = checkCommand(['check', '--root', dir, '--gate', 'required', '--catalog-url', catalogUrl], env, log)
+// deploys, with the gate given.
+export function checkHub(dir, gate, env, log) {
+  const cmd = checkCommand(['check', '--root', dir, '--gate', 'required'], env, log)
   const r = spawnSync(cmd[0], cmd[1], { env: { ...env, [VARIABLE]: gate }, encoding: 'utf8' })
   return { status: r.status, output: `${r.stdout || ''}${r.stderr || ''}` }
 }
@@ -251,11 +243,11 @@ function isMain() {
 
 if (isMain()) {
   const args = process.argv.slice(2)
-  const usage = 'usage: node revoke.mjs <name>... --reason TEXT [--hub DIR] [--dry-run] [--no-push] [--hub-repository OWNER/NAME] [--catalog-url URL]'
+  const usage = 'usage: node revoke.mjs <name>... --hub-repository OWNER/NAME --reason TEXT [--hub DIR] [--dry-run] [--no-push]'
   const opts = {}
   const names = []
   for (let i = 0; i < args.length; i++) {
-    if (['--reason', '--hub', '--hub-repository', '--catalog-url'].includes(args[i])) {
+    if (['--reason', '--hub', '--hub-repository'].includes(args[i])) {
       if (!args[i + 1] || args[i + 1].startsWith('--')) {
         console.error(`${args[i]} needs a value; ${usage}`)
         process.exit(2)
@@ -274,7 +266,7 @@ if (isMain()) {
     }
   }
   try {
-    await revoke({ names, reason: opts['--reason'], catalog: opts['--hub-repository'], catalogUrl: opts['--catalog-url'], hub: opts['--hub'], dryRun: Boolean(opts['--dry-run']), push: !opts['--no-push'] })
+    await revoke({ names, reason: opts['--reason'], catalog: opts['--hub-repository'], hub: opts['--hub'], dryRun: Boolean(opts['--dry-run']), push: !opts['--no-push'] })
   } catch (err) {
     if (!(err instanceof RevokeError)) throw err
     console.error(err.message)

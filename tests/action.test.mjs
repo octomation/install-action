@@ -63,7 +63,6 @@ async function action(inputs, env = {}) {
     RUNNER_TEMP: tmp,
     INPUT_TAG: TAG,
     'INPUT_CATALOG-REPOSITORY': CATALOG,
-    'INPUT_CATALOG-URL': 'https://install.octolab.org',
     'INPUT_GITHUB-TOKEN': 'source-token',
     'INPUT_DRY-RUN': 'false',
     ...Object.fromEntries(Object.entries(inputs).map(([k, v]) => [`INPUT_${k.toUpperCase()}`, v])),
@@ -79,8 +78,8 @@ async function action(inputs, env = {}) {
   return { ...r, outputs, summary: readFileSync(files.GITHUB_STEP_SUMMARY, 'utf8'), tmp }
 }
 
-// the links of the other hubs, as the job links of cd.hub.yml passes them
-const LINKS = JSON.stringify({ changelog: { url: 'https://kamil.samigullin.info/changelog/2026-12-03-hello-v1.2.3/', slogan: 'Says hello' } })
+// the links of the other channels, as the job links of cd.hub.yml passes them
+const LINKS = JSON.stringify([{ type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: TAG, notes: 'https://hello.example.org/changelog/v1.2.3/', slogan: 'Says hello' }])
 
 test('publish writes the outputs and the step summary', async () => {
   const r = await action({ token: 'catalog-token', ids: 'hello', links: LINKS })
@@ -93,9 +92,10 @@ test('publish writes the outputs and the step summary', async () => {
   assert.equal(r.outputs.version, TAG)
   assert.equal(r.outputs['catalog-commit'], gh.head().oid)
   assert.equal(r.outputs['catalog-tag'], undefined)
-  assert.equal(JSON.parse(gh.file('catalog/hello/index.json')).publisher, `octomation/install-action@v${VERSION}`)
+  assert.equal(JSON.parse(gh.file('catalog/hello/index.json')).written_by, `octomation/install-action@v${VERSION}`)
+  assert.deepEqual(JSON.parse(gh.file('catalog/hello/index.json')).neighbors, JSON.parse(LINKS))
   assert.doesNotMatch(r.stdout, /::warning::/)
-  assert.match(r.summary, /### octolab\/install\n\n\| Installer \| Release \| Decision \| Platforms \|/)
+  assert.match(r.summary, /### example\/install\n\n\| Installer \| Release \| Decision \| Platforms \|/)
   assert.match(r.summary, /\| catalog\/hello\/install\.sh \| v1\.2\.3 \| publish \| darwin\/amd64 /)
   assert.equal(readInstaller(gh.file('catalog/hello/install.sh')).generator, `octomation/install-action@v${VERSION}`)
   assert.match(gh.head().message, new RegExp(`\nPublisher: octomation/install-action@v${VERSION.replaceAll('.', '\\.')}$`))
@@ -130,9 +130,9 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   r = await action({ token: 't', 'catalog-repository': '' })
   assert.equal(r.status, 2)
   assert.match(r.stdout, /::error::publish needs the input\(s\): catalog-repository/)
-  r = await action({ token: 't', 'catalog-url': '' })
-  assert.equal(r.status, 2)
-  assert.match(r.stdout, /::error::publish needs the input\(s\): catalog-url/)
+  // catalog-url is no input any more: the showcase names its own site
+  r = await action({ token: 'catalog-token', ids: 'hello', 'catalog-url': 'https://install.example.org', 'dry-run': 'true' })
+  assert.equal(r.status, 0, r.stdout)
   r = await action({ token: 'catalog-token', ids: 'hello' }, { GITHUB_REPOSITORY_ID: '42' })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /::error::octomation\/hello has id \d+, but the workflow runs in repository 42/)
@@ -147,7 +147,7 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
 test('a catalog that does not admit the name fails the step with the command that admits it', async () => {
   const r = await action({ token: 'catalog-token', ids: 'hello', name: 'hello-refused' })
   assert.equal(r.status, 1, r.stdout)
-  assert.match(r.stdout, /^::error::octolab\/install does not admit hello-refused from octomation\/hello\. The owner of octolab admits it: .*gh api -X PATCH orgs\/octolab\/actions\/variables\/PUB_INSTALL .*Then run the job again\.$/m)
+  assert.match(r.stdout, /^::error::example\/install does not admit hello-refused from octomation\/hello\. The owner of example admits it: .*gh api -X PATCH orgs\/example\/actions\/variables\/PUB_INSTALL .*Then run the job again\.$/m)
   assert.equal(r.outputs.decision, undefined, 'a failure sets no outputs')
   assert.equal(gh.file('catalog/hello-refused/install.sh'), null)
 })

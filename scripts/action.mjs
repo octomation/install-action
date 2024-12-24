@@ -20,8 +20,8 @@ import { preview } from './preview.mjs'
 import { latestRelease, publish } from './publish.mjs'
 import { scriptPath } from './record.mjs'
 
-// VERSION is the action's own version, from package.json: the Publisher of
-// its commits and records, and the # generator: line of its installers,
+// VERSION is the action's own version, from package.json: written_by of its
+// records, the Publisher of its commits, and the # generator: line of its installers,
 // whatever ref the workflow pins (a tag, a commit, a branch). cd refuses a
 // tag that differs from it.
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
@@ -65,7 +65,7 @@ export async function main(env = process.env, deps = {}) {
   const command = input('command', env) || 'publish'
   const workspace = env.GITHUB_WORKSPACE || process.cwd()
   const at = (p) => (p ? (isAbsolute(p) ? p : resolve(workspace, p)) : '')
-  const publisher = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/install-action'}@v${VERSION}`
+  const writtenBy = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/install-action'}@v${VERSION}`
   try {
     const offline = fromEnv(env)
     if (offline) {
@@ -74,7 +74,7 @@ export async function main(env = process.env, deps = {}) {
     }
     switch (command) {
       case 'publish': {
-        const missing = ['token', 'catalog-repository', 'catalog-url'].filter((n) => !input(n, env))
+        const missing = ['token', 'catalog-repository'].filter((n) => !input(n, env))
         if (missing.length) throw new UsageError(`publish needs the input(s): ${missing.join(', ')}`)
         if (input('dist', env)) throw new UsageError('publish takes no dist since v0.3.1: the model is the one of .goreleaser.yml at the tag, checked against the assets and the checksums of the release; remove the input and the upload of dist')
         const dryRun = boolean('dry-run', env)
@@ -85,7 +85,6 @@ export async function main(env = process.env, deps = {}) {
             tag: tagOf(env),
             callerRepository: env.GITHUB_REPOSITORY,
             catalog: input('catalog-repository', env),
-            catalogUrl: input('catalog-url', env),
             repositoryId: env.GITHUB_REPOSITORY_ID,
             name: input('name', env),
             since: input('since', env),
@@ -95,7 +94,7 @@ export async function main(env = process.env, deps = {}) {
             ids: splitIds(input('ids', env)),
             links: input('links', env),
             dryRun,
-            publisher,
+            writtenBy,
           },
           deps,
         )
@@ -104,11 +103,11 @@ export async function main(env = process.env, deps = {}) {
         break
       }
       case 'link': {
-        // the link of this installer for the other hubs: no link, no file
+        // the link of this installer for the other channels: no link, no file
         const file = input('link-file', env)
         const r = await link(
           {
-            catalogUrl: input('catalog-url', env),
+            catalog: input('catalog-repository', env),
             repository: env.GITHUB_REPOSITORY,
             tag: tagOf(env),
             name: input('name', env),
@@ -136,9 +135,6 @@ export async function main(env = process.env, deps = {}) {
         break
       }
       case 'check': {
-        // the address publish needs, asked before the tag: a workflow that
-        // lacks it fails on its pull request, not after the release
-        if (!input('catalog-url', env)) throw new UsageError("check needs the input catalog-url: the https address of the catalog's site, such as https://install.octolab.org, the same as link and publish take; the card carries its link there")
         const r = await preview(
           {
             path: workspace,
@@ -154,7 +150,6 @@ export async function main(env = process.env, deps = {}) {
             versionCommand: input('version-command', env),
             notice: input('notice', env),
             catalog: input('catalog-repository', env),
-            catalogUrl: input('catalog-url', env),
             token: input('token', env),
             githubToken: input('github-token', env),
           },
@@ -186,7 +181,7 @@ export async function main(env = process.env, deps = {}) {
             name: input('name', env),
             ids: splitIds(input('ids', env)),
             since: input('since', env),
-            generator: publisher,
+            generator: writtenBy,
           },
           { env: { ...env, GITHUB_TOKEN: input('github-token', env) }, ...deps },
         )

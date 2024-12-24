@@ -1,55 +1,59 @@
-// The common core of a record, version 1: the fields every channel of the
-// hub writes with the same names, types and meaning, so that the records
-// of one project in four catalogs agree. Written from the common
-// specification of the OctoLab hubs, not imported: each action defines the
-// core in a file of its own and no channel includes another's. install narrows it in #Record of
-// install.cue: one profile, published, and icon as its only picture.
+// The core of a card, catalog/<key>/index.json, the same for the types
+// install, brew, vanity and skills; the project; the link to a neighbour;
+// the strings, the time and the key every file of the contract shares.
 //
-//   cue vet -c -d '#Core' schema/core.cue core-only.json
+// A card is checked with the definition of its type, which embeds #Core:
 //
-// #Core is closed: it checks a record without the fields of a channel. A
-// record of install is checked with #Record of install.cue.
+//   cue vet -c -d '#InstallRecord' schema/*.cue catalog/<key>/index.json
 //
-// Every key is required (name!): a value the action could not read is
-// null, never missing. What the action derives, and from where, is in
-// docs/content/hubs.md (https://install-action.octolab.org/hubs/); CUE
-// checks the shape and the rules between fields that one record shows.
-package install
+// A record holds facts, never addresses or commands: Hugs makes the pages
+// and the commands from the facts, the configuration of the showcase and
+// the lock of the family.
+package hugs
 
 import (
 	"encoding/hex"
+	"list"
 	"strings"
 	"time"
 )
 
 #Core: {
-	// The number of the channel's record schema.
-	schema!: int & >0
-	// published: written by publish in the publisher's workflow;
-	// derived: written by describe in the hub for an entity without a
-	// record of the new contract.
-	profile!: "published" | "derived"
+	// The number of the contract.
+	schema!: 1
+	// The type of the showcase the card lies in; the card of a type
+	// narrows it to its own.
+	type!: #Type
+	// published: written by publish in the workflow of the publisher;
+	// derived: written by describe in the showcase for a project without a
+	// record of this contract.
+	profile!: #Profile
 	// The GitHub id of the repository: who the record is about, through
 	// renames and transfers.
 	repository_id!: int & >0
 	// The current name of the repository.
 	repository!: #Repository
-	// The tag of the release, as git has it; its form is the channel's.
+	// The tag of the release, as git has it; its form is the type's.
 	tag!: =~"^[^\\s]+$" | null
 	// The commit the tag points to, after an annotated tag is dereferenced.
-	sha!: =~"^[0-9a-f]{40}$" | null
+	sha!: #SHA | null
 	// published_at of the GitHub release of the tag, in UTC to the second.
 	published_at!: #Time | null
 	// The slogan of the release: its name "<tag> — <Slogan>." less the tag
-	// and the final period; at most 48 characters.
-	slogan!: #Line & strings.MaxRunes(48) & !~"(^|[^.])\\.$" | null
+	// and the final period.
+	slogan!: #Slogan | null
 	links!: {
 		// https://github.com/<repository>/releases/tag/<tag>
 		release!: #URL | null
 	}
-	// The action and its version that wrote the record.
-	publisher!: =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+@v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
-	project!:   #Project
+	// Who wrote the record: the action and its version, or manual.
+	written_by!: #WrittenBy
+	project!:    #Project
+	// The channels of the same release into other showcases, as the
+	// publisher passed them: each type names the links it takes in its own
+	// record, at most one for a pair of type and showcase.
+	neighbors!: [...]
+	_neighbors: (#OnePerShowcase & {in: neighbors}).ok
 
 	// The tag goes into the URL percent-encoded: every byte of its UTF-8
 	// but A-Z a-z 0-9 . _ ~ - / is %XX, upper case.
@@ -81,9 +85,15 @@ import (
 	}
 }
 
+#Profile: "published" | "derived"
+
+// The action that wrote a record and its version, owner/repo@vX.Y.Z, or
+// manual for a record written by hand.
+#WrittenBy: "manual" | =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+@v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+
 #Project: {
-	// The name in the hub; its form is the channel's.
-	name!: string & !=""
+	// The key of the card in its showcase; its form is the type's.
+	name!: #Key
 	// The heading of README.md, cleaned; null for a generic heading.
 	title!: #Line | null
 	// The description of the repository less its leading emoji.
@@ -98,7 +108,7 @@ import (
 	// null when the topics declare the axis with an error.
 	kind!:   #Kind | null
 	theme!:  #Theme | null
-	family!: #Family | null
+	family!: #ProjectFamily | null
 	status!: #Status | null
 	// The flags of the repository.
 	archived!: bool
@@ -113,14 +123,56 @@ import (
 	}
 }
 
-// Axis values are open: any value of this form. The dictionaries of the
-// values in use are information only (docs/content/hubs.md).
-#AxisValue: =~"^[a-z0-9]+(-[a-z0-9]+)*$"
-#Kind:      #AxisValue
-#Theme:     #AxisValue
-#Family:    #AxisValue
+// Axis values are open: any value of this form.
+#AxisValue:     =~"^[a-z0-9]+(-[a-z0-9]+)*$"
+#Kind:          #AxisValue
+#Theme:         #AxisValue
+#ProjectFamily: #AxisValue
+
 // An archived project is declared by the Archived flag, never by status.
 #Status: #AxisValue & !="archived"
+
+// The key of a card: catalog/<key>/, history/<key>/. One segment, or
+// several joined by "/" (a vanity module such as kit/gears).
+#Key: =~"^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$"
+
+// ---------------------------------------------------------------------------
+// The link to a neighbour: what a channel of the same release into another
+// showcase tells, by the type of that showcase. Hugs makes its page and its
+// commands from the site of that showcase in the lock of the family.
+
+#RefCore: {
+	type!: #Type
+	// The showcase repository the channel publishes into, owner/repo.
+	showcase!: #Repository
+	// The key of the project in that showcase.
+	name!: #Key
+	// The version of the project in that channel when the link was written.
+	tag!: =~"^[^\\s]+$" | null
+}
+
+// Any link of the contract: what an action takes in links before it writes a
+// record. A record names the links its own type takes.
+#Neighbor: #InstallRef | #BrewRef | #VanityRef | #SkillsRef | #ChangelogRef
+
+#Neighbors: [...#Neighbor]
+
+// At most one link for a pair of type and showcase.
+#OnePerShowcase: {
+	in: [...]
+	ok: [for n in in {"\(n.type) \(n.showcase)"}] & list.UniqueItems()
+}
+
+// ---------------------------------------------------------------------------
+// The release note of a version, the changelog link its publication passed.
+
+#Notes: {
+	url!:    #URL
+	slogan!: #Line & strings.MaxRunes(48) | null
+}
+
+// ---------------------------------------------------------------------------
+// Strings and time.
 
 #Escape: {
 	in: string
@@ -137,6 +189,8 @@ import (
 
 #Repository: =~"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
 
+#SHA: =~"^[0-9a-f]{40}$"
+
 #Time: time.Format(time.RFC3339) & =~"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
 
 // https, a host, an optional port, a path of plain characters: no quotes,
@@ -147,6 +201,10 @@ import (
 // no white space but U+0020 and no controls. White space is Unicode
 // White_Space; Cc covers U+0009–U+000D and U+0085.
 #Line: string & !="" & !~"^ " & !~" $" & !~"  " & !~"[\\p{Cc}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}]"
+
+// What is new in a release: one line of at most 48 characters, without a
+// closing period; an ellipsis stays.
+#Slogan: #Line & strings.MaxRunes(48) & !~"(^|[^.])\\.$"
 
 // One token of 1 to 8 code points, none ASCII, a letter, a number, a
 // separator or a control.

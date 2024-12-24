@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 // The end-to-end run of the hub without the network, and the dry run the
 // catalog confirms: publish of the four installers of the hub on their tags
-// over an empty catalog (the state target), and the state v0.3.2 left (the
-// same catalog with cards of schema 2 and files of the history without
-// install), which rewrite takes back to target. The API answers from the snapshots of the core
-// (tests/fixtures/core/snapshots) with the topics of the target overlay;
-// what each release published, the assets with their digests and the
-// checksums file, is in tests/fixtures/publish/<name>; every commit is
-// written to a directory.
+// over a showcase with nothing but its hugs.json (the state target), and
+// the state the previous contract left (the same catalog as
+// install-action v0.3.3 wrote it), which check refuses. The API answers
+// from the snapshots of the core (tests/fixtures/core/snapshots) with the
+// topics of the target overlay; what each release published, the assets
+// with their digests and the checksums file, is in
+// tests/fixtures/publish/<name>; every commit is written to a directory.
 //
 //   node tests/hub.mjs OUT
 //
-// writes OUT/target/{catalog,history}/<name>/ (publish) and
-// OUT/v0.3.2/{catalog,history}/<name>/, and prints the commits and warnings.
+// writes OUT/target/{hugs.json,catalog,history} (publish), and prints the
+// commits and warnings.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -31,7 +31,8 @@ export const HUB = here('./fixtures/hub')
 export const EXAMPLES = join(HUB, 'examples')
 export const OVERLAY = JSON.parse(readFileSync(join(HUB, 'overlay-target.json'), 'utf8'))
 export const CATALOG = 'octolab/install'
-export const SITE = 'https://install.octolab.org'
+// hugs.json of the hub: a showcase of the type install
+export const HUGS = `${JSON.stringify({ schema: 1, type: 'install', site: 'https://install.octolab.org' }, null, 2)}\n`
 export const PUBLISHER = `octomation/install-action@v${VERSION}`
 export const PROJECTS = [
   { name: 'maintainer', repository: 'octomation/maintainer', tag: 'v0.6.2' },
@@ -53,16 +54,17 @@ const collect = () => {
 }
 
 // publishAll publishes the four installers into the catalog at root (a
-// working copy, empty or not) and returns the outputs and the lines of the
-// log per name.
+// working copy, empty or not; hugs.json is written when it has none) and
+// returns the outputs and the lines of the log per name.
 export async function publishAll(root, { cue = () => ensureCue(), links = {}, now = NOW } = {}) {
   mkdirSync(root, { recursive: true })
+  if (!existsSync(join(root, 'hugs.json'))) writeFileSync(join(root, 'hugs.json'), HUGS)
   const clients = offlineClients({ snapshots: SNAPSHOTS, witnesses: WITNESSES, overlay: OVERLAY, catalog: CATALOG, from: root, out: root, gate: GATE })
   const runs = []
   for (const p of PROJECTS) {
     const { lines, deps } = collect()
     const out = await publish(
-      { tag: p.tag, callerRepository: p.repository, repositoryId: String(p.id), catalog: CATALOG, catalogUrl: SITE, name: p.name, links: links[p.name] || '', publisher: PUBLISHER },
+      { tag: p.tag, callerRepository: p.repository, repositoryId: String(p.id), catalog: CATALOG, name: p.name, links: links[p.name] || '', writtenBy: PUBLISHER },
       { ...clients, ...deps, cue, now: () => now, runVersion: async () => ({ status: 'no-platform', output: '' }) },
     )
     runs.push({ name: p.name, out, lines })
@@ -70,30 +72,31 @@ export async function publishAll(root, { cue = () => ensureCue(), links = {}, no
   return { runs, messages: clients.catalogClient.state.messages }
 }
 
-// stateOfV032 writes at root the catalog of target as install-action
-// v0.3.1 to v0.3.2 left it: each card schema 2 without its link, each file
-// of the history without install; the installers and icons as they are.
-export function stateOfV032(root, target) {
+// statePrevious writes at root the catalog of target as install-action
+// v0.3.3 left it, the previous contract: each card with publisher for
+// written_by, no type and no neighbours, and its link; each file of the
+// history with publisher and the commands of its installer; the installers
+// and icons as they are.
+export function statePrevious(root, target) {
   rmSync(root, { recursive: true, force: true })
   cpSync(target, root, { recursive: true })
   for (const p of PROJECTS) {
     const card = join(root, 'catalog', p.name, 'index.json')
-    const { link, ...r } = JSON.parse(readFileSync(card, 'utf8'))
-    writeFileSync(card, canonical({ ...r, schema: 2 }))
+    const { type, written_by: publisher, neighbors, ...r } = JSON.parse(readFileSync(card, 'utf8'))
+    writeFileSync(card, canonical({ ...r, publisher, link: { url: `https://install.octolab.org/catalog/${p.name}/`, install: [] } }))
     const dir = join(root, 'history', p.name)
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
-      const { install, ...v } = JSON.parse(readFileSync(join(dir, f), 'utf8'))
-      writeFileSync(join(dir, f), canonical(v))
+      const { type: _, written_by, ...v } = JSON.parse(readFileSync(join(dir, f), 'utf8'))
+      writeFileSync(join(dir, f), canonical({ ...v, publisher: written_by, install: [] }))
     }
   }
 }
 
-// dryRun writes OUT/target and OUT/v0.3.2.
+// dryRun writes OUT/target.
 export async function dryRun(out) {
   const target = join(out, 'target')
   rmSync(target, { recursive: true, force: true })
   const published = await publishAll(target)
-  stateOfV032(join(out, 'v0.3.2'), target)
   return { published }
 }
 
@@ -109,6 +112,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const l of run.lines) if (/^(warning|notice):/.test(l)) console.log(`  ${l}`)
   }
   for (const m of r.published.messages) console.log(`commit:\n  ${m.split('\n').join('\n  ')}`)
-  console.log(`wrote ${join(resolve(out), 'target')} and ${join(resolve(out), 'v0.3.2')}`)
+  console.log(`wrote ${join(resolve(out), 'target')}`)
   if (!existsSync(join(resolve(out), 'target', 'catalog'))) process.exit(1)
 }

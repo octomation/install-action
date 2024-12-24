@@ -1,7 +1,7 @@
 // The publication against a fake GitHub over HTTP: the source release with
 // its assets, their digests and its checksums file, and its repository, the catalog's main branch and the
 // organization variable PUB_INSTALL shared with it, and every decision. The
-// record is checked with the real cue against schema/install.cue. The fake
+// record is checked with the real cue against the contract, schema/hugs/. The fake
 // answers 403 to, and keeps, any request to the catalog outside the action's
 // directory, its ref of main and its variables: after each test there must
 // be none.
@@ -18,7 +18,7 @@ import { readInstaller, render } from '../scripts/installer.mjs'
 import { compareVersions, diff, parseVersion, publish } from '../scripts/publish.mjs'
 import { inspectHistory } from '../scripts/history.mjs'
 import { canonical } from '../scripts/record.mjs'
-import { CATALOG, CONFIG, cue as realCue, DIST, FakeGitHub, fixtureModel, modelOf, registry, scratch, ICON, sha1, SOURCE, SOURCE_ID, TAG } from './fake.mjs'
+import { CATALOG, CONFIG, HUGS, cue as realCue, DIST, FakeGitHub, fixtureModel, modelOf, registry, scratch, ICON, sha1, SOURCE, SOURCE_ID, TAG } from './fake.mjs'
 
 // the release as GoReleaser publishes it: a file under the name of each
 // archive and the checksums file of their sums; no metadata
@@ -49,9 +49,8 @@ const opts = (o = {}) => ({
   tag: TAG,
   callerRepository: SOURCE,
   catalog: CATALOG,
-  catalogUrl: 'https://install.octolab.org',
   ids: ['hello'],
-  publisher: 'octomation/install-action@v0.1.0',
+  writtenBy: 'octomation/install-action@v0.1.0',
   ...o,
 })
 const deps = () => ({
@@ -62,9 +61,7 @@ const deps = () => ({
   wait: async () => {},
 })
 const run = (o, d = {}) => publish(opts(o), { ...deps(), ...d })
-// these runs pass no links: the warning about it is told by its own test
-const NO_LINKS = 'warning: links: none given; the record goes without neighbors'
-const warnings = () => logs.filter((l) => l.startsWith('warning: ') && l !== NO_LINKS)
+const warnings = () => logs.filter((l) => l.startsWith('warning: '))
 const RECORD = 'catalog/hello/index.json'
 const SCRIPT = 'catalog/hello/install.sh'
 const record = () => JSON.parse(gh.file(RECORD))
@@ -96,7 +93,7 @@ beforeEach(() => {
   gh.repos.clear()
   gh.repo(SOURCE)
   gh.commits.splice(1)
-  gh.commits[0].files = new Map([['dist/index.html', '<html></html>\n']])
+  gh.commits[0].files = new Map([['hugs.json', HUGS], ['dist/index.html', '<html></html>\n']])
   gh.variables = [registry()]
   gh.moveBeforeCommit = 0
   gh.onMove = null
@@ -133,12 +130,12 @@ test('a new installer: one commit with catalog/<name>/ of exactly the record, th
   assert.equal(i.version, TAG)
   assert.equal(i.generator, 'octomation/install-action@v0.1.0')
   assert.equal(i.since, TAG)
-  assert.deepEqual(files(), ['catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/install.sh', 'dist/index.html', 'history/hello/v1.2.3.json'], 'nothing else changes')
+  assert.deepEqual(files(), ['catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/install.sh', 'dist/index.html', 'history/hello/v1.2.3.json', 'hugs.json'], 'nothing else changes')
   assert.equal(JSON.parse(gh.file('history/hello/v1.2.3.json')).installer, 'catalog/hello/install.sh')
   assert.equal(gh.file('catalog/hello/icon.svg'), ICON, 'docs/public/icon.svg of the tag, as it is')
   assert.equal(gh.file('dist/index.html'), '<html></html>\n')
   assert.equal(gh.head().message, `chore(hello): install v1.2.3\n\nPlatforms: ${out.platforms}\nSource: octomation/hello@${META.commit}\nPublisher: octomation/install-action@v0.1.0`)
-  assert.ok(logs.includes(`octolab/install admits hello from octomation/hello (repository ${SOURCE_ID})`))
+  assert.ok(logs.includes(`example/install admits hello from octomation/hello (repository ${SOURCE_ID})`))
 })
 
 test('the checksums file comes from the release through the asset API, the token never reaches storage; the archives are not downloaded when GitHub gives their digests', async () => {
@@ -184,24 +181,24 @@ test('a rerun of the same release with the same action writes nothing', async ()
 
 test('the same release with a newer action replaces the installer', async () => {
   await run()
-  const out = await run({ publisher: 'octomation/install-action@v0.1.1' })
+  const out = await run({ writtenBy: 'octomation/install-action@v0.1.1' })
   assert.equal(out.decision, 'publish')
   assert.equal(installer().generator, 'octomation/install-action@v0.1.1')
 })
 
 test('the whole pair of the same release by a newer action is kept', async () => {
-  await run({ publisher: 'octomation/install-action@v0.2.0' })
+  await run({ writtenBy: 'octomation/install-action@v0.2.0' })
   const commits = gh.commits.length
-  const out = await run({ publisher: 'octomation/install-action@v0.1.0' })
+  const out = await run({ writtenBy: 'octomation/install-action@v0.1.0' })
   assert.equal(out.decision, 'unchanged')
   assert.equal(gh.commits.length, commits)
   assert.equal(installer().generator, 'octomation/install-action@v0.2.0')
-  assert.equal(record().publisher, 'octomation/install-action@v0.2.0', 'and its record')
+  assert.equal(record().written_by, 'octomation/install-action@v0.2.0', 'and its record')
   assert.ok(logs.includes('notice: catalog/hello holds the installer of v1.2.3 by octomation/install-action@v0.2.0, newer than octomation/install-action@v0.1.0; nothing to do'))
   // a since the project claims is not applied by the older action, and it says so
   gh.release(SOURCE, 'v1.0.0', retagged('v1.0.0'))
   logs.length = 0
-  const claimed = await run({ publisher: 'octomation/install-action@v0.1.0', since: 'v1.0.0' })
+  const claimed = await run({ writtenBy: 'octomation/install-action@v0.1.0', since: 'v1.0.0' })
   assert.equal(claimed.decision, 'unchanged')
   assert.equal(record().since, TAG)
   assert.ok(logs.includes('notice: catalog/hello holds the installer of v1.2.3 by octomation/install-action@v0.2.0, newer than octomation/install-action@v0.1.0; nothing to do. The input since v1.0.0 is not applied: publish v1.2.3 with octomation/install-action@v0.2.0 or a newer version to apply it'))
@@ -278,69 +275,84 @@ test('the same tag again rereads the record and the file of its version; listed_
   await assert.rejects(run(), /a tag is never moved/)
 })
 
-test('a card of schema 2 without history holds its layout too', async () => {
+// previous is a file of the previous contract, as install-action v0.3.3
+// wrote it: publisher for written_by, no type, the commands of its
+// installer
+const previous = (v, more = {}) => {
+  const { type, written_by: publisher, ...rest } = v
+  return canonical({ ...rest, publisher, ...more })
+}
+
+test('a card of the previous contract without history holds its layout too', async () => {
   await run()
-  // a card as v0.3.2 wrote it, of another layout, no history
-  const { link, ...old } = record()
-  gh.push({ [RECORD]: canonical({ ...old, schema: 2, layout: 'f'.repeat(64) }), 'history/hello/v1.2.3.json': null }, 'v0.3.2')
+  // a card as v0.3.3 wrote it, of another layout, no history
+  gh.push({ [RECORD]: previous({ ...record(), layout: 'f'.repeat(64) }, { link: { url: 'https://install.example.org/catalog/hello/' } }), 'history/hello/v1.2.3.json': null }, 'v0.3.3')
   await assert.rejects(run(), /catalog\/hello\/index\.json: v1\.2\.3 was published with layout f{64}, and this run makes layout [0-9a-f]{64}: the artifact of a version never changes/)
 })
 
-test('the file of each version carries the commands of its installer: the current one, or the saved one of its layout, with its tag', async () => {
-  const SITE = 'https://install.octolab.org'
-  const ways = (url, tag) => [
-    { id: 'curl', command: `curl -sSf ${url} | sh -s -- -b ~/.local/bin ${tag}` },
-    { id: 'wget', command: `wget -qO- ${url} | sh -s -- -b ~/.local/bin ${tag}` },
-  ]
-  await run()
-  assert.deepStrictEqual(JSON.parse(gh.file('history/hello/v1.2.3.json')).install, ways(`${SITE}/hello`, TAG))
-  assert.deepEqual(Object.keys(JSON.parse(gh.file('history/hello/v1.2.3.json'))).slice(-2), ['installer', 'install'])
+test('the file of each version names the path of its installer and no command: the current one, or the saved one of its layout', async () => {
+  await run({}, { now: () => new Date('2026-12-01T00:00:00Z') })
+  const v = JSON.parse(gh.file('history/hello/v1.2.3.json'))
+  assert.deepEqual(Object.keys(v), ['schema', 'type', 'profile', 'repository_id', 'tag', 'sha', 'published_at', 'listed_at', 'slogan', 'links', 'notes', 'written_by', 'platforms', 'layout', 'installer'])
+  assert.deepEqual([v.schema, v.type, v.profile, v.written_by, v.notes, v.installer], [1, 'install', 'published', 'octomation/install-action@v0.1.0', null, 'catalog/hello/install.sh'])
   const oldLayout = record().layout
   gh.release(SOURCE, 'v1.3.0', variant('v1.3.0', { wrap: false }))
   assert.equal((await run({ tag: 'v1.3.0' })).decision, 'publish')
-  // v1.2.3 moved to the saved installer of its layout, and its commands with it
-  assert.deepStrictEqual(JSON.parse(gh.file('history/hello/v1.2.3.json')).install, ways(`${SITE}/history/hello/install.${oldLayout}.sh`, TAG))
-  assert.deepStrictEqual(JSON.parse(gh.file('history/hello/v1.3.0.json')).install, ways(`${SITE}/hello`, 'v1.3.0'))
-  // an older tag of the old layout: the saved installer
-  gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
-  assert.equal((await run({ tag: 'v1.2.2' })).decision, 'history')
-  const v = JSON.parse(gh.file('history/hello/v1.2.2.json'))
-  assert.deepStrictEqual(v.install, ways(`${SITE}/${v.installer}`, 'v1.2.2'))
+  // v1.2.3 moved to the saved installer of its layout
+  assert.equal(JSON.parse(gh.file('history/hello/v1.2.3.json')).installer, `history/hello/install.${oldLayout}.sh`)
+  assert.equal(JSON.parse(gh.file('history/hello/v1.3.0.json')).installer, 'catalog/hello/install.sh')
+  for (const [p, bytes] of gh.head().files) if (p.startsWith('history/hello/v') || p === RECORD) assert.doesNotMatch(String(bytes), /curl|wget|https:\/\/install\./, p)
 })
 
-test('a catalog of v0.3.2, cards of schema 2 and files without install: the same tag again rewrites the card and every file, and keeps since', async () => {
-  gh.release(SOURCE, 'v1.0.0', retagged('v1.0.0'))
-  gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
-  await run({ since: 'v1.0.0' })
-  await run({ tag: 'v1.2.2' })
-  const now = { card: gh.file(RECORD), v123: gh.file('history/hello/v1.2.3.json'), v122: gh.file('history/hello/v1.2.2.json') }
-  const { link, ...card } = record()
-  const bare = (f) => {
-    const { install, ...v } = JSON.parse(gh.file(f))
-    return canonical(v)
-  }
-  gh.push({ [RECORD]: canonical({ ...card, schema: 2 }), 'history/hello/v1.2.3.json': bare('history/hello/v1.2.3.json'), 'history/hello/v1.2.2.json': bare('history/hello/v1.2.2.json') }, 'v0.3.2')
-  // an older tag over it refuses: the record stays, so it must be whole as it is
-  gh.release(SOURCE, 'v1.2.1', retagged('v1.2.1'))
-  await assert.rejects(run({ tag: 'v1.2.1' }), /catalog\/hello holds the record of v1\.2\.3, newer than v1\.2\.1, and the pair is not whole: catalog\/hello\/index\.json: a card of schema 2, which install-action v0\.3\.1 to v0\.3\.2 wrote; the card is schema 1 now, with its link: publish hello again, or rewrite the cards: install-action rewrite --root \. --catalog-url https:\/\/install\.octolab\.org/)
-  logs.length = 0
-  const out = await run()
-  assert.equal(out.decision, 'publish')
-  assert.deepEqual(warnings(), [], 'since stays: the pair was whole but its form')
-  assert.equal(record().since, 'v1.0.0')
-  assert.deepEqual({ card: gh.file(RECORD), v123: gh.file('history/hello/v1.2.3.json'), v122: gh.file('history/hello/v1.2.2.json') }, now, 'the bytes a publication of this version writes')
-})
-
-test('a card of another site than catalog-url is refused with both addresses, for the same tag, a newer and an older one', async () => {
+test('a catalog of the previous contract: an older tag is refused with the fix, and so is the same tag again while a file of its history is of that contract', async () => {
   gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
   await run()
-  const before = gh.file(RECORD)
-  const want = /^catalog\/hello\/index\.json: the card's link is of https:\/\/install\.octolab\.org, and this run publishes for https:\/\/get\.example\.org \(catalog-url\): a catalog is served at one site\. Pass catalog-url https:\/\/install\.octolab\.org as the catalog's other cards say, or, when the catalog has moved to https:\/\/get\.example\.org, rewrite its cards first: install-action rewrite --root \. --catalog-url https:\/\/get\.example\.org$/
-  await assert.rejects(run({ catalogUrl: 'https://get.example.org' }), (err) => err instanceof RefusedError && want.test(err.message))
-  await assert.rejects(run({ tag: 'v1.2.2', catalogUrl: 'https://get.example.org/' }), (err) => err instanceof RefusedError && want.test(err.message))
-  assert.equal(gh.file(RECORD), before, 'nothing written')
-  // the same site with a final slash is the same site
-  assert.equal((await run({ catalogUrl: 'https://install.octolab.org/' })).decision, 'unchanged')
+  await run({ tag: 'v1.2.2' })
+  const v122 = JSON.parse(gh.file('history/hello/v1.2.2.json'))
+  gh.push({ [RECORD]: previous(record(), { link: { url: 'https://install.example.org/catalog/hello/' } }), 'history/hello/v1.2.2.json': previous(v122, { install: [] }) }, 'v0.3.3')
+  gh.release(SOURCE, 'v1.2.1', retagged('v1.2.1'))
+  await assert.rejects(run({ tag: 'v1.2.1' }), /catalog\/hello holds the record of v1\.2\.3, newer than v1\.2\.1, and the pair is not whole: catalog\/hello\/index\.json: data of the previous contract: publish it again with an action of the new contract/)
+  await assert.rejects(run(), /history\/hello would not pass install-action check after this commit:\nhistory\/hello\/v1\.2\.2\.json: data of the previous contract/)
+  // once the history is of this contract, the same tag again writes the card anew
+  gh.push({ 'history/hello/v1.2.2.json': canonical(v122) }, 'migrated')
+  logs.length = 0
+  assert.equal((await run()).decision, 'publish')
+  assert.equal(record().written_by, 'octomation/install-action@v0.1.0')
+  assert.equal('link' in record(), false)
+})
+
+// --- hugs.json: the showcase takes this contract ---------------------------------------
+
+test('publish reads hugs.json of the showcase first: none, another type, a lower contract or not JSON is refused, and nothing is written', async () => {
+  const cases = [
+    [null, /^example\/install has no hugs\.json: it is not a showcase of the Hugs contract yet; its owner adds hugs\.json with the type install/],
+    ['{"schema": 1, "type": "brew", "site": "https://brew.example.org"}\n', /^example\/install\/hugs\.json: the showcase is of the type "brew", and install-action publishes to a showcase of the type install; check catalog-repository$/],
+    ['{"schema": 0, "type": "install", "site": "https://install.example.org"}\n', /^example\/install\/hugs\.json: schema 0 is not the number of a contract$/],
+    ['{"type": "install", "site": "https://install.example.org"}\n', /^example\/install\/hugs\.json: schema null is not the number of a contract$/],
+    ['not json', /^example\/install\/hugs\.json: not JSON/],
+    ['[]', /^example\/install\/hugs\.json: not a JSON object$/],
+  ]
+  for (const [bytes, want] of cases) {
+    gh.push({ 'hugs.json': bytes }, 'hugs.json')
+    await assert.rejects(run(), (err) => err instanceof RefusedError && want.test(err.message), String(bytes))
+    assert.equal(gh.file(RECORD), null)
+  }
+  // a showcase that accepts a newer contract takes this one
+  gh.push({ 'hugs.json': '{"schema": 2, "type": "install", "site": "https://install.example.org"}\n' }, 'hugs.json')
+  assert.equal((await run()).decision, 'publish')
+})
+
+test('a showcase of a lower contract than the action is refused, naming the move of Hugs', async () => {
+  const { showcaseProblem } = await import('../scripts/publish.mjs')
+  const { CONTRACT } = await import('../scripts/schema.mjs')
+  assert.equal(CONTRACT, 1)
+  // the rule, for the next number of the contract: a showcase of 1 against an action of 2
+  const at = (n, contract) => showcaseProblem(CATALOG, Buffer.from(JSON.stringify({ schema: n, type: 'install', site: 'https://install.example.org' })), contract)
+  assert.equal(at(1), null)
+  assert.equal(at(2), null)
+  assert.equal(at(2, 2), null)
+  assert.equal(at(1, 2), 'example/install/hugs.json: the showcase accepts contract 1, and this action writes contract 2: the showcase moves to a version of Hugs that accepts contract 2 first, then the job runs again')
+  assert.match(at(0.5), /schema 0\.5 is not the number of a contract/)
 })
 
 test('the same tag again with other inputs that change the artifact is refused', async () => {
@@ -382,10 +394,25 @@ test('an empty tag is the latest stable release of the repository: no draft, no 
   await assert.rejects(run({ tag: '' }), /octomation\/hello has no stable vX\.Y\.Z release to publish/)
 })
 
-test('no links is a warning, and the record goes without neighbors', async () => {
+test('the links become the neighbors of the record and the note of the version; the link to this showcase goes; a bad link writes nothing', async () => {
+  const links = [
+    { type: 'install', showcase: CATALOG, name: 'hello', tag: TAG, since: null, platforms: ['linux/amd64'] },
+    { type: 'brew', showcase: 'example/homebrew-tap', name: 'hello', tag: TAG, package: 'formula', service: false },
+    { type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: TAG, notes: 'https://hello.example.org/changelog/v1.2.3/', slogan: 'Says hello' },
+  ]
+  await run({ links: JSON.stringify(links) })
+  assert.deepStrictEqual(record().neighbors, links.slice(1))
+  assert.ok(logs.includes('links[0]: the link to example/install, the showcase of this run; dropped'))
+  assert.deepStrictEqual(JSON.parse(gh.file('history/hello/v1.2.3.json')).notes, { url: 'https://hello.example.org/changelog/v1.2.3/', slogan: 'Says hello' })
+  const commits = gh.commits.length
+  await assert.rejects(run({ links: JSON.stringify([links[1], links[1]]) }), /^Error: links\[1\]: a second link of type brew into example\/homebrew-tap/)
+  await assert.rejects(run({ links: JSON.stringify([{ ...links[1], url: 'https://brew.example.org/catalog/hello/' }]) }), /links\[0\]: not a link of the contract/)
+  assert.equal(gh.commits.length, commits, 'nothing written')
+})
+
+test('no links: the record goes with no neighbors', async () => {
   await run()
-  assert.ok(logs.includes(NO_LINKS))
-  assert.equal('neighbors' in record(), false)
+  assert.deepEqual(record().neighbors, [])
 })
 
 test('what the release lacks is refused before anything is written', async () => {
@@ -425,7 +452,7 @@ test('the configuration is read again on each run: unchanged, repair, history, r
   gh.release(SOURCE, 'v1.2.2', retagged('v1.2.2'))
   assert.equal((await run({ tag: 'v1.2.2' })).decision, 'history')
   gh.moveBeforeCommit = 2
-  assert.equal((await run({ publisher: 'octomation/install-action@v0.1.1' })).decision, 'publish')
+  assert.equal((await run({ writtenBy: 'octomation/install-action@v0.1.1' })).decision, 'publish')
   assert.equal(installer().generator, 'octomation/install-action@v0.1.1')
   assert.equal(configReads().length, 5)
 })
@@ -484,8 +511,6 @@ test('usage errors: the caller, the catalog, the name, the tag', async () => {
     [{ callerRepository: 'nope' }, /caller repository nope/],
     [{ catalog: 'a/b/c' }, /catalog-repository a\/b\/c/],
     [{ catalog: '' }, /catalog-repository is required/],
-    [{ catalogUrl: '' }, /^catalog-url is required: the https address of the catalog's site/],
-    [{ catalogUrl: 'https://install.octolab.org/catalog' }, /^catalog-url "https:\/\/install\.octolab\.org\/catalog": the https address of the catalog's site/],
     [{ name: 'A' }, /kebab-case/],
     [{ tag: 'main' }, /release tags look like vX\.Y\.Z/],
   ]) {
@@ -519,7 +544,7 @@ test('sha is the commit of the tag on GitHub', async () => {
 
 test('a name the catalog does not admit is refused with the command that admits it', async () => {
   gh.variables = [registry({ other: 1 })]
-  const re = /octolab\/install does not admit hello from octomation\/hello\. The owner of octolab admits it: id="\$\(gh api repos\/octomation\/hello -q \.id\)" && v="\$\(gh variable get PUB_INSTALL --org octolab\)" && .* gh api -X PATCH orgs\/octolab\/actions\/variables\/PUB_INSTALL -f value="\$v" && .*\. Then run the job again\.$/
+  const re = /example\/install does not admit hello from octomation\/hello\. The owner of example admits it: id="\$\(gh api repos\/octomation\/hello -q \.id\)" && v="\$\(gh variable get PUB_INSTALL --org example\)" && .* gh api -X PATCH orgs\/example\/actions\/variables\/PUB_INSTALL -f value="\$v" && .*\. Then run the job again\.$/
   await assert.rejects(run(), (err) => err instanceof RefusedError && re.test(err.message))
   await assert.rejects(run({ dryRun: true }), re)
   assert.equal(gh.commits.length, 1)
@@ -527,18 +552,18 @@ test('a name the catalog does not admit is refused with the command that admits 
 
 test('a name admitted for another repository is refused', async () => {
   gh.variables = [registry({ hello: SOURCE_ID + 1 })]
-  await assert.rejects(run(), /octolab\/install admits hello for another repository, not octomation\/hello; set the name input to another name/)
+  await assert.rejects(run(), /example\/install admits hello for another repository, not octomation\/hello; set the name input to another name/)
   assert.equal(gh.commits.length, 1)
 })
 
 test('without PUB_INSTALL the catalog admits nothing; the refusal starts the registry', async () => {
   gh.variables = [{ name: 'PUB_HELLO', value: 'hello=octomation/hello' }]
-  await assert.rejects(run(), /octolab\/install has no PUB_INSTALL shared with it, so it admits no installer\. If octolab has PUB_INSTALL, its owner shares it with the catalog: gh api -X PUT orgs\/octolab\/actions\/variables\/PUB_INSTALL\/repositories\/\$\(gh api repos\/octolab\/install -q \.id\)\. If it has none, the owner creates it with the first installer: id=.* gh api -X POST orgs\/octolab\/actions\/variables -f name=PUB_INSTALL .*-f visibility=selected -F "selected_repository_ids\[\]=\$cid" .*\. Then run the job again\.$/s)
+  await assert.rejects(run(), /example\/install has no PUB_INSTALL shared with it, so it admits no installer\. If example has PUB_INSTALL, its owner shares it with the catalog: gh api -X PUT orgs\/example\/actions\/variables\/PUB_INSTALL\/repositories\/\$\(gh api repos\/example\/install -q \.id\)\. If it has none, the owner creates it with the first installer: id=.* gh api -X POST orgs\/example\/actions\/variables -f name=PUB_INSTALL .*-f visibility=selected -F "selected_repository_ids\[\]=\$cid" .*\. Then run the job again\.$/s)
 })
 
 test('a broken PUB_INSTALL refuses with a fixed message that never shows its value', async () => {
   for (const [value, re] of [
-    ['{"hello": ', /PUB_INSTALL is not valid JSON; the owner of octolab fixes the variable$/],
+    ['{"hello": ', /PUB_INSTALL is not valid JSON; the owner of example fixes the variable$/],
     ['["hello"]', /PUB_INSTALL is not a JSON object of installer name to repository id/],
     [`{"hello": "${SOURCE_ID}"}`, /PUB_INSTALL holds a value that is not a repository id/],
   ]) {
@@ -557,10 +582,10 @@ test('the gate reads the pages of the variables with the catalog token until it 
 
 test('a gate that cannot be read refuses: nothing unchecked is written', async () => {
   for (const [status, re] of [
-    [401, /^octolab\/install: the token cannot read the organization variables shared with it \(401\); grant the App the repository permission Variables: read/],
+    [401, /^example\/install: the token cannot read the organization variables shared with it \(401\); grant the App the repository permission Variables: read/],
     [403, /\(403\); grant the App the repository permission Variables: read and mint the token without permission-\* inputs/],
-    [404, /^octolab\/install: the organization variables are not readable \(404\); the catalog must belong to an organization, with the App installed on it/],
-    [500, /^octolab\/install: the organization variables could not be read \(500\); run the job again$/],
+    [404, /^example\/install: the organization variables are not readable \(404\); the catalog must belong to an organization, with the App installed on it/],
+    [500, /^example\/install: the organization variables could not be read \(500\); run the job again$/],
   ]) {
     gh.variables = status
     await assert.rejects(run(), (err) => err instanceof RefusedError && re.test(err.message), String(status))
@@ -582,6 +607,7 @@ test('the record: the card of the repository, the release, its platforms and com
   const binaries = gh.file(SCRIPT).split('\n')[1].replace(/^# Installs (.*) from the GitHub releases of .*$/, '$1').split(', ').sort()
   assert.deepEqual(record(), {
     schema: 1,
+    type: 'install',
     profile: 'published',
     repository_id: SOURCE_ID,
     repository: SOURCE,
@@ -590,7 +616,7 @@ test('the record: the card of the repository, the release, its platforms and com
     published_at: '2026-12-03T10:20:30Z',
     slogan: 'Says hello',
     links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3' },
-    publisher: 'octomation/install-action@v0.1.0',
+    written_by: 'octomation/install-action@v0.1.0',
     project: {
       name: 'hello',
       title: 'Hello',
@@ -607,6 +633,7 @@ test('the record: the card of the repository, the release, its platforms and com
       upstream: null,
       license: 'MIT',
     },
+    neighbors: [],
     icon: 'icon.svg',
     since: TAG,
     platforms: out.platforms.split(' ').sort(),
@@ -616,16 +643,9 @@ test('the record: the card of the repository, the release, its platforms and com
     script: 'install.sh',
     version_command: null,
     notice: null,
-    link: {
-      url: 'https://install.octolab.org/catalog/hello/',
-      install: [
-        { id: 'curl', command: 'curl -sSf https://install.octolab.org/hello | sh -s -- -b ~/.local/bin' },
-        { id: 'wget', command: 'wget -qO- https://install.octolab.org/hello | sh -s -- -b ~/.local/bin' },
-      ],
-    },
   })
-  // in the order of the schema
-  assert.deepEqual(Object.keys(record()), ['schema', 'profile', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'publisher', 'project', 'icon', 'since', 'platforms', 'binaries', 'checksum', 'layout', 'script', 'version_command', 'notice', 'link'])
+  // in the order of the contract's example
+  assert.deepEqual(Object.keys(record()), ['schema', 'type', 'profile', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'written_by', 'project', 'neighbors', 'icon', 'since', 'platforms', 'binaries', 'checksum', 'layout', 'script', 'version_command', 'notice'])
   assert.deepEqual(warnings(), [], 'a whole card warns of nothing')
   assert.ok(gh.file(RECORD).includes('"emoji": "\\ud83d\\udc4b"'), 'everything past ASCII escaped')
   assert.ok(gh.file(RECORD).endsWith('}\n'))
@@ -736,16 +756,16 @@ test('a dry run logs the record and writes nothing', async () => {
   const out = await run({ dryRun: true })
   assert.equal(out.decision, 'publish')
   assert.equal(gh.commits.length, 1)
-  assert.ok(logs.some((l) => l.startsWith(`${RECORD}:\n+ {\n+   "schema": 1,\n+   "profile": "published",`)))
+  assert.ok(logs.some((l) => l.startsWith(`${RECORD}:\n+ {\n+   "schema": 1,\n+   "type": "install",\n+   "profile": "published",`)))
 })
 
 test('a record the schema refuses is never written', async () => {
   // a cue that refuses every record, as the schema would refuse a bug
   const cue = join(scratch('cue-'), 'cue')
   // it reads the configuration as the real one does
-  writeFileSync(cue, `#!/bin/sh\n[ "$1" = export ] && exec '${await realCue()}' "$@"\necho "#Record.publisher: invalid value" >&2\nexit 1\n`, { mode: 0o755 })
+  writeFileSync(cue, `#!/bin/sh\n[ "$1" = export ] && exec '${await realCue()}' "$@"\necho "#InstallRecord.written_by: invalid value" >&2\nexit 1\n`, { mode: 0o755 })
   const out = publish(opts(), { ...deps(), cue: async () => cue })
-  await assert.rejects(out, (err) => err instanceof RefusedError && err.message === 'the record of hello does not pass schema/install.cue:\n#Record.publisher: invalid value')
+  await assert.rejects(out, (err) => err instanceof RefusedError && err.message === 'the record of hello does not pass #InstallRecord of schema/hugs:\n#InstallRecord.written_by: invalid value')
   assert.equal(gh.commits.length, 1)
 })
 
@@ -754,7 +774,7 @@ test('a record the schema refuses is never written', async () => {
 test('the installer names no address: its bytes are the same whatever the catalog', async () => {
   await run()
   const here = gh.file(SCRIPT)
-  assert.doesNotMatch(here, /install\.octolab\.org|raw\.githubusercontent|octolab\/install/)
+  assert.doesNotMatch(here, /install\.octolab\.org|install\.example\.org|raw\.githubusercontent|octolab\/install|example\/install/)
   assert.equal(here, render(await fixtureModel(), { repository: SOURCE, name: 'hello', generator: 'octomation/install-action@v0.1.0' }), 'what render prints')
   // another catalog, of another organization
   const other = new FakeGitHub({ catalog: 'example/tools' })
@@ -785,13 +805,13 @@ test('the fake refuses and keeps a request to the catalog outside the directory'
   gh.violations.length = 0
 })
 
-test('a publication reads the ref, the variables and catalog/<name>/ and history/<name>/, and nothing else of the catalog', async () => {
+test('a publication reads the ref, hugs.json, the variables and catalog/<name>/ and history/<name>/, and nothing else of the catalog', async () => {
   gh.push({ 'dist/hello': '#!/bin/sh\n', 'catalog/hello-world/index.json': '{}\n', 'README.md': '# catalog\n' }, 'the hub\'s own files')
   await run()
   await run()
   const catalog = gh.requests.filter((r) => r.url.startsWith(`/repos/${CATALOG}`)).map((r) => new URL(`http://x${r.url}`).pathname.slice(`/repos/${CATALOG}`.length))
   assert.ok(catalog.length)
-  for (const path of catalog) assert.match(path, /^(\/git\/ref\/heads\/main|\/actions\/organization-variables|\/contents\/catalog\/hello(\/index\.json|\/install\.sh|\/icon\.svg)?|\/contents\/history\/hello(\/v\d+\.\d+\.\d+\.json|\/install\.[0-9a-f]{64}\.sh)?)$/, path)
+  for (const path of catalog) assert.match(path, /^(\/git\/ref\/heads\/main|\/contents\/hugs\.json|\/actions\/organization-variables|\/contents\/catalog\/hello(\/index\.json|\/install\.sh|\/icon\.svg)?|\/contents\/history\/hello(\/v\d+\.\d+\.\d+\.json|\/install\.[0-9a-f]{64}\.sh)?)$/, path)
   assert.equal(gh.file('dist/hello'), '#!/bin/sh\n', 'a file of the hub stays')
 })
 
@@ -802,7 +822,7 @@ test('a stray file in the directory is deleted in the commit that writes the pai
   logs.length = 0
   const out = await run()
   assert.equal(out.decision, 'publish')
-  assert.deepEqual(files(), ['catalog/hello-world/index.json', 'catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/install.sh', 'dist/index.html', 'history/hello/v1.2.3.json'])
+  assert.deepEqual(files(), ['catalog/hello-world/index.json', 'catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/install.sh', 'dist/index.html', 'history/hello/v1.2.3.json', 'hugs.json'])
   assert.ok(logs.includes('catalog/hello/thumb.png: deleted, a file the contract does not name'))
   assert.ok(logs.includes('catalog/hello/og/og.png: deleted, a file the contract does not name'))
   assert.ok(warnings().some((w) => /catalog\/hello is not a whole pair: catalog\/hello\/og\/og\.png: a file the contract does not name/.test(w)))
@@ -813,7 +833,7 @@ test('a stray file in the directory is deleted in the commit that writes the pai
 
 test('a file where the directory should be is refused', async () => {
   gh.push({ 'catalog/hello': 'x' })
-  await assert.rejects(run(), /octolab\/install: catalog\/hello is not a directory; a maintainer has to look at it/)
+  await assert.rejects(run(), /example\/install: catalog\/hello is not a directory; a maintainer has to look at it/)
 })
 
 // --- one owner of a name, the gate; then the pair -------------------------------------
@@ -838,7 +858,7 @@ test('a record of another repository id is replaced, even of a newer tag', async
   assert.equal(record().repository_id, SOURCE_ID)
   assert.equal(record().tag, TAG)
   assert.equal(installer().source, SOURCE)
-  assert.ok(logs.includes(`notice: catalog/hello holds the installer of ${OTHER} (repository 5); octolab/install admits hello for octomation/hello now, so this run replaces it`))
+  assert.ok(logs.includes(`notice: catalog/hello holds the installer of ${OTHER} (repository 5); example/install admits hello for octomation/hello now, so this run replaces it`))
 })
 
 test('a renamed or moved repository keeps its directory: the record holds its id', async () => {
@@ -908,10 +928,10 @@ test('a title written by hand into a record of the action is another record: the
 })
 
 test('a damaged pair of a newer action is written again, with a warning', async () => {
-  await run({ publisher: 'octomation/install-action@v0.2.0' })
+  await run({ writtenBy: 'octomation/install-action@v0.2.0' })
   gh.push({ 'catalog/hello/notes.md': 'x' }, 'a stray file')
   logs.length = 0
-  const out = await run({ publisher: 'octomation/install-action@v0.1.0' })
+  const out = await run({ writtenBy: 'octomation/install-action@v0.1.0' })
   assert.equal(out.decision, 'publish')
   assert.equal(installer().generator, 'octomation/install-action@v0.1.0')
   assert.equal(gh.file('catalog/hello/notes.md'), null)
@@ -933,7 +953,7 @@ test('a damaged pair under a newer tag fails: rerun the release of that tag', as
 test('the gate is read again at each attempt: one that changes between two refuses', async () => {
   gh.moveBeforeCommit = 1
   gh.onMove = () => (gh.variables = [registry({ hello: 5 })])
-  await assert.rejects(run(), /octolab\/install admits hello for another repository, not octomation\/hello/)
+  await assert.rejects(run(), /example\/install admits hello for another repository, not octomation\/hello/)
   assert.equal(gh.file(RECORD), null)
   const reads = gh.requests.filter((r) => r.url.startsWith(`/repos/${CATALOG}/actions/organization-variables`))
   assert.equal(reads.length, 2, 'once per attempt')
@@ -1003,7 +1023,7 @@ test('layouts A, B, A with B never published: the claim, the late B, the correct
     release('v1.1.0', B),
     (err) =>
       err instanceof RefusedError &&
-      err.message === 'octolab/install: the installer of v1.2.0 says it installs from v1.0.0, and v1.1.0 is of another layout: set the input since to v1.2.0, or to a release after v1.1.0 that you vouch for, and publish v1.2.0 again',
+      err.message === 'example/install: the installer of v1.2.0 says it installs from v1.0.0, and v1.1.0 is of another layout: set the input since to v1.2.0, or to a release after v1.1.0 that you vouch for, and publish v1.2.0 again',
   )
   assert.equal(gh.commits.length, commits)
   // the same tag again without a claim keeps the since it finds
