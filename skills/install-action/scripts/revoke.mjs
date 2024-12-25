@@ -1,27 +1,31 @@
 #!/usr/bin/env node
-// revoke takes names out of an install hub: the
-// owner asks the agent, the script works through the GitHub API with the
-// owner's own credentials (gh; the token needs to write the organization's
-// variables) and the owner's git.
+// revoke takes names out of an install hub: the owner asks the agent, the
+// script works with the owner's git.
 //
 //   node revoke.mjs <name>... --hub-repository OWNER/NAME --reason TEXT
 //                   [--hub DIR] [--dry-run] [--no-push]
 //
 // In this order:
-//   1. the names leave PUB_INSTALL (PATCH, read back); a value is never
-//      printed;
-//   2. in one commit of the hub: catalog/<name>/ (the record, install.sh,
+//   1. in one commit of the hub: catalog/<name>/ (the record, install.sh,
 //      icon.svg) and history/<name>/ are deleted; the check of the hub, the
-//      same command the hub runs before it deploys, passes first, with the
-//      new PUB_INSTALL; the message names what is revoked and why (the
-//      commit is the audit);
-//   3. the commit is pushed to main.
-// A second run finishes an interrupted one: a name already out of the
-// variable, or already out of the hub, is not an error. --hub takes a clone
-// of the hub, clean and on main; without it the hub is cloned into a
-// temporary directory. --dry-run prints the plan (the change of the
-// variable, the directories deleted, the commit message) and writes
-// nothing, on GitHub or in git. --no-push commits in the clone and stops
+//      same command the hub runs before it deploys, passes first; the
+//      message names what is revoked and why (the commit is the audit);
+//   2. the commit is pushed to main.
+// The gate PUB_INSTALL is not touched: it admits publishers by their
+// repository id, not names. Whether the publisher of a revoked name stays
+// admitted is the owner's separate decision: revoke prints the command that
+// removes its key, and does not run it; it stops every installer of that
+// repository, not only the revoked names. While the publisher stays
+// admitted, its next release publishes the name again. The line of the
+// name in ownership.yml stays: revoke does not free a name, no other
+// repository may claim it; removing its line does, a maintainer's commit.
+// A second run finishes an
+// interrupted one: a name already out of the hub is not an error, and the
+// publisher is read from the commit before the one that removed it. --hub
+// takes a clone of the hub, clean and on main; without it the hub is cloned
+// into a temporary directory. --dry-run prints the plan (the directories
+// deleted, the commit message, the note on the gate) and writes nothing, on
+// GitHub or in git. --no-push commits in the clone and stops
 // there: a run without it pushes that commit. --hub-repository names the
 // hub, the showcase the names are revoked from: the skill knows no hub of
 // its own.
@@ -29,13 +33,12 @@
 // The installer a user already downloaded stays theirs: /<name> of
 // the hub answers nothing after the deploy.
 //
-// The environment, for a dry run against a fake GitHub: GITHUB_API_URL,
-// GH_TOKEN (else `gh auth token`), INSTALL_ACTION_BIN (the check: a path to
+// The environment, for a dry run: INSTALL_ACTION_BIN (the check: a path to
 // bin/install-action.mjs; else npx of the commit of this skill's version,
 // read with git ls-remote, or of its tag without the network).
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -57,27 +60,6 @@ const misuse = (m) => {
   throw Object.assign(new RevokeError(m), { usage: true })
 }
 
-// api calls GitHub with the owner's token.
-function apiOf(env) {
-  const base = (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '')
-  let token = env.GH_TOKEN || env.GITHUB_TOKEN
-  if (!token) {
-    const r = spawnSync('gh', ['auth', 'token'], { encoding: 'utf8' })
-    token = r.status === 0 ? r.stdout.trim() : ''
-  }
-  if (!token) fail('no token: sign in with gh auth login, as an owner of the organization of the hub')
-  return async (method, path, body) => {
-    const res = await fetch(`${base}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', ...(body && { 'content-type': 'application/json' }) },
-      body: body && JSON.stringify(body),
-    })
-    if (res.status === 404 && method === 'GET') return null
-    if (!res.ok) fail(`${method} ${path}: HTTP ${res.status}`)
-    return res.status === 204 ? {} : res.json()
-  }
-}
-
 const git = (dir, ...args) => {
   try {
     return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -94,37 +76,8 @@ export async function revoke({ names, reason, catalog, hub, dryRun = false, push
   if (!reason || /[\r\n]/.test(reason)) misuse('--reason: one line, why the names are revoked; the commit keeps it')
   if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(catalog)) misuse(`--hub-repository ${catalog}: OWNER/NAME`)
   const org = catalog.split('/')[0]
-  const api = apiOf(env)
 
-  // 1. the variable
-  const variable = await api('GET', `/orgs/${org}/actions/variables/${VARIABLE}`)
-  let gate = {}
-  if (variable) {
-    try {
-      gate = JSON.parse(variable.value)
-    } catch {
-      fail(`${VARIABLE} of ${org} is not JSON; fix it by hand first (its value is not shown here)`)
-    }
-  }
-  const listed = names.filter((n) => Object.hasOwn(gate, n))
-  const next = Object.fromEntries(Object.entries(gate).filter(([n]) => !names.includes(n)))
-  if (!variable) log(`${VARIABLE} of ${org}: none; nothing to take out`)
-  else if (!listed.length) log(`${VARIABLE} of ${org}: admits none of ${names.join(', ')} already`)
-  else if (dryRun) log(`${VARIABLE} of ${org}: would take out ${listed.join(', ')}`)
-  else {
-    await api('PATCH', `/orgs/${org}/actions/variables/${VARIABLE}`, { name: VARIABLE, value: JSON.stringify(next) })
-    const back = await api('GET', `/orgs/${org}/actions/variables/${VARIABLE}`)
-    let now
-    try {
-      now = JSON.parse(back?.value)
-    } catch {
-      now = null
-    }
-    if (!now || names.some((n) => Object.hasOwn(now, n))) fail(`${VARIABLE} of ${org}: read back, it still admits a name; nothing committed, run again`)
-    log(`${VARIABLE} of ${org}: took out ${listed.join(', ')} (read back)`)
-  }
-
-  // 2. the hub
+  // 1. the hub
   let dir = hub
   let temp = null
   if (!dir) {
@@ -135,8 +88,7 @@ export async function revoke({ names, reason, catalog, hub, dryRun = false, push
   try {
     if (git(dir, 'status', '--porcelain')) fail(`${dir}: not clean; commit or stash first, nothing changed in git`)
     if (git(dir, 'rev-parse', '--abbrev-ref', 'HEAD') !== 'main') fail(`${dir}: not on main`)
-    // the clone is of the hub whose variable this run changes
-    // both ways: where it fetches from and where it pushes to, on GitHub
+    // the clone is of the hub named, both ways: where it fetches from and where it pushes to, on GitHub
     for (const [how, url] of [['fetches from', git(dir, 'remote', 'get-url', 'origin')], ['pushes to', git(dir, 'remote', 'get-url', '--push', '--all', 'origin')]]) {
       for (const u of url.split('\n').filter(Boolean)) if (!isHub(u, catalog, env)) fail(`${dir}: origin ${how} ${u}, not ${catalog} on github.com; nothing changed in git`)
     }
@@ -153,6 +105,12 @@ export async function revoke({ names, reason, catalog, hub, dryRun = false, push
     if (foreign.length) fail(`${dir}: main has ${foreign.length} commit(s) ahead of origin that are not this revoke; push or drop them first, nothing changed in git`)
     if (!dryRun && !ahead.length) git(dir, 'merge', '--quiet', '--ff-only', 'origin/main')
     const paths = names.flatMap((n) => [`catalog/${n}`, `history/${n}`]).filter((p) => existsSync(join(dir, p)))
+    if (!paths.length) {
+      // the names left the hub before: their publishers are read from the
+      // commit before the one that removed them
+      const { publishers, unknown } = publishersOf(dir, names, { before: true })
+      gateNote({ org, catalog, publishers, unknown, log })
+    }
     if (!paths.length && ahead.length) {
       if (!push) {
         log(`${catalog}: the revoke commit is in ${dir} already, not pushed (--no-push); run again without it to push`)
@@ -160,7 +118,7 @@ export async function revoke({ names, reason, catalog, hub, dryRun = false, push
       }
       // the hub may have moved since: the commit goes on top of it, checked again
       git(dir, 'rebase', '--quiet', 'origin/main')
-      const again = checkHub(dir, JSON.stringify(next), env, log)
+      const again = checkHub(dir, env, log)
       if (again.status !== 0) fail(`the check of the hub refuses the hub without ${names.join(', ')}; the revoke commit stays local, not pushed:\n${again.output.trim()}`)
       git(dir, 'push', '--quiet', 'origin', 'main')
       log(`${catalog}: the revoke commit of an interrupted run is pushed now (${git(dir, 'rev-parse', '--short', 'HEAD')})`)
@@ -170,27 +128,34 @@ export async function revoke({ names, reason, catalog, hub, dryRun = false, push
       log(`${catalog}: holds none of ${names.join(', ')}; nothing to commit`)
       return { changed: false }
     }
+    // the publishers of the names, by the records the hub holds: the gate
+    // admits them, and stays as it is
+    // a name that left the hub before is read from the commit before the
+    // one that removed it, the others from the clone
+    const { publishers, unknown } = mergePublishers(names.map((n) => publishersOf(dir, [n], { before: !paths.includes(`catalog/${n}`) && !paths.includes(`history/${n}`) })))
     const message = [
       `chore(${names.join(', ')}): revoke`,
       '',
       `${reason}`,
       '',
-      `Deleted: ${paths.join(', ')}; ${VARIABLE} no longer admits ${names.join(', ')}.`,
+      `Deleted: ${paths.join(', ')}.`,
       '',
       ...names.map((n) => `Revoked: ${n}`),
       `Publisher: octomation/install-action@v${version()} (revoke)`,
     ].join('\n')
     if (dryRun) {
       log(`${catalog}: would delete ${paths.join(', ')} in one commit, after the check of the hub (the clone as it is, not fetched)${push ? ', and push it' : ', not pushed (--no-push)'}; the message:\n${message.replace(/^/gm, '  ')}`)
+      gateNote({ org, catalog, publishers, unknown, log })
       return { changed: false }
     }
     git(dir, 'rm', '-r', '--quiet', ...paths)
-    const check = checkHub(dir, JSON.stringify(next), env, log)
+    const check = checkHub(dir, env, log)
     if (check.status !== 0) {
       git(dir, 'reset', '--quiet', '--hard', 'HEAD')
       fail(`the check of the hub refuses the hub without ${names.join(', ')}; nothing committed:\n${check.output.trim()}`)
     }
     git(dir, 'commit', '--quiet', '-m', message)
+    gateNote({ org, catalog, publishers, unknown, log })
     if (!push) {
       log(`${catalog}: deleted ${paths.join(', ')} in ${git(dir, 'rev-parse', '--short', 'HEAD')} in ${dir}, not pushed (--no-push); run again without it to push`)
       return { changed: true }
@@ -200,6 +165,114 @@ export async function revoke({ names, reason, catalog, hub, dryRun = false, push
     return { changed: true }
   } finally {
     if (temp) rmSync(temp, { recursive: true, force: true })
+  }
+}
+
+// publishersOf reads the publishers of the names: { publishers: [{ id,
+// repository, names }], one per repository_id, unknown: [names] }. A name's
+// record, else a file of its history, gives its repository_id: in the clone
+// as it is, or, with before, at the parent of the last commit that touched
+// the name's directories (the revoke that removed them). A name of which
+// nothing reads is unknown.
+export function publishersOf(dir, names, { before = false } = {}) {
+  const by = new Map()
+  const unknown = []
+  const quiet = (...args) => {
+    try {
+      return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    } catch {
+      return null
+    }
+  }
+  const idOf = (text) => {
+    try {
+      const r = JSON.parse(text)
+      return Number.isSafeInteger(r?.repository_id) && r.repository_id > 0 ? { id: r.repository_id, repository: typeof r.repository === 'string' ? r.repository : null } : null
+    } catch {
+      return null
+    }
+  }
+  for (const n of names) {
+    const paths = [`catalog/${n}/index.json`]
+    let read
+    if (before) {
+      const last = quiet('log', '-1', '--format=%H', '--', `catalog/${n}`, `history/${n}`)?.trim()
+      const rev = last ? `${last}^` : null
+      if (rev) paths.push(...(quiet('ls-tree', '--name-only', rev, `history/${n}/`) || '').split('\n').filter((f) => f.endsWith('.json')))
+      read = (p) => (rev ? quiet('show', `${rev}:${p}`) : null)
+    } else {
+      const h = join(dir, 'history', n)
+      if (existsSync(h)) paths.push(...readdirSync(h).filter((f) => f.endsWith('.json')).map((f) => `history/${n}/${f}`))
+      read = (p) => {
+        try {
+          return readFileSync(join(dir, p), 'utf8')
+        } catch {
+          return null
+        }
+      }
+    }
+    let found = null
+    for (const p of paths) {
+      const text = read(p)
+      found = text === null ? null : idOf(text)
+      if (found) break
+    }
+    if (!found) {
+      unknown.push(n)
+      continue
+    }
+    const p = by.get(found.id) ?? { id: found.id, repository: found.repository, names: [] }
+    p.names.push(n)
+    by.set(found.id, p)
+  }
+  return { publishers: [...by.values()], unknown }
+}
+
+// mergePublishers joins the results of publishersOf, one per repository_id.
+function mergePublishers(results) {
+  const by = new Map()
+  const unknown = []
+  for (const r of results) {
+    unknown.push(...r.unknown)
+    for (const p of r.publishers) {
+      const q = by.get(p.id)
+      if (q) q.names.push(...p.names)
+      else by.set(p.id, { ...p, names: [...p.names] })
+    }
+  }
+  return { publishers: [...by.values()], unknown }
+}
+
+// DEL is the jq program of the removal, the action's own (scripts/gate.mjs):
+// it fails unless the value is of the form, so it never writes over a
+// broken gate or one of both forms.
+const DEL = `if type=="object" and all(keys[]; test("^[1-9][0-9]*$")) and all(.[]; type=="string") then del(.[$id]) else error("${VARIABLE} is not in the form {\\"<repository id>\\": \\"owner/repo\\"}") end`
+
+// removal is the command that takes a repository out of the gate, read
+// back: the owner runs it, revoke never does.
+export function removal(org, id) {
+  return (
+    `v="$(gh variable get ${VARIABLE} --org ${org})" ` +
+    `&& v="$(printf '%s' "$v" | jq -ce --arg id ${id} '${DEL}')" ` +
+    `&& gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" ` +
+    `&& gh variable get ${VARIABLE} --org ${org} | jq -e '.["${id}"] == null'`
+  )
+}
+
+// gateNote says that the gate stays, what that means for the names, and how
+// its owner takes a publisher out if that is the decision.
+function gateNote({ org, catalog, publishers, unknown = [], log }) {
+  for (const p of publishers) {
+    const who = p.repository ?? 'the repository'
+    log(
+      `${VARIABLE} of ${org} is not changed: it admits publishers, not names, and ${who} (repository ${p.id}) stays admitted. ` +
+        `So ${p.names.join(', ')} can come back: the next release of ${who} publishes ${p.names.length > 1 ? 'them' : 'it'} again unless it drops its install step or its key is removed, and the line of ${p.names.length > 1 ? 'each' : 'it'} in ownership.yml stays: revoke does not free a name; removing its line does, a maintainer's commit. ` +
+        `If ${who} should publish no installer to ${catalog} any more, the owner of ${org} removes its key; this also stops every other installer of ${who}, not only ${p.names.join(', ')}: ` +
+        removal(org, p.id),
+    )
+  }
+  if (unknown.length) {
+    log(`${VARIABLE} of ${org} is not changed; the publisher of ${unknown.join(', ')} is not known here: no record or file of the history of ${unknown.length > 1 ? 'them' : 'it'} could be read, so no command to remove its key is given`)
   }
 }
 
@@ -225,10 +298,10 @@ export function checkCommand(args, env, log) {
 }
 
 // checkHub runs the check of the hub, the command the hub runs before it
-// deploys, with the gate given.
-export function checkHub(dir, gate, env, log) {
-  const cmd = checkCommand(['check', '--root', dir, '--gate', 'required'], env, log)
-  const r = spawnSync(cmd[0], cmd[1], { env: { ...env, [VARIABLE]: gate }, encoding: 'utf8' })
+// deploys; it reads no gate.
+export function checkHub(dir, env, log) {
+  const cmd = checkCommand(['check', '--root', dir], env, log)
+  const r = spawnSync(cmd[0], cmd[1], { env, encoding: 'utf8' })
   return { status: r.status, output: `${r.stdout || ''}${r.stderr || ''}` }
 }
 

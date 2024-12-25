@@ -6,7 +6,7 @@ description: Every input and output of the action, the commands check, link, pub
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/install-action@v0.3.4
+- uses: octomation/install-action@v0.4.0
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: example/install
@@ -16,7 +16,7 @@ description: Every input and output of the action, the commands check, link, pub
 
 | `command` | What it does |
 |:--|:--|
-| `check` | before the tag, on the working copy: prints the record the catalog would get, without the release fields, the axes and its warnings; refuses what would be wrong at the release |
+| `check` | before the tag, on the working copy: prints the record the catalog would get, without the release fields, the axes and its warnings; with `catalog-repository`, says where the name stands in the catalog's `ownership.yml`; refuses what would be wrong at the release |
 | `publish`, the default | publishes the installer of the release of the tag, its record, the project's icon and the file of the version to the catalog; an older tag only lists its version in the history |
 | `link` | prints the link the other hubs put into their records about this installer, one `#InstallRef`, and writes it to `link-file`; no link for a private repository or a tag the catalog does not install |
 | `render` | writes the installer to a file on the runner, and publishes nothing |
@@ -62,7 +62,7 @@ has an example.
 | Input | Default | |
 |:------|:--------|:--|
 | `command` | `publish` | `check`, `publish`, `link`, or `render` to write the installer to a file on the runner |
-| `token` | | publish: a token with contents write access to the catalog; it also reads `PUB_INSTALL`, the variable that admits names to it (Variables: read). check: when given with `catalog-repository`, only to read `PUB_INSTALL` |
+| `token` | | publish: a token with contents write access to the catalog; it also reads `PUB_INSTALL`, the variable that admits publishers to it by their repository id (Variables: read). check: when given with `catalog-repository`, only to read `PUB_INSTALL`, and `ownership.yml` when the public file is not readable |
 | `name` | repository name | the installer’s name, its directory `catalog/<name>/`: kebab-case, at most 64 characters |
 | `config` | | the path of the GoReleaser configuration in the repository, when it is not `.goreleaser.yml`, `.goreleaser.yaml`, `goreleaser.yml` or `goreleaser.yaml` |
 | `ids` | | comma-separated archive ids, when the release has two archives for one platform |
@@ -74,7 +74,7 @@ has an example.
 | `link-file` | | link: the file the link is written to, `.hub-links/<channel>.json`, such as `.hub-links/install.json`; no link, no file |
 | `dist` | | check only: the dist directory of `goreleaser release --snapshot`, whose archive for the runner runs `version-command`; render: a dist directory to render from. publish refuses it |
 | `repository` | `github.repository` | render: the repository of the release |
-| `catalog-repository` | | publish and link: the catalog, `owner/name`; required. link names it as the `showcase` of its ref; publish reads its `hugs.json` first. check: with `token`, the catalog whose admission it reads |
+| `catalog-repository` | | publish and link: the catalog, `owner/name`; required. link names it as the `showcase` of its ref; publish reads its `hugs.json` first and claims the name in its `ownership.yml`. check: the catalog whose `ownership.yml` it reads, and with `token`, whose admission |
 | `github-token` | `github.token` | a token that reads the release, the configuration and the repository |
 | `dry-run` | `false` | publish: decide and log the installer, write nothing |
 
@@ -113,7 +113,7 @@ Use the outputs in a later step:
 ```yaml
 - name: Publish the installer
   id: install
-  uses: octomation/install-action@v0.3.4
+  uses: octomation/install-action@v0.4.0
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: example/install
@@ -155,6 +155,7 @@ of it per name, `catalog/<name>/` and `history/<name>/`:
 
 ```text
 hugs.json                              the showcase: its contract, type and site (the catalog's)
+ownership.yml                          the installer names, one line per name: the repository it belongs to
 catalog/<name>/index.json              the record
 catalog/<name>/install.sh              the current installer
 catalog/<name>/icon.svg                the project's icon, when the record names it
@@ -163,7 +164,8 @@ history/<name>/install.<layout>.sh     the installer of an earlier layout, while
 ```
 
 A publication writes them and deletes anything else in the two
-directories, in one commit; `hugs.json` it only reads. `catalog/` and `history/` are reserved names of
+directories, in one commit, with the line of the name in `ownership.yml`
+when it claims the name; `hugs.json` it only reads. `catalog/` and `history/` are reserved names of
 the catalog, and hold only the directories of names: the check fails on a
 file directly under them, such as `catalog/README.md`. It reads and writes no other path of the catalog and no
 property of it, and holds no constant of a particular catalog. Where the
@@ -195,35 +197,65 @@ A name is kebab-case, lowercase letters and digits in words joined by `-`,
 at most 64 characters: `maintainer`, `go-tool`. It defaults to the
 repository name, lowercased, with every run of other characters as one `-`:
 `octopot/Sushi.App` is `sushi-app`. Which names a catalog can serve is the
-catalog’s rule, applied when its owner admits a name; the action reserves
-none.
+catalog’s rule; the action reserves none. A name belongs to one
+repository: the one whose record, and history, the catalog holds under it
+(see [The owner of a name](#the-owner-of-a-name)).
 
 ### The gate
 
-The catalog admits a name for one repository: the organization variable
+The catalog admits publishers, not names: the organization variable
 `PUB_INSTALL` of the catalog’s owner, shared with the catalog repository
-alone (`visibility: selected`), is a JSON object of installer name to GitHub
-repository id:
+alone (`visibility: selected`), is a JSON object of GitHub repository id to
+`owner/repo`:
 
 ```json
-{"maintainer": 325270885}
+{"325270885": "octomation/maintainer"}
 ```
 
 The catalog token reads it with
 `GET repos/<catalog>/actions/organization-variables`, which needs the App’s
-Variables: read, so the token is minted without `permission-*` inputs. A
-name is admitted when it maps to the id of the repository that runs the
-release; the id comes from `GET repos/<owner>/<repo>` and must be the
-workflow’s `GITHUB_REPOSITORY_ID`. Everything else refuses before anything
-is written: a name the variable lacks, a name of another id, no variable,
-a value that is not such an object, a token that can’t read it, an API that
-doesn’t answer. [Troubleshooting](/troubleshooting/#the-gate) quotes each
-message.
+Variables: read, so the token is minted without `permission-*` inputs. The
+repository that runs the release is admitted when its id is a key of the
+object; the id comes from `GET repos/<owner>/<repo>` and must be the
+workflow’s `GITHUB_REPOSITORY_ID`. That is the whole check. One key admits
+every installer of the repository. The value names the repository for the
+reader and decides nothing: repositories are renamed and moved, the id
+stays. A value that is not the caller’s current `owner/repo` is a notice
+with the command that updates it, never a refusal.
 
-The gate decides who owns a name. A record of another repository id in the
-directory is replaced by the repository the gate admits; a renamed or moved
-repository keeps its id, and with it its name. Set the `name` input when
-the repository name is taken or doesn’t fit:
+The gate fails closed. Everything else refuses before anything is written:
+an id the variable lacks, no variable, a value that is not such an object, a
+key that is not a repository id (a decimal integer, as a string), a value
+that is not an `owner/repo` string, a token that can’t read it, an API that
+doesn’t answer. A gate of the form before v0.4.0, installer name to
+repository id, is refused with the form it must have. The messages are fixed
+and never show a key or a value of the variable.
+[Troubleshooting](/troubleshooting/#the-gate) quotes each message.
+
+### The owner of a name
+
+An installer name belongs to one repository, the one its line of
+`ownership.yml` at the root of the catalog gives:
+
+```yaml
+maintainer: {"325270885": "octomation/maintainer"}
+```
+
+One line per name, sorted bytewise by name, each name once, nothing else:
+no comments, blank lines or indentation; LF line ends and a final newline;
+an empty file holds no names. The id decides, the label is for the reader.
+The first publication of a name claims it, its line in the same commit as
+the record; a maintainer reserves a name by adding its line by hand; only
+removing the line frees a name. `install-action check` holds the catalog
+to it: the file is there and parses, every name with records has a line,
+and the record and every file of the history carry the `repository_id` of
+the line; a line without records is a reservation. Publish refuses a name
+held by another repository id, and a record or a file of the history of
+another id: it never replaces another repository’s record or history
+([ownership.yml](/publish/#ownershipyml) has every case). The gate never
+reads the file. A renamed or moved repository keeps its id, and with it its
+name; publish writes the new `owner/repo` into its line. Set the `name`
+input when the repository name is taken or doesn’t fit:
 
 ```yaml
 with:
@@ -232,34 +264,31 @@ with:
   name: tool
 ```
 
-### Administering the registry
+### Administering the gate
 
 A variable and a commit cannot change together, and the variable has no
 conditional write, so its owner follows these rules:
 
-- One owner edits a registry at a time. The read-back at the end of each
-  command shows that the pair is there after the write; it does not make
-  two concurrent edits safe.
-- Before admitting a name in a catalog with rules of its own, the owner
-  checks the whole candidate value against the catalog, then writes it.
-- A registry changes only while no publication of the names it changes is
-  running and none can start: the owner sees that the project’s release
-  workflows are idle and, for a project he does not run himself, takes the
-  Releaser credentials from it first. The action reads the gate again on
-  each retry, which narrows what a slip can do and does not replace the
-  rule.
-- To end a publisher, in this order: stop and drain its publications as
-  above; a commit that removes `catalog/<name>/` and `history/<name>/`;
-  `install-action check` of `main` with
-  the candidate value of the variable in the environment; then the removal
-  of the name from the variable.
-- To give a name to another repository: the same, with the new id in the
-  candidate value; the new repository’s first publication replaces what is
-  left.
-
-If a publication slips between these steps, the catalog fails its check on
-that record until the record is taken over too; the procedure prevents it,
-nothing in the code can.
+- One owner edits the gate at a time. The read-back at the end of each
+  command shows that the id is there after the write; it does not make two
+  concurrent edits safe.
+- Admitting a repository admits every installer it publishes, under any
+  name that `ownership.yml` of the catalog does not give to another
+  repository.
+- To end a publisher: remove the key of its repository. That stops every
+  installer of the repository, not one name; its records stay until the
+  owner removes them. `revoke.mjs` of the skill takes names out of the
+  catalog and leaves the gate as it is: it prints the command that removes
+  the key, for the owner to decide. It leaves `ownership.yml` too: a revoke
+  does not free a name.
+- To give a name to another repository: take the record and the history of
+  the name out of the catalog first (`revoke.mjs`), then move its line in
+  `ownership.yml` to the new repository, or remove it to free the name,
+  a maintainer’s commit; then the new repository, admitted, publishes
+  under it.
+- To move the gate from the form before v0.4.0: write one key per
+  repository, its id, with its `owner/repo` as the value; the names leave
+  the variable.
 
 ## The commit
 
@@ -276,7 +305,8 @@ Publisher: octomation/install-action@v<version>
 
 `<commit>` is the commit the tag points to on GitHub, the record’s `sha`;
 `<version>` is the action’s own, from its `package.json`. It changes
-`catalog/<name>/` and `history/<name>/` and nothing else. A publication of
+`catalog/<name>/` and `history/<name>/`, and `ownership.yml` when it claims
+the name or writes its label again, and nothing else. A publication of
 a tag older than the record’s is `chore(<name>): list <tag>` and changes
 `history/<name>/` alone. The catalog gets no tag: one installer and one
 record per name, rewritten by each publication of a newer release, and a
@@ -376,8 +406,9 @@ record’s and its tag is not older than the record’s `since`; otherwise it
 names the installer of its layout in `history/<name>/`, whose `since` is no
 later than the tag. When a release changes the layout, the installer it
 replaces is kept for the versions the new one doesn’t install; installers
-of the same bytes are kept once, one no version uses is deleted, and the
-files of another repository id are deleted by the same commit.
+of the same bytes are kept once, and one no version uses is deleted. A
+file of another repository id is never deleted or replaced: it holds the
+name for that repository, and the publication is refused.
 
 The files of the previous contract, with `publisher` or `install`, are
 refused with the same fix as a card. A publication that would leave one in
@@ -432,7 +463,7 @@ pins the release it follows as a dev dependency:
 ```json
 {
   "devDependencies": {
-    "octomation-install-action": "github:octomation/install-action#v0.3.4"
+    "octomation-install-action": "github:octomation/install-action#v0.4.0"
   }
 }
 ```
@@ -440,15 +471,22 @@ pins the release it follows as a dev dependency:
 and runs the check the package ships before its deploy:
 
 ```sh
-PUB_INSTALL='…' GITHUB_TOKEN='…' npx install-action check --gate required
+GITHUB_TOKEN='…' npx install-action check
 ```
 
 ```text
-install-action check [--root DIR] [--gate required]
+install-action check [--root DIR]
 ```
 
-It checks every directory `catalog/<name>/` and `history/<name>/` under
-the root (`.` by default):
+It checks `ownership.yml` and every directory `catalog/<name>/` and
+`history/<name>/` under the root (`.` by default):
+
+- `ownership.yml` is there and parses; every name with a record or a
+  history has a line (`<name> has records but no line in ownership.yml`);
+  the record and every file of the history are of the repository id of
+  the line (`<path>: repository <id> does not hold <name>; ownership.yml
+  gives it to <owner/repo> (<id>)`); a line without records reserves the
+  name;
 
 - the directory holds `index.json` and `install.sh`, and `icon.svg`
   exactly when the record names it, nothing else;
@@ -468,12 +506,10 @@ the root (`.` by default):
   `repository_id`; a 404, another id, an error of the API or no network
   is a refusal: an installer that downloads from another repository is
   never served;
-- with `PUB_INSTALL` in the environment, every record is admitted for its
-  `repository_id`; `--gate required` fails without the
-  variable. An empty `PUB_INSTALL` is the same as none;
 - every file of `history/<name>/` is `<tag>.json`, which passes `#InstallVersion`,
   is named after its `tag` and has the record’s `repository_id`, or
-  `install.<layout>.sh`;
+  `install.<layout>.sh`; a file of another `repository_id` than the line
+  of the name is told once, by the check of `ownership.yml`;
 - the file of the record’s tag agrees with the record: `repository_id`,
   `tag`, `sha`, `published_at`, `slogan`, `links.release`, `notes` (of
   the record's first `changelog` neighbour with notes), `profile`,
@@ -496,28 +532,29 @@ the exit code is 1 when there is a problem. A pass prints one line on
 stdout:
 
 ```text
-4 record(s): each a whole pair, admitted by PUB_INSTALL
-4 record(s): each a whole pair; their admission is not checked: PUB_INSTALL is not set, and --gate required makes that a failure
+4 record(s): each a whole pair, each name of one repository
 ```
 
-The second is a pass without the gate, as on a pull request from a fork or
-on a maintainer’s machine: the line says what was left out. A deploy runs
-with `--gate required`.
-The check reads nothing else of the catalog, `hugs.json` included: the
+The check reads no organization variable: `PUB_INSTALL` admits publishers,
+and only publish reads it; the gate never reads `ownership.yml`. Since v0.4.0 the check takes no `--gate`; an old
+command line with it fails as an unknown option.
+The check reads nothing else of the catalog but `ownership.yml`, `hugs.json` included: the
 catalog's own build checks it; of the network, it reads the
 pinned `cue`, when the machine has no `cue` of that version, and the
 answers of GitHub above. `publish` runs the same functions on its
 directories as its commit would leave them, and confirms a rename
 the same way with their own API client, so what the catalog’s check
 refuses, the action has refused before its push. A catalog writes none of
-these rules itself; its own rules, its pages and its paths, apply when its
-owner admits a name.
+these rules itself; its own rules, its pages and its paths, are its
+owner's.
 
 The package also ships an example catalog, `examples/catalog/`, written by
 the action’s own tests from the fixture release and kept current by them,
-with the `PUB_INSTALL.json` that admits it and the `hugs.json` of the
-synthetic showcase `example/install`; `install-action check --root
-examples/catalog --gate required` passes with it, and asks GitHub nothing:
+with an example of the gate that admits its publisher, `PUB_INSTALL.json`
+(one key for both names; the check does not read it), its `ownership.yml`
+(both names, of the one repository), and the `hugs.json`
+of the synthetic showcase `example/install`; `install-action check --root
+examples/catalog` passes, and asks GitHub nothing:
 each installer downloads from its record’s repository. A catalog tests its
 build on it; it can’t make more examples by copying, since the check
 compares each installer with its record. Its two names, both of one
@@ -567,3 +604,13 @@ on. The catalog moves first, adding `hugs.json` and pinning v0.3.4 for its
 check; its projects publish again with v0.3.4, since `publish` refuses a
 catalog without `hugs.json`, and every card and version file of the
 previous contract fails the catalog's check until it is published again.
+
+v0.4.0 changes no number: the gate admits repositories by their id and
+holds no names, and the check reads no gate. No value of `PUB_INSTALL` is
+valid for both v0.3.4 and v0.4.0, so the switch is one step: the owner
+rewrites the variable together with moving every publisher's pin and the
+catalog's check pin, which drops `--gate`, to v0.4.0. After the rewrite
+v0.3.4 refuses with `PUB_INSTALL holds a value that is not a repository
+id`; before it, v0.4.0 refuses with `PUB_INSTALL: a key is not a
+repository id; …`. The [release note](/changelog/v0.4.0/) has the rewrite
+of the whole variable.

@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action.
 
+<Link href="/changelog/v0.4.0/" className="release-entry">
+  <span className="release-label">v0.4.0 · LATEST</span>
+  <h2>The gate admits repositories, not names.</h2>
+  <p><code>PUB_INSTALL</code> maps repository ids to <code>owner/repo</code>: one key admits a repository, whatever installers it publishes, and the gate holds no names.</p>
+  <p>An installer name belongs to the repository its line of the catalog's <code>ownership.yml</code> gives: the first publication claims it, <code>publish</code> refuses it for another, the check holds the records to the file and reads no gate, and <code>revoke.mjs</code> leaves the gate and the names to their owner. Breaking: it opens v0.4, and the catalog holds <code>ownership.yml</code> first.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.3.4/" className="release-entry">
-  <span className="release-label">v0.3.4 · LATEST</span>
+  <span className="release-label">v0.3.4 · STABLE</span>
   <h2>Facts only, by the contract of Hugs.</h2>
   <p>The card and the file of each version follow the Hugs contract 1: <code>type</code> and <code>written_by</code>, no link and no commands; <code>neighbors</code> is the array of the refs the link steps write.</p>
   <p><code>publish</code> reads the catalog’s <code>hugs.json</code> first; <code>catalog-url</code> and <code>rewrite</code> are gone, and <code>link</code> requires <code>catalog-repository</code>. Breaking within v0.3.</p>

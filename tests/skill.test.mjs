@@ -231,7 +231,7 @@ test('connect: cd.hub.yml from the skeleton with the areas of install, the job h
     assert.ok(cd.endsWith(`      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0\n\n${template('hub.job.yml').replaceAll('__JOB__', 'release')}`))
     assert.match(cd, /if: \$\{\{ !cancelled\(\) && needs\.release\.result == 'success' && startsWith\(github\.ref, 'refs\/tags\/'\) \}\}/)
     const ci = wf(dir, 'ci.yml')
-    assert.match(ci, /\n\n  hub-check:\n    name: Hubs\n[\s\S]*      # hub:check begin\n      # hub:check:install v1\n      - name: Check install\n        if: \$\{\{ !cancelled\(\) \}\}\n[\s\S]*          command: check\n          since: v0\.6\.2\n          version-command: tool version\n      # \/hub:check:install\n      # hub:check end\n$/)
+    assert.match(ci, /\n\n  hub-check:\n    name: Hubs\n[\s\S]*      # hub:check begin\n      # hub:check:install v1\n      - name: Check install\n        if: \$\{\{ !cancelled\(\) \}\}\n[\s\S]*          command: check\n          catalog-repository: example\/install\n          since: v0\.6\.2\n          version-command: tool version\n      # \/hub:check:install\n      # hub:check end\n$/)
     assert.ok(!/continue-on-error/.test(ci))
     const cfg = readFileSync(join(dir, '.goreleaser.yml'), 'utf8')
     assert.ok(!cfg.includes('include_meta') && !cfg.includes('renders the installer'))

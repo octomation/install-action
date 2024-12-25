@@ -1,17 +1,18 @@
 // The contract: #InstallRecord of schema/hugs/, the copy of the package of
 // Hugs, checked with the real cue on the card the action writes and on
 // cards it must refuse, the directory of a name, and the gate's reading of
-// PUB_INSTALL. A card of the previous contract is refused with the fix.
+// PUB_INSTALL, which admits publishers by their repository id. A card of the previous contract is refused with the fix.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
 import { layoutOf } from '../scripts/artifacts.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
 import { PACKAGE, SCHEMAS, vet } from '../scripts/schema.mjs'
-import { decide, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
+import { decide, gateOf, registration, removal, sharing, VARIABLE } from '../scripts/gate.mjs'
 import { render } from '../scripts/installer.mjs'
 import { canonical, cardOf, commands, compareInstaller, inspectPair, installRecord, pairProblems, recordPath, scriptPath, urlFits } from '../scripts/record.mjs'
 import { fixtureModel } from './fake.mjs'
@@ -29,34 +30,82 @@ test('cardOf reads the emoji and the text of a description', () => {
   assert.deepEqual(cardOf('ℹ️ Info'), { emoji: null, about: 'Info', dropped: 'ℹ️' }, 'a letter to Unicode is dropped')
 })
 
-test('PUB_INSTALL is a JSON object of name to repository id', () => {
+test('PUB_INSTALL is a JSON object of repository id to owner/repo, and admits by the id alone', () => {
   assert.equal(VARIABLE, 'PUB_INSTALL')
-  assert.deepEqual(registryOf('{"hello": 7}'), { registry: { hello: 7 } })
-  for (const value of ['', '{', 'null', '[]', '"x"', '{"hello": "7"}', '{"hello": 0}', '{"hello": 1.5}']) assert.ok(registryOf(value).error, value)
-  assert.deepEqual(decide({ hello: 7 }, { name: 'hello', repositoryId: 7 }), { admitted: true })
-  assert.deepEqual(decide({ hello: 7 }, { name: 'hello', repositoryId: 8 }), { admitted: false, why: 'taken' })
-  assert.deepEqual(decide({ hello: 7 }, { name: 'other', repositoryId: 7 }), { admitted: false, why: 'unknown' })
-  assert.deepEqual(decide({}, { name: 'toString', repositoryId: 7 }), { admitted: false, why: 'unknown' }, 'only own keys')
+  assert.deepEqual(gateOf('{"7": "octomation/hello"}'), { gate: { 7: 'octomation/hello' } })
+  assert.deepEqual(gateOf('{}'), { gate: {} })
+  const form = '; the gate is {"<repository id>": "owner/repo"}'
+  // it fails closed, with fixed messages
+  for (const value of ['', '{']) assert.equal(gateOf(value).error, `PUB_INSTALL is not valid JSON${form}`, value)
+  for (const value of ['null', '[]', '"x"', '7']) assert.equal(gateOf(value).error, `PUB_INSTALL is not a JSON object${form}`, value)
+  // the old form, installer name to id, is refused with the form
+  for (const value of ['{"hello": 7}', '{"0": "a/b"}', '{"07": "a/b"}', '{"-7": "a/b"}', '{"1.5": "a/b"}', '{"99999999999999999999": "a/b"}', '{" 7": "a/b"}']) {
+    assert.equal(gateOf(value).error, `PUB_INSTALL: a key is not a repository id${form}`, value)
+  }
+  for (const value of ['{"7": 7}', '{"7": "hello"}', '{"7": null}', '{"7": "a/b/c"}', '{"7": "a b/c"}', '{"7": ["a/b"]}']) {
+    assert.equal(gateOf(value).error, `PUB_INSTALL: a value is not an owner/repo string${form}`, value)
+  }
+  // admitted by the id; the value decides nothing, a mismatch only says so
+  assert.deepEqual(decide({ 7: 'octomation/hello' }, { repositoryId: 7, repository: 'octomation/hello' }), { admitted: true, renamed: false })
+  assert.deepEqual(decide({ 7: 'Octomation/Hello' }, { repositoryId: 7, repository: 'octomation/hello' }), { admitted: true, renamed: false })
+  assert.deepEqual(decide({ 7: 'octolab/old-name' }, { repositoryId: 7, repository: 'octomation/hello' }), { admitted: true, renamed: true })
+  assert.deepEqual(decide({ 7: 'octomation/hello' }, { repositoryId: 8, repository: 'octomation/hello' }), { admitted: false, renamed: false }, 'the value never admits')
+  assert.deepEqual(decide({}, { repositoryId: 'toString', repository: 'a/b' }), { admitted: false, renamed: false }, 'only own keys')
 })
 
-test('the registration reads, adds, writes the value back and reads it again, and never narrows the sharing', () => {
-  const cmd = registration({ catalog: 'octolab/install', name: 'hello', repository: 'octomation/hello' })
+const GUARD = 'if type=="object" and all(keys[]; test("^[1-9][0-9]*$")) and all(.[]; type=="string") then '
+const ELSE = ' else error("PUB_INSTALL is not in the form {\\"<repository id>\\": \\"owner/repo\\"}") end'
+
+test('the registration reads, adds the pair of the id, writes the value back and reads it again, and never narrows the sharing', () => {
+  const cmd = registration({ catalog: 'octolab/install', repository: 'octomation/hello' })
   assert.equal(
     cmd,
     `id="$(gh api repos/octomation/hello -q .id)" && v="$(gh variable get PUB_INSTALL --org octolab)" ` +
-      `&& v="$(printf '%s' "$v" | jq -ce --arg p hello --argjson id "$id" '. + {($p): $id}')" ` +
+      `&& v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r octomation/hello '${GUARD}. + {($id): $r}${ELSE}')" ` +
       `&& gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" ` +
-      `&& gh variable get PUB_INSTALL --org octolab | jq -e --arg p hello --argjson id "$id" '.[$p] == $id'`,
+      `&& gh variable get PUB_INSTALL --org octolab | jq -e --arg id "$id" '.[$id] != null'`,
   )
   // the first one creates the variable, which POST refuses when it exists
   assert.equal(
-    registration({ catalog: 'octolab/install', name: 'hello', repository: 'octomation/hello', first: true }),
+    registration({ catalog: 'octolab/install', repository: 'octomation/hello', first: true }),
     `id="$(gh api repos/octomation/hello -q .id)" && cid="$(gh api repos/octolab/install -q .id)" ` +
-      `&& v="$(jq -cn --arg p hello --argjson id "$id" '{($p): $id}')" ` +
+      `&& v="$(jq -cn --arg id "$id" --arg r octomation/hello '{($id): $r}')" ` +
       `&& gh api -X POST orgs/octolab/actions/variables -f name=PUB_INSTALL -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" ` +
-      `&& gh variable get PUB_INSTALL --org octolab | jq -e --arg p hello --argjson id "$id" '.[$p] == $id'`,
+      `&& gh variable get PUB_INSTALL --org octolab | jq -e --arg id "$id" '.[$id] != null'`,
   )
   assert.equal(sharing('octolab/install'), 'gh api -X PUT orgs/octolab/actions/variables/PUB_INSTALL/repositories/$(gh api repos/octolab/install -q .id)')
+  // the removal takes out the key of a repository, read back
+  assert.equal(
+    removal({ catalog: 'octolab/install', repositoryId: 7 }),
+    `v="$(gh variable get PUB_INSTALL --org octolab)" && v="$(printf '%s' "$v" | jq -ce --arg id 7 '${GUARD}del(.[$id])${ELSE}')" ` +
+      `&& gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" ` +
+      `&& gh variable get PUB_INSTALL --org octolab | jq -e '.["7"] == null'`,
+  )
+})
+
+test('the jq of the admission and the removal runs on a gate of the form only: never on the old form, null or a broken value', (t) => {
+  const jq = spawnSync('jq', ['--version'])
+  if (jq.error) return t.skip('no jq on this machine')
+  // the program as the command passes it, run by the shell like the owner's
+  const run = (cmd, value) => {
+    const program = /jq -ce (?:--arg id \S+ )?(?:--arg r \S+ )?'([^']+)'/.exec(cmd)[1]
+    return spawnSync('jq', ['-ce', '--arg', 'id', '7', '--arg', 'r', 'octomation/hello', program], { input: value, encoding: 'utf8' })
+  }
+  for (const cmd of [registration({ catalog: 'octolab/install', repository: 'octomation/hello' }), removal({ catalog: 'octolab/install', repositoryId: 7 })]) {
+    for (const value of ['{"hello": 1480960522}', 'null', '[]', '{"7": 7}', '{"1": "a/b", "hello": "a/b"}']) {
+      const r = run(cmd, value)
+      assert.notEqual(r.status, 0, `${value}: ${r.stdout}`)
+      assert.equal(r.stdout, '', value)
+      assert.match(r.stderr, /PUB_INSTALL is not in the form \{"<repository id>": "owner\/repo"\}/, value)
+    }
+  }
+  const add = run(registration({ catalog: 'octolab/install', repository: 'octomation/hello' }), '{"1": "a/b"}')
+  assert.equal(add.status, 0, add.stderr)
+  assert.deepEqual(JSON.parse(add.stdout), { 1: 'a/b', 7: 'octomation/hello' })
+  const del = run(removal({ catalog: 'octolab/install', repositoryId: 7 }), '{"1": "a/b", "7": "octomation/hello"}')
+  assert.equal(del.status, 0, del.stderr)
+  assert.deepEqual(JSON.parse(del.stdout), { 1: 'a/b' })
+  assert.deepEqual(JSON.parse(run(registration({ catalog: 'octolab/install', repository: 'octomation/hello' }), '{}').stdout), { 7: 'octomation/hello' })
 })
 
 test('urlFits: a URL of the schema that the URL parser reads with a host', () => {

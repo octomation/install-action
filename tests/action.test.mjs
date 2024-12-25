@@ -9,9 +9,11 @@ import { after, afterEach, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { escape, VERSION } from '../scripts/action.mjs'
+import { annotation, attentionBlock } from '../scripts/attention.mjs'
+import { registration } from '../scripts/gate.mjs'
 import { readInstaller } from '../scripts/installer.mjs'
 import { compareVersions } from '../scripts/publish.mjs'
-import { CATALOG, DIST, FakeGitHub, PROJECT, registry, SOURCE, SOURCE_ID, TAG, scratch, publishedFiles } from './fake.mjs'
+import { CATALOG, DIST, FakeGitHub, PROJECT, gateVariable, SOURCE, SOURCE_ID, TAG, scratch, publishedFiles } from './fake.mjs'
 
 const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
@@ -24,7 +26,8 @@ before(async () => {
   gh = new FakeGitHub()
   gh.release(SOURCE, TAG, releaseFiles())
   gh.repo(SOURCE)
-  gh.variables = [registry({ hello: SOURCE_ID, 'hello-dist': SOURCE_ID })]
+  // one key admits the repository, whatever installers it publishes
+  gh.variables = [gateVariable()]
   api = await gh.listen()
 })
 after(() => gh.close())
@@ -94,7 +97,8 @@ test('publish writes the outputs and the step summary', async () => {
   assert.equal(r.outputs['catalog-tag'], undefined)
   assert.equal(JSON.parse(gh.file('catalog/hello/index.json')).written_by, `octomation/install-action@v${VERSION}`)
   assert.deepEqual(JSON.parse(gh.file('catalog/hello/index.json')).neighbors, JSON.parse(LINKS))
-  assert.doesNotMatch(r.stdout, /::warning::/)
+  assert.doesNotMatch(r.stdout, /^::warning/m)
+  assert.doesNotMatch(r.summary, /Needs attention/)
   assert.match(r.summary, /### example\/install\n\n\| Installer \| Release \| Decision \| Platforms \|/)
   assert.match(r.summary, /\| catalog\/hello\/install\.sh \| v1\.2\.3 \| publish \| darwin\/amd64 /)
   assert.equal(readInstaller(gh.file('catalog/hello/install.sh')).generator, `octomation/install-action@v${VERSION}`)
@@ -144,12 +148,59 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   assert.equal(escape('a%b\nc'), 'a%25b%0Ac')
 })
 
-test('a catalog that does not admit the name fails the step with the command that admits it', async () => {
-  const r = await action({ token: 'catalog-token', ids: 'hello', name: 'hello-refused' })
-  assert.equal(r.status, 1, r.stdout)
-  assert.match(r.stdout, /^::error::example\/install does not admit hello-refused from octomation\/hello\. The owner of example admits it: .*gh api -X PATCH orgs\/example\/actions\/variables\/PUB_INSTALL .*Then run the job again\.$/m)
-  assert.equal(r.outputs.decision, undefined, 'a failure sets no outputs')
-  assert.equal(gh.file('catalog/hello-refused/install.sh'), null)
+test('a catalog that does not admit the repository fails the step with the command that admits it', async () => {
+  const before = gh.variables
+  gh.variables = [gateVariable({ 1: 'octomation/other' })]
+  try {
+    const r = await action({ token: 'catalog-token', ids: 'hello', name: 'hello-refused' })
+    assert.equal(r.status, 1, r.stdout)
+    assert.match(r.stdout, new RegExp(`^::error::example/install does not admit octomation/hello \\(repository ${SOURCE_ID}\\)\\. The owner of example admits it: .*gh api -X PATCH orgs/example/actions/variables/PUB_INSTALL .*Then run the job again\\.$`, 'm'))
+    assert.equal(r.outputs.decision, undefined, 'a failure sets no outputs')
+    assert.equal(gh.file('catalog/hello-refused/install.sh'), null)
+  } finally {
+    gh.variables = before
+  }
+})
+
+test('a warning is an annotation with its topic and a bullet of Needs attention, first in the summary', async () => {
+  const before = gh.variables
+  gh.variables = [gateVariable({ [SOURCE_ID]: 'octolab/old-name' })]
+  try {
+    const r = await action({ token: 'catalog-token', ids: 'hello', 'dry-run': 'true' })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const command = registration({ catalog: CATALOG, repository: SOURCE })
+    const message = `PUB_INSTALL admits repository ${SOURCE_ID} under another owner/repo than ${SOURCE}; the value only names the repository for the reader, the owner of example may update it: ${command}`
+    assert.ok(r.stdout.split('\n').includes(`::warning title=PUB_INSTALL::${escape(message)}`), r.stdout)
+    assert.ok(r.summary.startsWith(`### Needs attention\n\n- **PUB_INSTALL**: PUB_INSTALL admits repository ${SOURCE_ID} `), r.summary)
+    assert.ok(r.summary.includes(`may update it: \`${command}\`\n\n### example/install\n\n| Installer |`), 'the command as a code span, the table after the block')
+  } finally {
+    gh.variables = before
+  }
+})
+
+test('a notice that only informs stays out of the summary block', async () => {
+  const r = await action({ token: 'catalog-token', ids: 'hello', tag: 'v1.2.4-rc.1' })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^::notice::v1\.2\.4-rc\.1 is a prerelease: the installer installs stable releases only, nothing to publish$/m)
+  assert.doesNotMatch(r.summary, /Needs attention/)
+  assert.match(r.summary, /^### example\/install\n/)
+})
+
+test('a command with no table of its own writes the block of its warnings alone', async () => {
+  // check: the version command is not run without a dist
+  const r = await action({ command: 'check', ids: 'hello', 'version-command': 'hello --version' })
+  assert.match(r.stdout, /^::warning title=install-action::/m, r.stdout)
+  assert.match(r.summary, /^### Needs attention\n\n- \*\*install-action\*\*: /)
+})
+
+test('annotations escape their data and the title; the block keeps a command whole', () => {
+  assert.equal(annotation('warning', 'a%b\r\nc: d, e', 'PUB:X,Y%'), '::warning title=PUB%3AX%2CY%25::a%25b%0D%0Ac: d, e')
+  assert.equal(annotation('notice', 'nothing to do'), '::notice::nothing to do')
+  assert.equal(
+    attentionBlock([{ title: 'install-action', message: 'run <it> *now*: echo `x`', command: 'echo `x`' }, { title: 'T', message: 'set the input', command: 'gh x' }]),
+    '### Needs attention\n\n- **install-action**: run \\<it\\> \\*now\\*: `` echo `x` ``\n- **T**: set the input `gh x`\n\n',
+  )
+  assert.equal(attentionBlock([]), '')
 })
 
 test('the version of the action is its newest release, or the next one', () => {

@@ -11,7 +11,7 @@ maintainers check what their GoReleaser configuration gives before a
 release; catalog maintainers read the installer of any published release.
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.4 render --config .goreleaser.yml --tag v0.6.1
+npx --yes github:octomation/install-action#v0.4.0 render --config .goreleaser.yml --tag v0.6.1
 ```
 
 It needs Node.js 22 or later and no install: `npx` runs the release from
@@ -48,7 +48,7 @@ value as `--flag value` or `--flag=value`.
 Before any GoReleaser run, in the project’s checkout:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.4 render --config .goreleaser.yml --tag v0.6.1 -o install.sh
+npx --yes github:octomation/install-action#v0.4.0 render --config .goreleaser.yml --tag v0.6.1 -o install.sh
 sh install.sh -h
 ```
 
@@ -69,7 +69,7 @@ After any GoReleaser run, a snapshot too:
 
 ```bash
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.3.4 render --dist dist -o install.sh
+npx --yes github:octomation/install-action#v0.4.0 render --dist dist -o install.sh
 ```
 
 The command reads `dist/config.yaml`, the configuration as GoReleaser ran
@@ -94,7 +94,7 @@ archive held against the release’s assets and the sums of its checksums
 file. The release needs no `include_meta`:
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.3.4 \
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/install-action#v0.4.0 \
   render --release v0.6.1 --repository octomation/maintainer
 ```
 
@@ -107,7 +107,7 @@ repository when it is not one of the names GoReleaser looks for.
 
 It is the script a publication writes, byte for byte, but for two lines:
 the action writes its version into `# generator:`,
-`octomation/install-action@v0.3.4`, where the command writes
+`octomation/install-action@v0.4.0`, where the command writes
 `octomation/install-action`, and a publication’s `SINCE` may reach back
 further than the tag, where the command takes `--since` or the tag.
 [What the installer does](/installer/#the-header) shows one.
@@ -121,7 +121,7 @@ empty, the latest stable release of `repository`), and publishes nothing:
 ```yaml
 - name: Render the installer
   id: render
-  uses: octomation/install-action@v0.3.4
+  uses: octomation/install-action@v0.4.0
   with:
     command: render
     dist: dist
@@ -148,14 +148,16 @@ releases the action.
 ## Check a catalog
 
 ```text
-install-action check [--root DIR] [--gate required]
+install-action check [--root DIR]
 ```
 
 checks the records of a catalog checkout: every `catalog/<name>/` holds
 `index.json` and `install.sh`, and `icon.svg` when the record names it;
 the record passes `#InstallRecord` of the schema package in `schema/hugs/`,
-the icon is one a hub takes, the record agrees with its installer, and,
-with `PUB_INSTALL` in the environment, is admitted. A card or a version
+the icon is one a hub takes, and the record agrees with its installer. A
+name belongs to one repository, the one its line of `ownership.yml` gives:
+the file must be there and parse, every name with records has a line, and
+the record and the files of its history carry the id of that line. A card or a version
 file of the previous contract, as v0.3.3 and earlier wrote it, is refused
 with the fix. Every `history/<name>/` belongs to a record: each version
 file passes `#InstallVersion`, the file of the record’s tag agrees with the
@@ -163,11 +165,11 @@ record, and each version’s installer exists and installs it. An installer
 that downloads from another name than the record’s `repository` passes only
 when GitHub confirms it is the same repository, so the check asks the API,
 with `GITHUB_TOKEN` or `GH_TOKEN` when set. The check reads no `hugs.json`
-and names no address. [The check](/reference/#the-check) has every rule.
+and no organization variable, and names no address. [The check](/reference/#the-check) has every rule.
 
 ```bash
-PUB_INSTALL="$(gh variable get PUB_INSTALL --org <owner>)" GITHUB_TOKEN="$(gh auth token)" \
-  npx --yes github:octomation/install-action#v0.3.4 check --root . --gate required
+GITHUB_TOKEN="$(gh auth token)" \
+  npx --yes github:octomation/install-action#v0.4.0 check --root .
 ```
 
 ## Preview a project
@@ -187,7 +189,7 @@ note for a value no project uses yet), and its warnings.
 [The hubs](/hubs/#three-commands) has what it refuses.
 
 ```bash
-npx -y github:octomation/install-action#v0.3.4 preview --path .
+npx -y github:octomation/install-action#v0.4.0 preview --path .
 ```
 
 With `--version-command`, add `--dist dist` after
@@ -220,7 +222,7 @@ tag), and a line `notice: …` names the others.
 [The link](/reference/#the-link) has the fields.
 
 ```bash
-npx -y github:octomation/install-action#v0.3.4 link --hub . --catalog-repository example/install
+npx -y github:octomation/install-action#v0.4.0 link --hub . --catalog-repository example/install
 ```
 
 ## Exit codes

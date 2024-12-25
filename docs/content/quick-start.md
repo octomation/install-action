@@ -46,9 +46,9 @@ To see the installer before a release, render it from the configuration,
 or from a snapshot:
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.4 render --config .goreleaser.yml --tag v0.6.1
+npx --yes github:octomation/install-action#v0.4.0 render --config .goreleaser.yml --tag v0.6.1
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.3.4 render --dist dist
+npx --yes github:octomation/install-action#v0.4.0 render --dist dist
 ```
 
 ## 2. Make the Releaser credentials available
@@ -73,34 +73,41 @@ fails for want of them.
 
 ### The catalog admits the repository
 
-octolab/install publishes only what its owner admits: the organization
-variable `PUB_INSTALL` of octolab, shared with octolab/install alone, is a
-JSON object of installer name to GitHub repository id:
+octolab/install takes installers only from the repositories its owner
+admits: the organization variable `PUB_INSTALL` of octolab, shared with
+octolab/install alone, is a JSON object of GitHub repository id to
+`owner/repo`:
 
 ```json
-{"maintainer": 325270885}
+{"325270885": "octomation/maintainer"}
 ```
 
-The name is the installer’s name of [step 3](#3-add-the-job); the id is the
-repository’s, `gh api repos/<owner>/<repo> -q .id`, and survives a rename or
-a transfer, so a moved repository stays admitted. An owner of octolab adds
-the pair once, while no release of the project runs; the command reads the
-variable, adds the pair and writes the value back, leaving the repositories
-it is shared with as they are:
+The id is the repository’s, `gh api repos/<owner>/<repo> -q .id`, and
+survives a rename or a transfer, so a moved repository stays admitted; the
+value only names it for the reader. One key admits every installer of the
+repository: the gate holds no installer names. An owner of octolab adds
+the pair once; the command reads the variable, adds the pair and writes the
+value back, leaving the repositories it is shared with as they are:
 
 ```sh
 id="$(gh api repos/octomation/maintainer -q .id)" \
   && v="$(gh variable get PUB_INSTALL --org octolab)" \
-  && v="$(printf '%s' "$v" | jq -ce --arg p maintainer --argjson id "$id" '. + {($p): $id}')" \
+  && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r octomation/maintainer 'if type=="object" and all(keys[]; test("^[1-9][0-9]*$")) and all(.[]; type=="string") then . + {($id): $r} else error("PUB_INSTALL is not in the form {\"<repository id>\": \"owner/repo\"}") end')" \
   && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" \
-  && gh variable get PUB_INSTALL --org octolab | jq -e --arg p maintainer --argjson id "$id" '.[$p] == $id'
+  && gh variable get PUB_INSTALL --org octolab | jq -e --arg id "$id" '.[$id] != null'
 ```
 
-The last step reads the variable again and shows the pair is there; it
-doesn’t make two edits at the same time safe, so one owner edits the
+The edit fails, writing nothing, unless the variable is already of the
+form, so it never makes a gate of both forms. The last step reads the
+variable again and shows the id is there; it doesn’t make two edits at the
+same time safe, so one owner edits the
 variable at a time. Without the pair the job fails before
-anything is written, and its error prints this command for your name and
-repository; run it, then rerun the job. A catalog that has no
+anything is written, and its error prints this command for your
+repository; run it, then rerun the job. The installer’s name of
+[step 3](#3-add-the-job) must be free in the catalog’s `ownership.yml`, or
+yours already: the first publication claims a free name there, and a name
+whose line is another repository’s refuses the job, and asks for another
+`name`; the check in CI says which it is before the tag. A catalog that has no
 `PUB_INSTALL` yet gets the commands that share or create it instead: see
 [Troubleshooting](/troubleshooting/#the-gate). The catalog token reads the
 variable with the App’s Variables: read: a token minted with
@@ -169,7 +176,7 @@ The job `install`, as the skill writes it into `cd.hub.yml`:
           repositories: install
       - name: Publish the installer
         if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/install-action@v0.3.4
+        uses: octomation/install-action@v0.4.0
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}
@@ -187,7 +194,7 @@ of the contract in `.hub-links/install.json`:
       # hub:link:install v1
       - name: Link install
         continue-on-error: true
-        uses: octomation/install-action@v0.3.4
+        uses: octomation/install-action@v0.4.0
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
@@ -197,7 +204,7 @@ of the contract in `.hub-links/install.json`:
 ```
 
 The skill pins every action by its commit with the tag in a comment; the
-action itself, as `@<sha> # v0.3.4`. The job reads the configuration, the
+action itself, as `@<sha> # v0.4.0`. The job reads the configuration, the
 repository and the release through the API, with the workflow’s own token:
 it needs no Go and no GoReleaser. It is a job of its own for a reason: when
 publishing fails after the release is out, rerun this job only.
@@ -242,7 +249,7 @@ godownloader scripts octolab/install serves today:
 What a catalog serves under a name that had a script is the catalog’s
 decision, not the action’s: octolab/install serves the installer of the
 first publication at the same address. Which names a catalog serves is up to
-its owner too, when the name is admitted in `PUB_INSTALL`.
+its owner too.
 
 A godownloader script installed any tag; the first publication of an
 installer starts its range at its own release, so the address would stop
@@ -292,14 +299,14 @@ configuration the model doesn’t read. The skill puts it into the job
       # hub:check:install v1
       - name: Check install
         if: ${{ !cancelled() }}
-        uses: octomation/install-action@v0.3.4
+        uses: octomation/install-action@v0.4.0
         with:
           command: check
       # /hub:check:install
 ```
 
 Locally, the same check is
-`npx -y github:octomation/install-action#v0.3.4 preview --path .`. With
+`npx -y github:octomation/install-action#v0.4.0 preview --path .`. With
 `version-command`, only a local check runs the command, on a snapshot
 build: `goreleaser release --snapshot --clean`, then `preview --path .
 --dist dist`; without one it warns. The publication runs no binary: it
@@ -324,7 +331,7 @@ chore(maintainer): install v0.6.1
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
-Publisher: octomation/install-action@v0.3.4
+Publisher: octomation/install-action@v0.4.0
 ```
 
 Once octolab/install deploys, a few minutes later, the script installs the
@@ -393,7 +400,7 @@ draft, with every file the installer downloads.
           # write and Variables: read, which the gate needs
       - name: Publish the installer
         if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-        uses: octomation/install-action@v0.3.4
+        uses: octomation/install-action@v0.4.0
         with:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install

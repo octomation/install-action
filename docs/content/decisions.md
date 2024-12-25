@@ -109,8 +109,8 @@ release.
 Who may publish under a name used to be decided by a file in the catalog:
 a new tool had to be added there by hand, and until it was, the catalog’s
 build was red, for every other tool too. Now it is one organization
-variable per catalog, `PUB_INSTALL`, a JSON object of installer name to
-GitHub repository id, shared with the catalog repository alone. The action
+variable per catalog, `PUB_INSTALL`, a JSON object of GitHub repository id
+to `owner/repo`, shared with the catalog repository alone. The action
 reads it before it writes anything, so a refusal fails the project’s own
 job, where its maintainer looks, and names the command that admits it. The
 catalog never fails because of a new tool.
@@ -118,24 +118,37 @@ catalog never fails because of a new tool.
 - **The id, not the name.** A repository keeps its id through a rename or
   a transfer, so a project that moves stays admitted, and a new repository
   that takes its old name is not. The id is read from GitHub and must be
-  the one the workflow runs in.
+  the one the workflow runs in. The `owner/repo` beside it is for the
+  reader and decides nothing.
+- **Publishers, not names.** The gate admits a repository, once, whatever
+  installers it publishes; it is not a means of deduplication. Until v0.4.0
+  it mapped installer names to ids, so it also said who owned a name, and
+  a name could be given to another repository by editing the variable.
+  Now a name belongs to the repository its line of the catalog’s
+  `ownership.yml` gives, a file in git history like `CODEOWNERS`: the
+  first publication claims a name there, a maintainer reserves one by
+  hand, and only removing the line frees it.
 - **One variable per catalog.** The whole gate of a catalog is one value
-  its owner reads at a glance. Admitting a name is a read, an edit and a
-  write, then a read that shows the pair is there; the command in the
-  refusal does all four. One owner edits it at a time, while the
-  publications of the names it changes are idle. The form is the one of
-  `PUB_CHANGELOG` of
-  [octomation/changelog-action](https://github.com/octomation/changelog-action).
+  its owner reads at a glance. Admitting a repository is a read, an edit and
+  a write, then a read that shows the id is there; the command in the
+  refusal does all four. One owner edits it at a time. Every hub action of
+  the family reads its own `PUB_<HUB>` of this one form.
 - **One permission more.** The catalog token reads the variables shared
   with the catalog: the Releaser App has Variables: read, and the token is
   minted without `permission-*` inputs so that it inherits it.
 - **Fail closed.** A token that may not read the gate, a variable that is
-  missing or broken, an API that doesn’t answer: every one refuses. The
+  missing, broken or of the old form, an API that doesn’t answer: every one
+  refuses. The
   job is a job of its own and is rerun once the cause is fixed; nothing
   unchecked reaches the catalog.
-- **The gate owns the name.** A record of another repository in the
-  name’s directory is replaced by the repository the gate admits: the
-  owner gave the name to it.
+- **ownership.yml holds the name.** A name whose line is another
+  repository’s refuses the publication, and so does a record or a file of
+  the history of another repository: nothing is replaced. Were the gate’s
+  word enough to replace it, any admitted repository could take over any
+  name. Deriving the holder from the records was the rule before: a
+  revoke then freed the name, and no name could be reserved. The file is
+  one place, read at the head the commit is made on, with the same grammar
+  in every action of the line.
 
 The gate states the owner’s intent and stops mistakes. It is not a
 boundary: whoever can mint a token for the catalog can write past it.
@@ -147,9 +160,10 @@ two or three files: the record, `index.json`, the installer, `install.sh`,
 and, from v0.3.1, the project’s icon, `icon.svg`, when the record names
 it. `history/<name>/` holds the file of each version and the installers of
 earlier layouts. A publication writes them and deletes anything else in
-the two directories, in one commit. It reads the catalog in those
-directories only, and the gate; it reads no other file and no property of
-the catalog, and holds no constant of a particular catalog.
+the two directories, in one commit, and the line of the name in
+`ownership.yml` when it claims the name. It reads the catalog in those
+directories only, `hugs.json`, `ownership.yml` and the gate; it reads no
+other file and no property of the catalog, and holds no constant of a particular catalog.
 
 The catalog, in turn, stays out of the action: it reads a record by the
 schema and serves `install.sh` and `icon.svg` as opaque files. It never parses what the
@@ -209,8 +223,8 @@ and runs the check on its directory as the commit would leave it, before
 anything is written. A catalog pins the same package and runs the same
 check before its deploy: what a catalog would refuse, the action has
 refused before its push, and a catalog writes none of the rules itself. Its
-own rules, its pages and its paths, apply when its owner admits a name,
-never at a publication.
+own rules, its pages and its paths, are its owner's, never applied at a
+publication.
 
 A rule that a writer a catalog still admits could break comes with a new
 `schema` number, never in place: a workflow pinned to an old version can

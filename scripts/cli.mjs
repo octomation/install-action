@@ -25,10 +25,11 @@ import { compareVersions, parseVersion } from './record.mjs'
 export const USAGE = `usage: install-action render [--dist DIR | --release TAG [--config PATH] | --config FILE --tag TAG]
                              [--repository OWNER/NAME] [--name NAME] [--ids ID,...]
                              [--since TAG] [--output FILE]
-       install-action check [--root DIR] [--gate required]
+       install-action check [--root DIR]
        install-action preview [--path DIR] [--repository OWNER/NAME] [--name NAME]
                               [--config PATH] [--dist DIR] [--ids ID,...] [--since TAG]
                               [--version-command CMD] [--notice TEXT]
+                              [--catalog-repository OWNER/NAME]
        install-action link --catalog-repository OWNER/NAME [--tag TAG] [--repository OWNER/NAME]
                            [--name NAME] [--since TAG] [--config PATH] [--ids ID,...]
                            [--output FILE]
@@ -48,7 +49,9 @@ history. --repository defaults to GITHUB_REPOSITORY, then to the origin
 remote; --name to the repository name. GITHUB_TOKEN, if set, reads the
 release.
 
-check checks the records of a catalog at DIR (default .): every directory
+check checks the records of a catalog at DIR (default .): ownership.yml at
+its root holds the installer names, one line per name, <name>:
+{"<repository id>": "owner/repo"}, sorted, nothing else; every directory
 catalog/<name>/ holds index.json and install.sh, and icon.svg when the
 record names it; the record passes #InstallRecord of the contract
 (schema/hugs/) and agrees with its installer; every file of
@@ -58,10 +61,14 @@ install in it) is refused with the fix. An installer downloads from the
 record's repository, or from an earlier name that GitHub confirms is the
 same repository: GET /repos/OWNER/REPO with GITHUB_TOKEN or GH_TOKEN when
 set, else without a token; a name GitHub cannot confirm, the network down
-included, is a problem. With PUB_INSTALL in the environment, every record
-is admitted for its repository_id; --gate required fails without
-PUB_INSTALL. Each problem is one line on stderr, each warning a line
-"warning: ..."; exit 1 when there is a problem.
+included, is a problem. An installer name belongs to the repository of its
+line in ownership.yml: a name with a record or a history and no line is a
+problem, and so is a record or a file of the history of another
+repository_id than its line; a line without records reserves the name.
+check reads no organization variable: PUB_INSTALL admits publishers, and
+only publish reads it, and the gate never reads ownership.yml. Each problem is
+one line on stderr, each warning a line "warning: ..."; exit 1 when there
+is a problem.
 
 preview is the check of a publisher before its tag, the action's command:
 check: it reads README.md, docs/public/icon.svg and the GoReleaser
@@ -71,7 +78,10 @@ would get without the fields of the release, and the warnings; exit 1 on a
 form error of the card, a kind against the service block of brews, a
 configuration the model does not read, or a version-command that prints no
 version of the dist's archive for this machine, or a --since that is no
-release tag.
+release tag. With --catalog-repository it says where the installer name
+stands in the catalog's ownership.yml, read without a token when public,
+else with GITHUB_TOKEN: yours, free (the first publication claims it) or,
+exit 1, held by another repository; a file it cannot read is said.
 
 link prints the link the other channels of the release put into their
 records about this installer, #InstallRef of the contract, one JSON
@@ -226,12 +236,10 @@ async function checkCommand(args, { out, err, env = process.env, cue }) {
       args,
       options: {
         root: { type: 'string' },
-        gate: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
       strict: true,
     }))
-    if (values.gate !== undefined && values.gate !== 'required') throw new UsageError(`--gate takes required, not ${values.gate}`)
   } catch (e) {
     err.write(`${e.message}\n${USAGE}\n`)
     return 2
@@ -241,13 +249,11 @@ async function checkCommand(args, { out, err, env = process.env, cue }) {
     return 0
   }
   try {
-    const { records, problems, warnings } = await checkCatalog({ root: values.root || '.', gate: values.gate, env, ...(cue && { cue }) })
+    const { records, problems, warnings } = await checkCatalog({ root: values.root || '.', env, ...(cue && { cue }) })
     for (const p of problems) err.write(`${p}\n`)
     for (const w of warnings) err.write(`warning: ${w}\n`)
     if (problems.length) return 1
-    // an empty PUB_INSTALL is the same as none, in checkCatalog too
-    const admitted = env.PUB_INSTALL ? ', admitted by PUB_INSTALL' : '; their admission is not checked: PUB_INSTALL is not set, and --gate required makes that a failure'
-    out.write(`${records} record(s): each a whole pair${admitted}\n`)
+    out.write(`${records} record(s): each a whole pair, each name of one repository\n`)
     return 0
   } catch (e) {
     err.write(`${e.message}\n`)
@@ -272,6 +278,7 @@ async function previewCommand(args, { out, err, env, deps = {} }) {
         since: { type: 'string' },
         'version-command': { type: 'string' },
         notice: { type: 'string' },
+        'catalog-repository': { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
       strict: true,
@@ -283,6 +290,11 @@ async function previewCommand(args, { out, err, env, deps = {} }) {
   if (values.help) {
     out.write(`${USAGE}\n`)
     return 0
+  }
+  const catalog = values['catalog-repository']
+  if (catalog !== undefined && !REPOSITORY.test(catalog)) {
+    err.write(`--catalog-repository ${catalog} is not owner/name\n${USAGE}\n`)
+    return 2
   }
   const path = values.path || '.'
   try {
@@ -298,9 +310,10 @@ async function previewCommand(args, { out, err, env, deps = {} }) {
         since: values.since,
         versionCommand: values['version-command'],
         notice: values.notice,
+        catalog,
         githubToken: env.GITHUB_TOKEN,
       },
-      { ...(offline && { sourceClient: offline.sourceClient }), log: (m) => err.write(`${m}\n`), warn: (m) => err.write(`warning: ${m}\n`), ...deps },
+      { ...(offline && { sourceClient: offline.sourceClient, fetch: async () => ({ ok: false, status: 503 }) }), log: (m) => err.write(`${m}\n`), warn: (m) => err.write(`warning: ${m}\n`), ...deps },
     )
     out.write(`${JSON.stringify(r.preview, null, 2)}\n`)
     for (const p of r.problems) err.write(`refused: ${p}\n`)

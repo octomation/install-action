@@ -286,7 +286,7 @@ export function connect({ repo = '.', catalog, channel = CHANNEL, inputs = {}, d
     break
   }
 
-  notes.push(`left to the owner of ${owner}: admit the name in PUB_INSTALL, {"<name>": <repository id>}; the refusal of the first publish prints the command`)
+  notes.push(`left to the owner of ${owner}: admit this repository in PUB_INSTALL, {"<repository id>": "owner/repo"}, one key for every installer it publishes (none if it is admitted already); the refusal of the first publish prints the command`)
   if (!dryRun) {
     for (const [f, t] of writes) {
       mkdirSync(dirname(join(repo, f)), { recursive: true })

@@ -24,7 +24,8 @@
 //   out        the directory the catalog is written to after each commit,
 //              whole; the commit messages go to <out>/../<base of out>.commits
 //              when commits is true
-//   gate       the value of PUB_INSTALL the catalog shares, or null
+//   gate       the value of PUB_INSTALL the catalog shares, a JSON object of
+//              repository id to owner/repo (scripts/gate.mjs), or null
 
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -118,8 +119,9 @@ function catalogOf({ catalog, from, out, gate, commits }) {
     mkdirSync(out, { recursive: true })
     rmSync(join(out, 'catalog'), { recursive: true, force: true })
     rmSync(join(out, 'history'), { recursive: true, force: true })
+    // what the action writes: its two directories, and ownership.yml
     for (const [p, b] of state.files) {
-      if (!p.startsWith('catalog/') && !p.startsWith('history/')) continue
+      if (!p.startsWith('catalog/') && !p.startsWith('history/') && p !== 'ownership.yml') continue
       mkdirSync(dirname(join(out, p)), { recursive: true })
       writeFileSync(join(out, p), b)
     }
@@ -129,13 +131,17 @@ function catalogOf({ catalog, from, out, gate, commits }) {
     const p = decode(url.pathname)
     if (method !== 'GET') throw Object.assign(new Error(`offline: ${method} ${p}`), { status: 405 })
     if (p === `/repos/${catalog}/git/ref/heads/main`) return { object: { sha: oid(), type: 'commit' } }
+    // the catalog itself: readable, so a file it lacks is missing
+    if (p === `/repos/${catalog}`) return { full_name: catalog }
     if (p === `/repos/${catalog}/actions/organization-variables`) {
       const variables = gate === null || gate === undefined ? [] : [{ name: 'PUB_INSTALL', value: gate }]
       return { total_count: variables.length, variables }
     }
     const m = p.match(new RegExp(`^/repos/${catalog}/contents/(.+)$`))
     if (!m) return null
-    if (url.searchParams.get('ref') !== oid()) return null
+    // at the head; no ref is the default branch, the head too
+    const ref = url.searchParams.get('ref')
+    if (ref !== null && ref !== oid()) return null
     const at = m[1]
     if (state.files.has(at)) {
       const bytes = state.files.get(at)

@@ -1,37 +1,26 @@
-// revoke of the skill, run on a local copy of a hub with a
-// fake GitHub: the variable leaves first, then one commit deletes the
+// revoke of the skill, run on a local copy of a hub: one commit deletes the
 // record and the history after the check of the hub; a second run does
-// nothing; a value of the variable is never printed.
+// nothing. The gate PUB_INSTALL is never touched, nor GitHub asked: revoke
+// prints the command that removes the publisher's key, for the owner.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { scratch } from './fake.mjs'
-import { GATE, publishAll } from './hub.mjs'
+import { PROJECTS, publishAll } from './hub.mjs'
 
 const REVOKE = fileURLToPath(new URL('../skills/install-action/scripts/revoke.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
 
-// the fake GitHub: the organization variable PUB_INSTALL, and every request
-let value = null
+// a fake GitHub that keeps every request: revoke must send none
 const requests = []
 const server = createServer((req, res) => {
-  let body = ''
-  req.on('data', (c) => (body += c))
-  req.on('end', () => {
-    requests.push({ method: req.method, url: req.url, body })
-    if (req.url !== '/orgs/octolab/actions/variables/PUB_INSTALL') return res.writeHead(404).end('{}')
-    if (req.method === 'GET') return value === null ? res.writeHead(404).end('{}') : res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ name: 'PUB_INSTALL', value }))
-    if (req.method === 'PATCH') {
-      value = JSON.parse(body).value
-      return res.writeHead(204).end()
-    }
-    res.writeHead(405).end()
-  })
+  requests.push({ method: req.method, url: req.url })
+  res.writeHead(404).end('{}')
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 after(() => server.close())
@@ -54,11 +43,19 @@ test('revoke: the clone must be of the hub on github.com, both ways', async () =
   for (const u of ['git@gitlab.com:octolab/install.git', 'https://github.com/fork/install.git', 'https://evil.example/github.com/octolab/install.git', '/tmp/octolab/install.git']) assert.ok(!isHub(u, 'octolab/install', {}), u)
 })
 
-test('revoke: the variable first, then one commit after the check; dry run writes nothing; a second run does nothing', async () => {
+test('revoke: one commit after the check, the gate untouched; dry run writes nothing; a second run does nothing', async () => {
   // a hub of four records with their history, as publish writes it
   const root = scratch('revoke-target-')
   await publishAll(root)
-  const gate = GATE
+  const pulse = PROJECTS.find((p) => p.name === 'pulse')
+  const { removal } = await import('../skills/install-action/scripts/revoke.mjs')
+  const noteOf = (repository, id, name) =>
+    `PUB_INSTALL of octolab is not changed: it admits publishers, not names, and ${repository} (repository ${id}) stays admitted. ` +
+    `So ${name} can come back: the next release of ${repository} publishes it again unless it drops its install step or its key is removed, and the line of it in ownership.yml stays: revoke does not free a name; removing its line does, a maintainer's commit. ` +
+    `If ${repository} should publish no installer to octolab/install any more, the owner of octolab removes its key; this also stops every other installer of ${repository}, not only ${name}: ` +
+    removal('octolab', id)
+  const note = noteOf('octomation/pulse', pulse.id, 'pulse')
+  const reminders = PROJECTS.find((p) => p.name === 'reminders')
   remoteRoot = scratch('revoke-remote-')
   const remote = join(remoteRoot, 'octolab', 'install.git')
   mkdirSync(remote, { recursive: true })
@@ -72,38 +69,42 @@ test('revoke: the variable first, then one commit after the check; dry run write
   git(hub, 'push', '--quiet', 'origin', 'main')
   git(hub, 'config', 'user.name', 't')
   git(hub, 'config', 'user.email', 't@example.com')
-  value = gate
   assert.ok(existsSync(join(hub, 'history/pulse')))
 
   let r = await run(['pulse', '--reason', 'Moved to another hub.', '--hub', hub, '--dry-run'])
   assert.equal(r.status, 0, r.out)
-  assert.match(r.out, /PUB_INSTALL of octolab: would take out pulse/)
   assert.match(r.out, /would delete catalog\/pulse, history\/pulse in one commit, after the check of the hub \(the clone as it is, not fetched\), and push it; the message:\n  chore\(pulse\): revoke\n  \n  Moved to another hub\.\n/)
-  assert.equal(value, gate)
-  assert.ok(!requests.some((q) => q.method !== 'GET'))
+  assert.ok(r.out.includes(note), r.out)
 
   r = await run(['pulse', '--reason', 'Moved to another hub.', '--hub', hub])
   assert.equal(r.status, 0, r.out)
-  assert.ok(!Object.hasOwn(JSON.parse(value), 'pulse'))
-  assert.equal(Object.keys(JSON.parse(value)).length, Object.keys(JSON.parse(gate)).length - 1)
   assert.ok(!existsSync(join(hub, 'catalog/pulse')) && !existsSync(join(hub, 'history/pulse')))
   const msg = git(remote, 'log', '-1', '--format=%B', 'main')
-  assert.match(msg, /^chore\(pulse\): revoke\n\nMoved to another hub\.\n\nDeleted: catalog\/pulse, history\/pulse; PUB_INSTALL no longer admits pulse\.\n\nRevoked: pulse\nPublisher: octomation\/install-action@v\d+\.\d+\.\d+ \(revoke\)$/)
+  assert.match(msg, /^chore\(pulse\): revoke\n\nMoved to another hub\.\n\nDeleted: catalog\/pulse, history\/pulse\.\n\nRevoked: pulse\nPublisher: octomation\/install-action@v\d+\.\d+\.\d+ \(revoke\)$/)
   assert.equal(git(remote, 'rev-list', '--count', 'main'), '2')
-  // no value of the variable in the output
-  for (const id of Object.values(JSON.parse(gate))) assert.ok(!r.out.includes(String(id)), r.out)
+  // the command is printed, never run: the gate is the owner's decision
+  assert.ok(r.out.includes(note), r.out)
+  // the line of pulse in ownership.yml stays: revoke does not free a name
+  assert.match(readFileSync(join(hub, 'ownership.yml'), 'utf8'), /^pulse: \{"\d+": "octomation\/pulse"\}$/m)
 
   r = await run(['pulse', '--reason', 'Moved to another hub.', '--hub', hub])
   assert.equal(r.status, 0, r.out)
-  assert.match(r.out, /admits none of pulse already/)
   assert.match(r.out, /holds none of pulse; nothing to commit/)
+  // the publisher read from the commit before the revoke
+  assert.ok(r.out.includes(note), r.out)
+  r = await run(['never', '--reason', 'x', '--hub', hub, '--dry-run'])
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.out, /PUB_INSTALL of octolab is not changed; the publisher of never is not known here: no record or file of the history of it could be read, so no command to remove its key is given/)
   assert.equal(git(remote, 'rev-list', '--count', 'main'), '2')
 
-  // interrupted after the variable: the rerun commits
-  value = JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(value)).filter(([n]) => n !== 'indexit')))
-  r = await run(['indexit', '--reason', 'Archived.', '--hub', hub])
+  // a name that left before, revoked with one still there: both publishers known
+  const indexit = PROJECTS.find((p) => p.name === 'indexit')
+  r = await run(['indexit', 'pulse', '--reason', 'Archived.', '--hub', hub])
   assert.equal(r.status, 0, r.out)
   assert.equal(git(remote, 'rev-list', '--count', 'main'), '3')
+  assert.ok(r.out.includes(noteOf(indexit.repository, indexit.id, 'indexit')), r.out)
+  assert.ok(r.out.includes(note), r.out)
+  assert.doesNotMatch(r.out, /not known here/)
 
   // --no-push: the commit stays local; a push that fails keeps it local
   // too; the rerun pushes it
@@ -114,6 +115,7 @@ test('revoke: the variable first, then one commit after the check; dry run write
   r = await run(['reminders', '--reason', 'Gone.', '--hub', hub, '--no-push'])
   assert.equal(r.status, 0, r.out)
   assert.match(r.out, /the revoke commit is in .* already, not pushed \(--no-push\)/)
+  assert.ok(r.out.includes(noteOf(reminders.repository, reminders.id, 'reminders')), r.out)
   const hook = join(remote, 'hooks', 'pre-receive')
   writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   r = await run(['reminders', '--reason', 'Gone.', '--hub', hub])
@@ -124,6 +126,7 @@ test('revoke: the variable first, then one commit after the check; dry run write
   r = await run(['reminders', '--reason', 'Gone.', '--hub', hub])
   assert.equal(r.status, 0, r.out)
   assert.match(r.out, /the revoke commit of an interrupted run is pushed now/)
+  assert.ok(r.out.includes(noteOf(reminders.repository, reminders.id, 'reminders')), r.out)
   assert.equal(git(remote, 'rev-list', '--count', 'main'), '4')
 
   // a dry run does not fetch or move the clone
@@ -176,9 +179,33 @@ test('revoke: the variable first, then one commit after the check; dry run write
   r = await run(['--name', 'maintainer', '--reason', 'x', '--hub', hub])
   assert.equal(r.status, 2)
   assert.match(r.out, /unknown: --name/)
+  assert.deepEqual(requests, [], 'nothing asked of GitHub')
 })
 
-test('revoke: the hub is named, refused before the variable without it; the check of the hub takes no site', async () => {
+test('revoke: the publishers of the names, one per repository, from the records of the clone', async () => {
+  const { publishersOf, removal } = await import('../skills/install-action/scripts/revoke.mjs')
+  // the skill keeps its own copy of the action's command
+  const gate = await import('../scripts/gate.mjs')
+  assert.equal(removal('octolab', 7), gate.removal({ catalog: 'octolab/install', repositoryId: 7 }))
+  const hub = scratch('revoke-publishers-')
+  const card = (name, o) => (mkdirSync(join(hub, 'catalog', name), { recursive: true }), writeFileSync(join(hub, 'catalog', name, 'index.json'), JSON.stringify(o)))
+  card('a', { repository_id: 7, repository: 'octomation/tools' })
+  card('b', { repository_id: 7, repository: 'octomation/tools' })
+  card('c', { repository_id: 8, repository: 'octopot/other' })
+  card('d', { repository: 'octopot/none' })
+  // without a record, a file of the history names the publisher
+  mkdirSync(join(hub, 'history', 'f'), { recursive: true })
+  writeFileSync(join(hub, 'history', 'f', 'v1.0.0.json'), JSON.stringify({ repository_id: 8 }))
+  assert.deepEqual(publishersOf(hub, ['a', 'b', 'c', 'd', 'e', 'f']), {
+    publishers: [
+      { id: 7, repository: 'octomation/tools', names: ['a', 'b'] },
+      { id: 8, repository: 'octopot/other', names: ['c', 'f'] },
+    ],
+    unknown: ['d', 'e'],
+  })
+})
+
+test('revoke: the hub is named, refused without it; the check of the hub takes no site and no gate', async () => {
   requests.length = 0
   let r = await run(['pulse', '--reason', 'Moved.', '--no-hub'])
   assert.equal(r.status, 2, r.out)
@@ -191,9 +218,9 @@ test('revoke: the hub is named, refused before the variable without it; the chec
   const { checkHub } = await import('../skills/install-action/scripts/revoke.mjs')
   const stub = join(scratch('revoke-stub-'), 'bin.mjs')
   writeFileSync(stub, 'console.log(JSON.stringify(process.argv.slice(2)))\n')
-  const out = checkHub('/hub', '{}', { PATH: process.env.PATH, INSTALL_ACTION_BIN: stub }, () => {})
+  const out = checkHub('/hub', { PATH: process.env.PATH, INSTALL_ACTION_BIN: stub }, () => {})
   assert.equal(out.status, 0, out.output)
-  assert.deepEqual(JSON.parse(out.output), ['check', '--root', '/hub', '--gate', 'required'])
+  assert.deepEqual(JSON.parse(out.output), ['check', '--root', '/hub'])
 })
 
 test('the check of revoke runs npx of the commit of the tag, or of the tag with a line that says why', async () => {

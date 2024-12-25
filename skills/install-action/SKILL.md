@@ -16,9 +16,9 @@ compatibility: >-
   GitHub API. The project releases with GoReleaser v2 on GitHub.
 metadata:
   author: octomation
-  version: "0.3.4"
+  version: "0.4.0"
   tool: install-action
-  tool-version-range: ">=0.3.4 <0.4.0"
+  tool-version-range: ">=0.4.0 <0.5.0"
   summary: Connect a GoReleaser project to the install hub and keep its AGENTS.md blocks.
   platforms: macos linux
 ---
@@ -94,25 +94,33 @@ It prints each change and writes nothing when one file cannot take its part
   archives and checksums GoReleaser publishes, so the user adds a workflow
   with a GoReleaser job first, then runs connect again;
 - the CI (a workflow on `pull_request`): the job `hub-check` with the step
-  `Check install`; no CI: `.github/workflows/ci.hub.yml`;
+  `Check install`, which names the hub (`catalog-repository`) to check the
+  installer name against its `ownership.yml`; no CI: `.github/workflows/ci.hub.yml`;
 - `.goreleaser.yml`: `release.include_meta` and its comment go, shown as a
   diff: the action reads no metadata of the release;
 - names what is left: an old install-action step outside the areas (the
   `install.yml` of the previous skill: `describe` is gone, `publish` takes no
   `dist`): show it to the user and remove it after the first release through
-  `cd.hub.yml`; and the owner of the hub's organization admitting the name in
-  `PUB_INSTALL`.
+  `cd.hub.yml`; and the owner of the hub's organization admitting the
+  repository in `PUB_INSTALL`, `{"<repository id>": "owner/repo"}`: one key
+  for every installer of the repository, none when it is admitted already.
 
 Show the user the diff of every file it changed.
 
 ## 2. Check the card
 
 ```sh
-npx -y github:octomation/install-action#v0.3.4 preview --path .
+npx -y github:octomation/install-action#v0.4.0 preview --path . --catalog-repository <hub>
 ```
 
 With the same inputs as the areas (`--version-command`, `--name`, `--since`,
-`--notice`); `--dist dist` after `goreleaser release --snapshot --clean`
+`--notice`); `--catalog-repository` says where the installer name stands
+in the hub's `ownership.yml`: `<name>: yours`, `<name>: free, claimed by the
+first publication; a maintainer can reserve it now`, or the refusal
+`<name>: held by <owner/repo> (repository <id>)`: choose another `--name`
+then, the input `name` of the areas. `<hub>: ownership.yml is missing; …`
+and `not checked: ownership.yml of <hub> is not readable` are warnings, no
+pass: say so to the user; `--dist dist` after `goreleaser release --snapshot --clean`
 checks `version-command` too, the only place it is run. Without the network
 say so to the user: `hub-check` runs the same on the first pull request.
 
@@ -137,11 +145,17 @@ The vocabularies and rules are in the common block itself.
 
 `publish` fails on identity and the artifact: the admission, the repository
 id, an archive of the model the release lacks or whose sum differs from the
-checksums file, the record itself. When the hub does not admit the name, the
-message carries the command for an owner of the hub's organization. Print it;
-run it only with the owner's OK. Then rerun the failed job:
-`gh run rerun <run-id> --failed`. A prerelease or a draft is skipped
-(`decision: skip`, a green step), not refused.
+checksums file, the record itself. When the hub does not admit the
+repository, the message carries the command for an owner of the hub's
+organization: it adds the repository's id with its `owner/repo` to
+`PUB_INSTALL`. Print it; run it only with the owner's OK. Then rerun the
+failed job: `gh run rerun <run-id> --failed`. A gate of the form before
+v0.4.0 (installer names as keys) is refused with the form it must have; the
+owner rewrites it. When the installer name is held by another repository
+in the hub's `ownership.yml`, set the input `name` to another name, or ask
+a maintainer of the hub to move the line. A
+prerelease or a draft is skipped (`decision: skip`, a green step), not
+refused.
 
 `has no hugs.json`, `the showcase is of the type …` or `the showcase accepts
 contract N`: the hub is not ready for this version of the action, or
@@ -201,25 +215,37 @@ with v0.3.4 or later; run connect in each.
 
 ## 6. Revoke
 
-Only when an owner of the hub's organization asks, with their own `gh`
-(writing organization variables needs `admin:org`):
+Only when an owner of the hub's organization asks, with their own git:
 
 ```sh
 node <this skill>/scripts/revoke.mjs <name>... --hub-repository <owner/name> --reason <text> [--hub <dir>] [--dry-run] [--no-push]
 ```
 
 `--hub` is a local clone of the hub; without it the script clones the hub
-into a temporary folder. `--dry-run` prints the plan (the change of
-`PUB_INSTALL`, the directories removed, the commit message) and writes
-nothing; without it the script acts. `--no-push` commits in the clone and
+into a temporary folder. `--dry-run` prints the plan (the directories
+removed, the commit message) and writes nothing; without it the script
+acts. `--no-push` commits in the clone and
 does not push; a run without it pushes that commit. `--hub-repository` is
 required: the hub the names leave, as the owner names it.
 
-It takes the names out of `PUB_INSTALL` and reads the variable back, then
-deletes `catalog/<name>/` and `history/<name>/` in one commit after the hub's
-own check, the reason in the message, and pushes it. A rerun finishes an
-interrupted run. Show the dry run to the owner first; run it only with their
-OK.
+It deletes `catalog/<name>/` and `history/<name>/` in one commit after the
+hub's own check, the reason in the message, and pushes it. A rerun finishes
+an interrupted run. Show the dry run to the owner first; run it only with
+their OK.
+
+It does not touch `PUB_INSTALL`: the gate admits publishers, not names.
+Whether the publisher of a revoked name stays admitted is the owner's
+separate decision: the script prints the command that removes the
+repository's key, with `admin:org` on the owner's `gh`, and does not run it.
+That command stops every installer of the repository, not only the revoked
+names; run it only when the owner asks for exactly that. Tell the owner the
+name can come back: while its publisher stays admitted, its next release
+publishes the name again unless it drops its install step or its key is
+removed. Its line in the hub's `ownership.yml` stays: a revoke does not
+free a name, no other repository may claim it; removing the line does, a
+maintainer's commit. When
+the names left the hub before, the script reads the publisher from the
+commit before the one that removed them, and says so when it can read none.
 
 ## Getting this skill
 
@@ -228,5 +254,5 @@ release; until then, copied from the action's
 repository at a tag into the agent's skills directory:
 
 ```sh
-d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.4 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.4.0 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
 ```

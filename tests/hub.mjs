@@ -42,8 +42,8 @@ export const PROJECTS = [
 ]
 const idOf = (repository) => JSON.parse(readFileSync(join(SNAPSHOTS, repository.replace('/', '__'), 'repo.json'), 'utf8')).id
 for (const p of PROJECTS) p.id = idOf(p.repository)
-// PUB_INSTALL of the hub: the four names and their repository ids
-export const GATE = JSON.stringify(Object.fromEntries(PROJECTS.map((p) => [p.name, p.id])))
+// PUB_INSTALL of the hub: the four publishers, repository id to owner/repo
+export const GATE = JSON.stringify(Object.fromEntries(PROJECTS.map((p) => [String(p.id), p.repository])))
 
 // the clock of the runs: listed_at of the files of the history
 export const NOW = new Date('2026-12-06T12:00:00Z')
@@ -59,6 +59,8 @@ const collect = () => {
 export async function publishAll(root, { cue = () => ensureCue(), links = {}, now = NOW } = {}) {
   mkdirSync(root, { recursive: true })
   if (!existsSync(join(root, 'hugs.json'))) writeFileSync(join(root, 'hugs.json'), HUGS)
+  // a showcase holds its names in ownership.yml: none yet, each publication claims its own
+  if (!existsSync(join(root, 'ownership.yml'))) writeFileSync(join(root, 'ownership.yml'), '')
   const clients = offlineClients({ snapshots: SNAPSHOTS, witnesses: WITNESSES, overlay: OVERLAY, catalog: CATALOG, from: root, out: root, gate: GATE })
   const runs = []
   for (const p of PROJECTS) {

@@ -9,7 +9,8 @@ description: >-
   channels as neighbors, no address and no command) and the project's
   icon.svg next to it, and the file of the version in history/<name>/
   (#InstallVersion), checked against the schema package the action ships,
-  once the catalog's PUB_INSTALL admits the name for the repository. check
+  once the catalog's PUB_INSTALL admits the repository by its id and the
+  name is not another repository's in the catalog. check
   runs in CI, publish and link in cd.hub.yml after the release; publishing
   a released tag again updates the record.
 author: OctoLab
@@ -32,14 +33,17 @@ inputs:
       history only; of the record's tag again, the record and the file
       anew. check reads PUB_INSTALL with token when token and
       catalog-repository are given, else it leaves the admission to
-      publish.
+      publish; with catalog-repository it says where the name stands in the
+      catalog's ownership.yml: yours, free, or held by another repository,
+      a refusal.
     required: false
     default: publish
   token:
     description: >-
       publish. Token with contents write access to the catalog repository; it also reads PUB_INSTALL, the
-      organization variable that admits names to it (Variables: read). check
-      uses it, when given, only to read PUB_INSTALL.
+      organization variable that admits publishers to it by their repository
+      id (Variables: read). check uses it, when given, only to read
+      PUB_INSTALL and, when the public file is not readable, ownership.yml.
     required: false
   name:
     description: >-
@@ -118,8 +122,10 @@ inputs:
       publish and link: the catalog repository, owner/name, required; link
       names it as the showcase of its ref, publish reads its hugs.json and
       refuses a catalog that is not a showcase of the type install of
-      contract 1 or later. check: with token, to read the admission. The
-      action names no address: the catalog decides where it serves what.
+      contract 1 or later, and claims the installer name in its
+      ownership.yml on the first publication. check: where the name stands
+      in that ownership.yml, and with token, the admission. The action
+      names no address: the catalog decides where it serves what.
     required: false
   github-token:
     description: Token that reads the release; the workflow's own token by default.

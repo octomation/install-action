@@ -6,11 +6,17 @@
 // there is deleted in the same commit. The same commit writes the history
 // of the name, history/<name>/: the file of the version and the installers
 // of earlier layouts (scripts/history.mjs). The action writes nowhere else,
-// and reads in the catalog nothing but hugs.json, those two directories,
-// the ref of main and the organization variables. The showcase's hugs.json
-// must be of the type install and accept this contract (showcaseProblem),
-// and the catalog must admit the name, by its organization variable
-// PUB_INSTALL (scripts/gate.mjs); the record is checked against the
+// and reads in the catalog nothing but hugs.json, ownership.yml, those two
+// directories, the ref of main and the organization variables. The
+// showcase's hugs.json must be of the type install and accept this contract
+// (showcaseProblem), and the catalog must admit the repository that runs the
+// release, by its organization variable PUB_INSTALL (scripts/gate.mjs). An
+// installer name belongs to one repository, the one its line of
+// ownership.yml gives (scripts/ownership.mjs): the first publication claims
+// a free name in the same commit as its record, a name of another
+// repository is refused, and a record or a file of the history of the name
+// that is another repository's is never replaced. Besides its two
+// directories, ownership.yml is the one file it writes. The record is checked against the
 // contract before anything is written. No clone, no branch. See README.md
 // for the contract.
 //
@@ -33,7 +39,9 @@ import { HISTORY, historyDir, inspectHistory, neighborsOf, notesOf, planHistory 
 import { verifyPublished } from './published.mjs'
 import { ensureCue } from './cue.mjs'
 import { CONTRACT, NEIGHBOR, RECORD, VERSION, vet } from './schema.mjs'
-import { admitted } from './gate.mjs'
+import { annotation, TITLE } from './attention.mjs'
+import { admitted, VARIABLE } from './gate.mjs'
+import { FILE as OWNERSHIP, ownershipFor } from './ownership.mjs'
 import { client, encodePath } from './github.mjs'
 import { checkName, defaultName, render, REPOSITORY } from './installer.mjs'
 import {
@@ -328,8 +336,8 @@ export async function load(opts, deps = {}) {
   return { model, release, config: cfg }
 }
 
-// sourceRepository reads the caller's repository: its id for the gate and
-// the record, the rest for the core. The id the workflow
+// sourceRepository reads the caller's repository: its id for the gate, the
+// owner of the name and the record, the rest for the core. The id the workflow
 // runs in, when known, must be the same: a token of another repository
 // would publish under the wrong id.
 export async function sourceRepository(rest, caller, repositoryId) {
@@ -371,9 +379,10 @@ export function checkedVersionCommand({ command, binaries, warn, log = () => {} 
 // the record, the current installer and the icon stay.
 export async function publish(opts, deps = {}) {
   const log = deps.log || console.log
-  const escape = (m) => String(m).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
-  const notice = deps.notice || ((m) => log(`::notice::${escape(m)}`))
-  const warn = deps.warn || ((m) => log(`::warning::${escape(m)}`))
+  // a warning asks the owner or a maintainer to do something, a notice
+  // only informs (scripts/attention.mjs)
+  const notice = deps.notice || ((m) => log(annotation('notice', m)))
+  const warn = deps.warn || ((m, o = {}) => log(annotation('warning', m, o.title || TITLE)))
   const wait = deps.wait || sleep
   const cue = deps.cue || (() => ensureCue())
   const catalog = opts.catalog
@@ -469,24 +478,30 @@ export async function publish(opts, deps = {}) {
   let attempts = 0
   for (let attempt = 1; ; attempt++) {
     // in this order, at the head the commit will be made on: the gate, then
-    // the directory; again on every attempt
+    // the holder of the name in ownership.yml, then the directory; again on
+    // every attempt
     const head = await headOf(cat.rest, catalog)
     lastHead = head
     attempts = attempt
     const config = showcaseProblem(catalog, await fileAt(cat.rest, catalog, SHOWCASE, head))
     if (config) refuse(config)
-    const gate = await admitted({ rest: cat.rest, catalog, name, repository: caller, repositoryId: repo.id })
+    const gate = await admitted({ rest: cat.rest, catalog, repository: caller, repositoryId: repo.id })
     if (gate.status !== 'admitted') refuse(gate.reason)
-    log(`${catalog} admits ${name} from ${caller} (repository ${repo.id})`)
+    log(`${catalog} admits ${caller} (repository ${repo.id})`)
+    // the gate asks once a run, whatever the attempt
+    if (gate.notice && attempt === 1) warn(gate.notice, { title: VARIABLE, command: gate.command })
     const current = await readDirectory(cat.rest, catalog, name, head)
+    const history = await readDirectory(cat.rest, catalog, name, head, { dir: historyDir(name), read: 'all' })
+    const owned = ownershipFor({ bytes: await fileAt(cat.rest, catalog, OWNERSHIP, head), name, repo, current, history })
+    if (owned.problem) refuse(owned.problem)
+    // a claim or a label written again, told once it is committed (or would be)
+    const told = () => owned.notice && notice(opts.dryRun ? `dry run: ${owned.notice}` : owned.notice)
     const unchanged = () => done('unchanged', summary)
 
-    // a record of another repository, or none readable, is replaced
-    // whatever its tag: the gate gave the name to this repository
-    const found = readable(current.get(RECORD_FILE))
-    const prior = found?.repository_id === repo.id ? found : null
-    if (found && !prior) notice(`${dir} holds the installer of ${found.repository} (repository ${found.repository_id}); ${catalog} admits ${name} for ${caller} now, so this run replaces it`)
-    else if (!found && current.size) notice(`${dir} holds no readable record; this run replaces what is there`)
+    // the record is this repository's, or the history is and the record
+    // is not readable: then it is replaced whatever is there
+    const prior = readable(current.get(RECORD_FILE))
+    if (!prior && current.size) notice(`${dir} holds no readable record; this run replaces what is there`)
     let kept = null
     if (prior) {
       // with resolveId: a repository renamed since its record
@@ -509,17 +524,20 @@ export async function publish(opts, deps = {}) {
         }
         // the older version goes into the history only
         const script = Buffer.from(render(model, { repository: repo.full_name, name, generator: writtenBy, since: claim || tag }))
-        const history = await readDirectory(cat.rest, catalog, name, head, { dir: historyDir(name), read: 'all' })
         const plan = planHistory({ name, tag, sha, layout, fields: versionFields, current: history, record: { layout: prior.layout, since: prior.since }, priorScript: current.get(SCRIPT_FILE), script, now })
-        const writes = await stage({ name, head, current, history, plan, files: null })
+        const writes = await stage({ name, head, current, history, plan, files: null, ownership: owned.change })
         if (!writes) {
           log(`${historyDir(name)} already holds ${tag}`)
           return done('history', summary)
         }
         notice(`${catalog} installs ${prior.repository} ${prior.tag}; ${tag} is older: this run writes its version into ${historyDir(name)}/, the record stays`)
-        if (opts.dryRun) return done('history', summary)
+        if (opts.dryRun) {
+          told()
+          return done('history', summary)
+        }
         const made = await commit(writes, `chore(${name}): list ${tag}`)
         if (!made) continue
+        told()
         return done('history', { changed: true, 'catalog-commit': made.oid, ...summary })
       }
       // the record is rewritten: its pair is judged as it is, so a card of
@@ -541,7 +559,8 @@ export async function publish(opts, deps = {}) {
       }
       if (!problems.length && order === 0 && mine && theirs && compareVersions(mine, theirs) < 0) {
         const dropped = claim ? `. The input since ${claim} is not applied: publish ${tag} with ${prior.written_by} or a newer version to apply it` : ''
-        notice(`${dir} holds the installer of ${tag} by ${prior.written_by}, newer than ${writtenBy}; nothing to do${dropped}`)
+        // the input since not applied asks for a publication again
+        ;(dropped ? warn : notice)(`${dir} holds the installer of ${tag} by ${prior.written_by}, newer than ${writtenBy}; nothing to do${dropped}`)
         return unchanged()
       }
       if (problems.length) {
@@ -562,26 +581,30 @@ export async function publish(opts, deps = {}) {
     ])
     if (core.icon) files.set(ICON_FILE, snapshot.icon)
     // the check a catalog runs, on the directory as this commit leaves it
-    const after = await checkDirectory({ name, files, vet: vetter, registry: gate.registry, resolveId })
+    const after = await checkDirectory({ name, files, vet: vetter, resolveId })
     if (after.length) refuse(`${dir} would not pass install-action check after this commit:\n${after.join('\n')}`)
-    const history = await readDirectory(cat.rest, catalog, name, head, { dir: historyDir(name), read: 'all' })
     const plan = planHistory({ name, tag, sha, layout, fields: versionFields, current: history, record: { layout, since }, priorScript: kept ? current.get(SCRIPT_FILE) : null, script, now })
-    const writes = await stage({ name, head, current, history, plan, files })
+    const writes = await stage({ name, head, current, history, plan, files, ownership: owned.change })
     if (!writes) {
       log(`${dir} already holds this installer and its record, and ${historyDir(name)} its version`)
       return unchanged()
     }
-    if (opts.dryRun) return done('publish', summary)
+    if (opts.dryRun) {
+      told()
+      return done('publish', summary)
+    }
     const made = await commit(writes, `chore(${name}): install ${tag}`)
     if (!made) continue
+    told()
     return done('publish', { changed: true, 'catalog-commit': made.oid, ...summary })
   }
 
   // stage checks the history as the commit leaves it and lists the writes of
   // both directories: { additions, deletions } of paths from the root, with
   // the bytes, or null when nothing changes. files: the record's directory,
-  // null when it stays.
-  async function stage({ name, current, history, plan, files }) {
+  // null when it stays; ownership: the bytes of ownership.yml to write with
+  // them, null when it stays.
+  async function stage({ name, current, history, plan, files, ownership = null }) {
     const record = JSON.parse((files || current).get(RECORD_FILE).toString('utf8'))
     const checked = await inspectHistory({ name, files: plan.files, record, script: (files || current).get(SCRIPT_FILE), vet: async (bytes) => vet(await cue(), bytes, VERSION), resolveId })
     if (checked.problems.length) refuse(`${historyDir(name)} would not pass install-action check after this commit:\n${checked.problems.join('\n')}`)
@@ -600,6 +623,10 @@ export async function publish(opts, deps = {}) {
     }
     if (files) add(recordDir(name), files, current, 'a file the contract does not name')
     add(historyDir(name), plan.files, history, 'a file the contract does not name, the file of another repository or an installer no version uses')
+    if (ownership) {
+      log(`${OWNERSHIP}: the line of ${name}`)
+      additions.push({ path: OWNERSHIP, contents: ownership })
+    }
     return additions.length || deletions.length ? { additions, deletions } : null
   }
 

@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // The action's entry point: maps the inputs from action.yml to check,
 // publish, link or render, writes the outputs and the step summary.
+// Every warning of the run, a note that asks the owner or a maintainer to
+// do something, is an annotation and a bullet of the block "Needs
+// attention", written first in the step summary (scripts/attention.mjs).
 // INSTALL_ACTION_OFFLINE names the file of the mode without the network
 // (scripts/offline.mjs): the API answered from directories, the commit
 // written to one. Exit codes: 0 success or
@@ -11,6 +14,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { RefusedError, UsageError } from './artifacts.mjs'
+import { collector, TITLE } from './attention.mjs'
 import { renderCommand, splitIds } from './cli.mjs'
 import { client } from './github.mjs'
 import { REPOSITORY } from './installer.mjs'
@@ -40,7 +44,9 @@ function writeOutputs(out, env) {
   appendFileSync(env.GITHUB_OUTPUT, lines.join(''))
 }
 
-function writeSummary(out, env, dryRun, catalog) {
+// writeSummary writes the block of the warnings, then the table of the
+// installer.
+function writeSummary(out, env, dryRun, catalog, notes) {
   if (!env.GITHUB_STEP_SUMMARY) return
   const cell = (s) => String(s ?? '').replace(/[|\r\n<>`]/g, ' ')
   const rows = [
@@ -48,7 +54,14 @@ function writeSummary(out, env, dryRun, catalog) {
     '|:--|:--|:--|:--|',
     `| ${cell(out['script-path'])} | ${cell(out.version)} | ${cell(out.decision)}${dryRun ? ' (dry run)' : ''} | ${cell(out.platforms) || '—'} |`,
   ]
-  appendFileSync(env.GITHUB_STEP_SUMMARY, `### ${cell(catalog || 'Installer')}\n\n${rows.join('\n')}\n`)
+  appendFileSync(env.GITHUB_STEP_SUMMARY, `${notes.take()}### ${cell(catalog || 'Installer')}\n\n${rows.join('\n')}\n`)
+}
+
+// writeAttention writes the warnings not written yet, alone: of a command
+// with no table of its own, or of a run that failed.
+function writeAttention(env, notes) {
+  const block = notes.take()
+  if (block && env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, block)
 }
 
 const boolean = (name, env) => {
@@ -66,10 +79,13 @@ export async function main(env = process.env, deps = {}) {
   const workspace = env.GITHUB_WORKSPACE || process.cwd()
   const at = (p) => (p ? (isAbsolute(p) ? p : resolve(workspace, p)) : '')
   const writtenBy = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/install-action'}@v${VERSION}`
+  const notes = collector({ title: TITLE, log: deps.log || console.log, warn: deps.warn })
+  deps = { ...deps, warn: notes.warn }
   try {
     const offline = fromEnv(env)
     if (offline) {
-      deps = { sourceClient: offline.sourceClient, catalogClient: offline.catalogClient, ...deps }
+      // no network: the public ownership.yml is not fetched, the catalog client answers it
+      deps = { sourceClient: offline.sourceClient, catalogClient: offline.catalogClient, fetch: async () => ({ ok: false, status: 503 }), ...deps }
       console.log(`offline: the API from ${offline.config.snapshots}, the catalog written to ${offline.config.out}`)
     }
     switch (command) {
@@ -99,7 +115,7 @@ export async function main(env = process.env, deps = {}) {
           deps,
         )
         writeOutputs(out, env)
-        writeSummary(out, env, dryRun, input('catalog-repository', env))
+        writeSummary(out, env, dryRun, input('catalog-repository', env), notes)
         break
       }
       case 'link': {
@@ -153,7 +169,7 @@ export async function main(env = process.env, deps = {}) {
             token: input('token', env),
             githubToken: input('github-token', env),
           },
-          { warn: (m) => console.log(`::warning::${escape(m)}`), ...deps },
+          deps,
         )
         console.log(`preview of ${r.preview.project.name}, as the catalog would get it without the release:\n${JSON.stringify(r.preview, null, 2)}`)
         writeOutputs({ decision: r.problems.length ? 'refuse' : 'pass', changed: false, name: r.preview.project.name, 'script-path': scriptPath(r.preview.project.name) }, env)
@@ -199,15 +215,17 @@ export async function main(env = process.env, deps = {}) {
           platforms: model.platforms.map((p) => p.platform).join(' '),
         }
         writeOutputs(out, env)
-        writeSummary(out, env, false, '')
+        writeSummary(out, env, false, '', notes)
         break
       }
       default:
         throw new UsageError(`command must be check, publish, link or render, not ${command}${command === 'describe' ? ': install-action has no describe since v0.3.1; to update the record without a release, publish the tag again (workflow_dispatch of cd.hub.yml)' : ''}`)
     }
+    writeAttention(env, notes)
     return 0
   } catch (err) {
     console.log(`::error::${escape(err.message)}`)
+    writeAttention(env, notes)
     return err instanceof UsageError ? 2 : 1
   }
 }

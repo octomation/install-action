@@ -11,6 +11,23 @@ and the installer write them, with your values in place of `<…>`;
 `<catalog>` is the `catalog-repository` input, such as `octolab/install`. A
 refusal exits 1, a usage error 2.
 
+## Where warnings show
+
+A note that asks you or the owner of the catalog to do something is a
+warning, `::warning title=<topic>::`: the topic is `PUB_INSTALL` for the
+gate and `install-action` otherwise. A note that only informs, such as a
+skipped prerelease, is a `::notice::`. Every warning of the run shows twice,
+even on a green run:
+
+- as an annotation on the run page, above the logs;
+- in the block `Needs attention`, first in the job summary, one bullet per
+  warning with its command in a code span.
+
+An agent reads them without the logs: `gh run view <run-id>` lists the
+annotations, and
+`gh api repos/<owner>/<repo>/check-runs/<check-run-id>/annotations`
+returns them as JSON.
+
 ## Green, but nothing was published
 
 **`OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository`**
@@ -49,7 +66,8 @@ something new.
 `unchanged`: a rerun of the release with an older pin of the action, after a
 newer one published it. The newer installer and its record stay. Nothing to
 fix; update the pin. With the input `since`, the message adds that the
-claim is not applied: publish with the newer version to apply it.
+claim is not applied: publish with the newer version to apply it. Then it
+is a warning, not a notice.
 
 ## The inputs
 
@@ -400,30 +418,40 @@ Every message of the gate fails the run before anything is written. Its
 fix is a change of `PUB_INSTALL`, the App or the mint step, then a rerun of
 the failed job, `gh run rerun <run-id> --failed`.
 
-**`<catalog> does not admit <name> from <owner>/<repo>. The owner of <org> admits it: … Then run the job again.`**
+**`<catalog> does not admit <owner>/<repo> (repository <id>). The owner of <org> admits it: … Then run the job again.`**
 
-`PUB_INSTALL`, shared with the catalog, has no `<name>`. The message
-carries one command for an owner of the organization, with your name and
-repository in it; for octomation/maintainer in octolab/install:
+`PUB_INSTALL`, shared with the catalog, has no key of your repository’s
+id. The message carries one command for an owner of the organization, with
+your repository in it; for octomation/maintainer in octolab/install:
 
 ```sh
 id="$(gh api repos/octomation/maintainer -q .id)" \
   && v="$(gh variable get PUB_INSTALL --org octolab)" \
-  && v="$(printf '%s' "$v" | jq -ce --arg p maintainer --argjson id "$id" '. + {($p): $id}')" \
+  && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r octomation/maintainer 'if type=="object" and all(keys[]; test("^[1-9][0-9]*$")) and all(.[]; type=="string") then . + {($id): $r} else error("PUB_INSTALL is not in the form {\"<repository id>\": \"owner/repo\"}") end')" \
   && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" \
-  && gh variable get PUB_INSTALL --org octolab | jq -e --arg p maintainer --argjson id "$id" '.[$p] == $id'
+  && gh variable get PUB_INSTALL --org octolab | jq -e --arg id "$id" '.[$id] != null'
 ```
 
-It reads the repository’s id and the variable, adds the pair, writes the
-value back with `PATCH`, which keeps the repositories the variable is
-shared with, and reads it again. Each step runs only when the one before
-succeeded, so a failed read never overwrites the variable. The last step
-shows the pair is there; it doesn’t make two edits at the same time safe,
-so one owner edits the variable at a time, while no publication of the name
-runs (see [administering the registry](/reference/#administering-the-registry)).
-When the name is not yours, the gate is not the problem: set another `name`.
+It reads the repository’s id and the variable, adds the pair of the id and
+`owner/repo`, writes the value back with `PATCH`, which keeps the
+repositories the variable is shared with, and reads it again. Each step
+runs only when the one before succeeded, so a failed read never overwrites
+the variable, and the edit fails, writing nothing, unless the variable is
+already of the form, every key an id and every value a string: it never
+makes a gate of both forms. The last step shows the id is there; it doesn’t make two
+edits at the same time safe, so one owner edits the variable at a time (see
+[administering the gate](/reference/#administering-the-gate)). One key
+admits every installer of the repository: a second name needs no second
+key.
 
-**`<catalog> has no PUB_INSTALL shared with it, so it admits no installer. If <org> has PUB_INSTALL, its owner shares it with the catalog: …. If it has none, the owner creates it with the first installer: …. Then run the job again.`**
+**`PUB_INSTALL admits repository <id> under another owner/repo than <owner>/<repo>; the value only names the repository for the reader, the owner of <org> may update it: …`**
+
+A warning titled `PUB_INSTALL`, not a refusal: the repository is admitted
+by its id, and the value beside it is an older name, after a rename or a
+transfer. The command in the warning writes the current `owner/repo`; the
+publication goes on either way.
+
+**`<catalog> has no PUB_INSTALL shared with it, so it admits no publisher. If <org> has PUB_INSTALL, its owner shares it with the catalog: …. If it has none, the owner creates it with the first publisher: …. Then run the job again.`**
 
 The catalog sees no gate: the organization has no `PUB_INSTALL`, or it is
 not shared with the catalog. The message has two commands, for an owner of
@@ -440,30 +468,34 @@ the catalog alone, and reads it back:
 ```sh
 id="$(gh api repos/octomation/maintainer -q .id)" \
   && cid="$(gh api repos/octolab/install -q .id)" \
-  && v="$(jq -cn --arg p maintainer --argjson id "$id" '{($p): $id}')" \
+  && v="$(jq -cn --arg id "$id" --arg r octomation/maintainer '{($id): $r}')" \
   && gh api -X POST orgs/octolab/actions/variables -f name=PUB_INSTALL -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" \
-  && gh variable get PUB_INSTALL --org octolab | jq -e --arg p maintainer --argjson id "$id" '.[$p] == $id'
+  && gh variable get PUB_INSTALL --org octolab | jq -e --arg id "$id" '.[$id] != null'
 ```
 
 GitHub refuses the `POST` when the variable exists, so it never overwrites
 one. Both commands fail with 409 when `PUB_INSTALL` exists with another
 visibility, shared with all or all private repositories: change its
 repository access to selected repositories in the organization's settings
-first, then share it. After sharing an existing variable, a name it lacks is refused with
-the message above, and its command adds the name.
+first, then share it. After sharing an existing variable, a repository it
+lacks is refused with the message above, and its command adds the
+repository.
 
-**`<catalog> admits <name> for another repository, not <owner>/<repo>; set the name input to another name, or the owner of <org> moves the name`**
+**`<catalog>: PUB_INSTALL: a key is not a repository id; the gate is {"<repository id>": "owner/repo"}; the owner of <org> fixes the variable`**
 
-`PUB_INSTALL` maps the name to another repository id. Choose another
-`name`. If the other repository is a former home of the project, the owner
-of the organization changes the id in the variable.
+The gate is of the form before v0.4.0, with installer names as keys,
+such as `{"maintainer": 325270885}`, or has another key that is not a
+decimal repository id. Every project of the catalog is refused until the
+owner rewrites it as repository id to `owner/repo`, one key per
+repository: `{"325270885": "octomation/maintainer"}`. Names leave the
+variable; the records of the catalog keep who owns a name.
 
-**`<catalog>: PUB_INSTALL is not valid JSON; the owner of <org> fixes the variable`**, **`<catalog>: PUB_INSTALL is not a JSON object of installer name to repository id; …`**, **`<catalog>: PUB_INSTALL holds a value that is not a repository id; …`**
+**`<catalog>: PUB_INSTALL is not valid JSON; …`**, **`<catalog>: PUB_INSTALL is not a JSON object; …`**, **`<catalog>: PUB_INSTALL: a value is not an owner/repo string; …`**
 
 The variable is broken for every project of the catalog. The message never
 shows the value: the owner reads it with
-`gh variable get PUB_INSTALL --org <org>` and fixes it, an object such as
-`{"maintainer": 325270885}` whose values are positive integers.
+`gh variable get PUB_INSTALL --org <org>` and fixes it, an object of
+repository id to `owner/repo`, such as `{"325270885": "octomation/maintainer"}`.
 
 **`<catalog>: the token cannot read the organization variables shared with it (403); grant the App the repository permission Variables: read and mint the token without permission-* inputs, or wait out a rate limit, then run the job again`**
 
@@ -601,12 +633,87 @@ claimed range. Claim a release after it.
 The action reads the project’s releases to keep or check `since`. Keep
 `github-token` the workflow’s token, or one that reads the repository.
 
+## ownership.yml
+
+The installer names of the catalog are in its
+[`ownership.yml`](/publish/#ownershipyml); publish, `install-action check`
+and the check of a publisher read it.
+
+**`ownership.yml is missing; every showcase holds its names in it`**
+
+The catalog has no `ownership.yml` at its root. Publish refuses and writes
+nothing; the check fails. A maintainer adds the file, seeded from the
+records (one line per name, the `repository_id` of its record and the
+record’s `repository`); an empty file is a catalog without names.
+
+**`ownership.yml:<n>: expected <name>: {"<repository id>": "owner/repo"}`**
+
+Line `<n>` is not of the one form: a comment, a blank line, indentation, a
+quoted name, a name of another form, an id that is not a positive integer
+in quotes, a label that is not `owner/repo`, two ids on a line, CRLF line
+ends, or no final newline (told at the last line). A maintainer writes the
+line again in the form; nothing is written until then.
+
+**`ownership.yml:<n>: <name> is out of order; lines are sorted by name`**, **`ownership.yml:<n>: <name> appears twice`**
+
+The lines are sorted bytewise by name, each name once. A maintainer moves
+or merges the line.
+
+**`<name> is held by <owner/repo> (repository <id>) in ownership.yml; choose another name, or a maintainer moves the line`**
+
+The name is another repository’s: its line says so, with or without
+records (a line without records is a reservation). Nothing was written;
+the action never replaces another repository’s files. Set the `name`
+input to another name, or ask a maintainer of the catalog to move the line
+to your repository, or to remove it to free the name. A revoke does not
+free a name. A renamed or moved repository keeps its id and its names:
+this is not about a rename.
+
+**`<name> has records but no line in ownership.yml`**
+
+The check: `catalog/<name>/` or `history/<name>/` holds files, and
+`ownership.yml` has no line of the name. A maintainer adds the line, of
+the repository id of the records, or removes the records.
+
+**`<path>: repository <id> does not hold <name>; ownership.yml gives it to <owner/repo> (<id>)`**
+
+The check, and publish with `; the showcase is inconsistent: a maintainer
+fixes the record or the line, then the job runs again`: the record or a
+file of the history is of another repository than the line of the name,
+written by hand or left from before v0.4.0. A maintainer fixes the line,
+or removes the files of the repository that does not hold the name, and
+its owner publishes again.
+
+**`<path>: repository <id> holds records of <name>, and ownership.yml has no line of <name>; the showcase is inconsistent: a maintainer adds the line of <name> or removes the records, then the job runs again`**
+
+Publish would claim the name, but records of another repository are
+there. Nothing was written: the first publication claims only a name
+without another repository’s records.
+
+**`<name> has records but no line in ownership.yml, and no record of <name> gives its repository id; the showcase is inconsistent: a maintainer adds the line of <name> or removes the records, then the job runs again`**
+
+`catalog/<name>/` or `history/<name>/` holds files, none of them a
+readable record or version file (not JSON, not an object, no integer
+`repository_id`, or too large to read), and the name has no line. Nothing
+was written: the action fails closed rather than take a name it cannot
+read. A maintainer adds the line or removes the files, then rerun the job.
+
+**`ownership.yml: <name> is claimed for <owner/repo> (repository <id>) by this publication`**
+
+A notice: the first publication of the name added its line, in the same
+commit as the record.
+
+**`ownership.yml: the line of <name> names <old>; this publication writes <owner/repo>, the owner/repo of repository <id> now`**
+
+A notice: the repository was renamed or moved; the line keeps its id and
+gets the current `owner/repo`, in the same commit. It fixes itself.
+
 ## The catalog
 
-**`catalog/<name> holds the installer of <other> (repository <id>); <catalog> admits <name> for <owner>/<repo> now, so this run replaces it`**, **`catalog/<name> holds no readable record; this run replaces what is there`**
+**`catalog/<name> holds no readable record; this run replaces what is there`**
 
-Notices: the gate gave the name to this repository, and the run replaces
-what another repository, or a hand, left there.
+A notice: the record is not readable, but the line of the name in
+`ownership.yml` is of this repository; the run writes the record again.
 
 **`catalog/<name> is not a whole pair: <problems>. This run writes it again`**
 
@@ -735,6 +842,39 @@ The identity, as `publish` checks it: see [The repository](#the-repository).
 A refusal of the gate, when `token` and `catalog-repository` are given, is
 one of [the gate](#the-gate)’s messages.
 
+**`ownership.yml: <name>: yours`**, **`ownership.yml: <name>: free, claimed by the first publication; a maintainer can reserve it now`**
+
+Not an error: with `catalog-repository` (`--catalog-repository` of
+`preview`), where the name stands in the catalog’s
+[`ownership.yml`](#ownershipyml): its line is this repository’s, or there
+is none and the first publication will claim it.
+
+**`<name>: held by <owner/repo> (repository <id>)`**
+
+The name is another repository’s in the catalog: the release would be
+refused. Set the `name` input to another name, or ask a maintainer of the
+catalog to move the line.
+
+**`ownership.yml is not checked: no catalog-repository`**
+
+Not an error, and not a pass: the check was not given the catalog
+(`catalog-repository`, `--catalog-repository` of `preview`), so it cannot
+say where the name stands. The area the skill writes names it.
+
+**`<catalog>: ownership.yml is missing; every showcase holds its names in it`**
+
+A warning, titled `ownership.yml`, in `Needs attention`: the catalog is
+readable and has no `ownership.yml`. Publish would refuse; a maintainer of
+the catalog adds the file, seeded from its records, before the release.
+
+**`not checked: ownership.yml of <catalog> is not readable`**
+
+A warning, titled `ownership.yml`, in `Needs attention`, and not a pass:
+the catalog is private and the token cannot read it, or there is no
+network. Publish reads it with the catalog token. A file that is there
+but does not parse is a refusal, with the message of
+[ownership.yml](#ownershipyml).
+
 ## Link
 
 **`no link: <tag> is no stable vX.Y.Z: the catalog installs stable releases only`**, **`no link: <owner>/<repo> is private: nothing private goes into the links of the hubs`**, **`no link: <owner>/<repo> has no published release <tag>`**, **`no link: <owner>/<repo> <tag> is a prerelease on GitHub: the catalog installs stable releases only`**, **`no link: <owner>/<repo> has no stable vX.Y.Z release`**, **`no link: <owner>/<repo> could not be read`**
@@ -776,11 +916,13 @@ The `--config` file doesn’t exist.
 
 `--since` is no later than the tag of the release.
 
-**`unknown command <command>`**, **`Unknown option '<flag>'`**, **`--gate takes required, not <value>`**
+**`unknown command <command>`**, **`Unknown option '<flag>'`**
 
 The usage follows the message. The commands are `render`, `check`,
 `preview` and `link`; `rewrite` is gone since v0.3.4, and so is
-`--catalog-url`: drop it from the command.
+`--catalog-url`: drop it from the command. `check` takes no `--gate` since
+v0.4.0: it reads no organization variable, so drop `--gate required` and
+the `PUB_INSTALL` of its environment.
 
 **`--hub: the root of a working copy of the hub`**, **`--hub reads the records of the hub; it takes no --tag, …`**, **`<dir>/catalog: no directory catalog/; --hub takes the root of a working copy of the hub`**
 
@@ -801,15 +943,9 @@ Not an error: `--config FILE --tag TAG` previews a configuration.
 Not an error: the dist directory is of a snapshot, and the installer is
 printed anyway.
 
-**`PUB_INSTALL is not set: --gate required checks every record against it`**
+**`<n> record(s): each a whole pair, each name of one repository`**
 
-`check --gate required` runs without the variable, or with an empty one:
-pass it in the environment, from `vars` in a workflow.
-
-**`<n> record(s): each a whole pair; their admission is not checked: PUB_INSTALL is not set, and --gate required makes that a failure`**
-
-Not an error: the check passed without the gate, as on a pull request from
-a fork, and says what it left out. A deploy runs with `--gate required`.
+Not an error: the check passed.
 
 **`catalog/<name>/<file>: a file the contract does not name; the directory holds index.json and install.sh, and icon.svg when the record names it`**, **`catalog/<name>: no install.sh`**, **`catalog/<name>: no index.json`**, **`catalog/<name>: no icon.svg, which index.json names`**
 
@@ -873,24 +1009,21 @@ repository. `<why>` is one of:
 Not an error: the repository was renamed after the publication. The next
 publication writes the record and the installer with the new name.
 
-**`catalog/<name>: PUB_INSTALL does not admit <name>`**, **`catalog/<name>: PUB_INSTALL admits <name> for another repository; the record is of <owner>/<repo> (repository <id>)`**
+**`history/<name>/<tag>.json: repository <id> does not hold <name>; ownership.yml gives it to <owner/repo> (<id>)`**
 
-A record the gate doesn’t admit: a name removed from the variable before
-its record was taken over, or given to another repository. Follow the
-[administration](/reference/#administering-the-registry) of the registry,
-or revoke the name with the skill’s `revoke.mjs`, which removes the name
-and both directories together.
+A file of the history of another repository than the line of the name;
+see [ownership.yml](#ownershipyml).
 
 **`history/<name>: a history without a record catalog/<name>; revoke removes both`**
 
 `history/<name>/` stayed after `catalog/<name>/` was removed by hand.
 Remove it too, or revoke the name with `revoke.mjs`.
 
-**`history/<name>/<file>: a file the contract does not name; history/<name>/ holds <tag>.json and install.<layout>.sh`**, **`history/<name>/<tag>.json: not JSON`**, **`history/<name>/<tag>.json does not pass #InstallVersion of schema/hugs: …`**, **`history/<name>/<tag>.json: the file of <other tag>`**, **`history/<name>/<tag>.json: repository <id>, the record is of repository <id>`**
+**`history/<name>/<file>: a file the contract does not name; history/<name>/ holds <tag>.json and install.<layout>.sh`**, **`history/<name>/<tag>.json: not JSON`**, **`history/<name>/<tag>.json does not pass #InstallVersion of schema/hugs: …`**, **`history/<name>/<tag>.json: the file of <other tag>`**
 
 A file of the history the contract refuses: written by hand, or left by a
 writer of another version. The next publication of the name deletes what
-the contract doesn’t name and the files of another repository.
+the contract doesn’t name.
 
 **`history/<name>/<tag>.json: installer <path> does not exist`**, **`history/<name>/<tag>.json: installer <path> is neither catalog/<name>/install.sh nor a file of history/<name>/`**, **`history/<name>/<tag>.json: <path> is not an installer of install-action`**, **`history/<name>/<tag>.json: <path> is the installer of <other>`**, **`history/<name>/<tag>.json: <path> does not install <tag>: …`**
 

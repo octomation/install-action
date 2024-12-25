@@ -1,68 +1,110 @@
-// The gate of a catalog: one organization variable, PUB_INSTALL, a JSON
-// object of installer name to repository id, shared with the catalog alone
-// (visibility "selected"). A name is admitted when it maps to the id of the
-// repository that runs the release. A moved or renamed repository keeps its
-// id and stays admitted. The form follows octomation/changelog-action and
-// its PUB_CHANGELOG.
+// The gate of a catalog: one organization variable, PUB_INSTALL, shared with
+// the catalog alone (visibility "selected"). It admits publishers, nothing
+// else: a JSON object of repository id to owner/repo,
+//
+//   {"<repository id>": "owner/repo", ...}
+//
+// and the repository that runs the release is admitted when its id is a key
+// of it. That is the whole check. The value is for the people who read the
+// variable: repositories are renamed and moved, the id stays, so the value
+// decides nothing; a value that is not the caller's owner/repo is a notice.
+// One repository is admitted once, whatever installers it publishes. The
+// gate holds no installer names: an installer name belongs to one
+// repository by the records of the catalog, the rule of the showcase
+// (scripts/check.mjs, scripts/history.mjs), which publish runs too.
 //
 // The gate states intent and stops mistakes; it is not a boundary: anyone
 // who can mint a token for the catalog writes past it.
 
 export const VARIABLE = 'PUB_INSTALL'
 
-// registryOf parses the value of the variable: { registry } or { error }.
-export function registryOf(value) {
-  // the messages are fixed: a parser message or a name from the registry
+// FORM is the form of the gate, for the messages.
+export const FORM = '{"<repository id>": "owner/repo"}'
+
+const ID = /^[1-9][0-9]*$/
+
+// GUARD wraps a jq filter of an edit of the gate: it runs only on a value of
+// the form, an object of id keys and string values, and fails otherwise, so
+// an edit never makes a gate of both forms or writes over a broken one.
+export const guarded = (filter) =>
+  `if type=="object" and all(keys[]; test("^[1-9][0-9]*$")) and all(.[]; type=="string") then ${filter} else error("${VARIABLE} is not in the form {\\"<repository id>\\": \\"owner/repo\\"}") end`
+
+// ADD and DEL are the jq programs of the admission and the removal, with
+// $id and $r given by --arg.
+export const ADD = guarded('. + {($id): $r}')
+export const DEL = guarded('del(.[$id])')
+const OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
+
+// gateOf parses the value of the variable: { gate } or { error }. It fails
+// closed: whatever is not the form is an error.
+export function gateOf(value) {
+  // the messages are fixed: a parser message, a key or a value of the gate
   // has no business in the log
-  let registry
+  let gate
   try {
-    registry = JSON.parse(value)
+    gate = JSON.parse(value)
   } catch {
-    return { error: `${VARIABLE} is not valid JSON` }
+    return { error: `${VARIABLE} is not valid JSON; the gate is ${FORM}` }
   }
-  if (!registry || typeof registry !== 'object' || Array.isArray(registry)) return { error: `${VARIABLE} is not a JSON object of installer name to repository id` }
-  if (Object.values(registry).some((id) => !Number.isSafeInteger(id) || id <= 0)) return { error: `${VARIABLE} holds a value that is not a repository id` }
-  return { registry }
+  if (!gate || typeof gate !== 'object' || Array.isArray(gate)) return { error: `${VARIABLE} is not a JSON object; the gate is ${FORM}` }
+  if (Object.keys(gate).some((k) => !ID.test(k) || !Number.isSafeInteger(Number(k)))) return { error: `${VARIABLE}: a key is not a repository id; the gate is ${FORM}` }
+  if (Object.values(gate).some((v) => typeof v !== 'string' || !OWNER_REPO.test(v))) return { error: `${VARIABLE}: a value is not an owner/repo string; the gate is ${FORM}` }
+  return { gate }
 }
 
-// decide answers from the registry: admitted, or refused with the reason.
-export function decide(registry, { name, repositoryId }) {
-  if (!Object.hasOwn(registry, name)) return { admitted: false, why: 'unknown' }
-  if (registry[name] !== repositoryId) return { admitted: false, why: 'taken' }
-  return { admitted: true }
+// decide answers from the gate: { admitted, renamed }. renamed: the gate
+// admits the id under another owner/repo than the caller's, which never
+// refuses.
+export function decide(gate, { repositoryId, repository }) {
+  const key = String(repositoryId)
+  if (!Object.hasOwn(gate, key)) return { admitted: false, renamed: false }
+  return { admitted: true, renamed: String(gate[key]).toLowerCase() !== String(repository).toLowerCase() }
 }
 
-// registration is the command that admits a name: read the registry, add
-// the pair, write the value back, and read it again to see the pair is there
-// after the write. Every step must succeed before the next: an empty read
-// never overwrites the registry. The read-back does not make two edits at
-// once safe, GitHub has no conditional write: one owner edits the registry
-// at a time. The value is written with PATCH, which keeps
-// the repositories the variable is shared with. first creates the variable
-// with the pair, shared with the catalog alone; POST refuses a variable that
-// exists, so it never overwrites one.
-export function registration({ catalog, name, repository, first = false }) {
+// orgOf is the organization of a catalog, owner of its variables.
+const orgOf = (catalog) => catalog.split('/')[0]
+
+// registration is the command that admits a repository: read the gate, add
+// the pair of its id and owner/repo, write the value back, and read it again
+// to see the id is there after the write. Every step must succeed before the
+// next: an empty read never overwrites the gate. The read-back does not make
+// two edits at once safe, GitHub has no conditional write: one owner edits
+// the gate at a time. The value is written with PATCH, which keeps the
+// repositories the variable is shared with. first creates the variable with
+// the pair, shared with the catalog alone; POST refuses a variable that
+// exists, so it never overwrites one. The same command updates the value of
+// an id admitted under an old owner/repo.
+export function registration({ catalog, repository, first = false }) {
   const org = orgOf(catalog)
   const id = `id="$(gh api repos/${repository} -q .id)"`
-  const check = `gh variable get ${VARIABLE} --org ${org} | jq -e --arg p ${name} --argjson id "$id" '.[$p] == $id'`
+  const check = `gh variable get ${VARIABLE} --org ${org} | jq -e --arg id "$id" '.[$id] != null'`
   if (first) {
     return (
       `${id} && cid="$(gh api repos/${catalog} -q .id)" ` +
-      `&& v="$(jq -cn --arg p ${name} --argjson id "$id" '{($p): $id}')" ` +
+      `&& v="$(jq -cn --arg id "$id" --arg r ${repository} '{($id): $r}')" ` +
       `&& gh api -X POST orgs/${org}/actions/variables -f name=${VARIABLE} -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" ` +
       `&& ${check}`
     )
   }
   return (
     `${id} && v="$(gh variable get ${VARIABLE} --org ${org})" ` +
-    `&& v="$(printf '%s' "$v" | jq -ce --arg p ${name} --argjson id "$id" '. + {($p): $id}')" ` +
+    `&& v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r ${repository} '${ADD}')" ` +
     `&& gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" ` +
     `&& ${check}`
   )
 }
 
-// orgOf is the organization of a catalog, owner of its variables.
-const orgOf = (catalog) => catalog.split('/')[0]
+// removal is the command that takes a repository out of the gate: every
+// installer of the repository is refused after it, not one name.
+export function removal({ catalog, repositoryId }) {
+  const org = orgOf(catalog)
+  return (
+    `v="$(gh variable get ${VARIABLE} --org ${org})" ` +
+    `&& v="$(printf '%s' "$v" | jq -ce --arg id ${repositoryId} '${DEL}')" ` +
+    `&& gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" ` +
+    `&& gh variable get ${VARIABLE} --org ${org} | jq -e '.["${repositoryId}"] == null'`
+  )
+}
 
 // sharing is the command that shares an existing variable with the catalog
 // too, leaving the other repositories it is shared with as they are. GitHub
@@ -73,10 +115,12 @@ export const sharing = (catalog) =>
   `gh api -X PUT orgs/${orgOf(catalog)}/actions/variables/${VARIABLE}/repositories/$(gh api repos/${catalog} -q .id)`
 
 // admitted reads the organization variables shared with the catalog with its
-// token (the App needs Variables: read) and decides: admitted or refused. A
-// failure to read them refuses too: the job is rerunnable, and nothing
-// unchecked is written. Only the decision is logged, never the registry.
-export async function admitted({ rest, catalog, name, repository, repositoryId }) {
+// token (the App needs Variables: read) and decides: { status: admitted,
+// notice?, command? } or { status: refused, reason }; the notice asks the
+// owner to run the command. A failure to read them refuses
+// too: the job is rerunnable, and nothing unchecked is written. Only the
+// decision is logged, never the gate.
+export async function admitted({ rest, catalog, repository, repositoryId }) {
   let found = null
   try {
     for (let page = 1; page <= 50 && found === null; page++) {
@@ -105,22 +149,28 @@ export async function admitted({ rest, catalog, name, repository, repositoryId }
   if (!found) {
     return {
       status: 'refused',
-      reason: `${catalog} has no ${VARIABLE} shared with it, so it admits no installer. If ${org} has ${VARIABLE}, its owner shares it with the catalog: ` +
-        `${sharing(catalog)}. If it has none, the owner creates it with the first installer: ` +
-        `${registration({ catalog, name, repository, first: true })}. Then run the job again.`,
+      reason: `${catalog} has no ${VARIABLE} shared with it, so it admits no publisher. If ${org} has ${VARIABLE}, its owner shares it with the catalog: ` +
+        `${sharing(catalog)}. If it has none, the owner creates it with the first publisher: ` +
+        `${registration({ catalog, repository, first: true })}. Then run the job again.`,
     }
   }
-  const parsed = registryOf(found.value)
+  const parsed = gateOf(found.value)
   if (parsed.error) return { status: 'refused', reason: `${catalog}: ${parsed.error}; the owner of ${org} fixes the variable` }
-  const d = decide(parsed.registry, { name, repositoryId })
-  // the registry goes to the check of the directory after the commit, never
-  // to the log
-  if (d.admitted) return { status: 'admitted', registry: parsed.registry }
-  if (d.why === 'taken') {
-    return { status: 'refused', reason: `${catalog} admits ${name} for another repository, not ${repository}; set the name input to another name, or the owner of ${org} moves the name` }
+  const d = decide(parsed.gate, { repositoryId, repository })
+  if (!d.admitted) {
+    return {
+      status: 'refused',
+      reason: `${catalog} does not admit ${repository} (repository ${repositoryId}). The owner of ${org} admits it: ${registration({ catalog, repository })}. Then run the job again.`,
+    }
   }
-  return {
-    status: 'refused',
-    reason: `${catalog} does not admit ${name} from ${repository}. The owner of ${org} admits it: ${registration({ catalog, name, repository })}. Then run the job again.`,
+  // the value is never logged: only that it is not the caller's name
+  if (d.renamed) {
+    const command = registration({ catalog, repository })
+    return {
+      status: 'admitted',
+      notice: `${VARIABLE} admits repository ${repositoryId} under another owner/repo than ${repository}; the value only names the repository for the reader, the owner of ${org} may update it: ${command}`,
+      command,
+    }
   }
+  return { status: 'admitted' }
 }

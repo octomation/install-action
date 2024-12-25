@@ -15,8 +15,11 @@ The commit writes `catalog/<name>/install.sh`, its record
 `history/<name>/<tag>.json`, checked against the schema package of the Hugs
 contract the action ships, `schema/hugs/`. The catalog is a showcase of that
 contract: its `hugs.json` names the type `install` and the contract it
-accepts, and it publishes only what it admits: its organization variable
-`PUB_INSTALL` maps the name to the repository. The records hold facts only;
+accepts, and it takes installers only from the repositories it admits: its
+organization variable `PUB_INSTALL` holds their ids. An installer name
+belongs to one repository, the one its line of the catalog's
+`ownership.yml` gives; the first publication claims it. The records
+hold facts only;
 the catalog serves the script and makes its commands where it decides:
 
 ```bash
@@ -31,9 +34,13 @@ start, the guides, the reference and the changelog.
 
 The owner of the catalog's organization admits the repository once: the
 organization variable `PUB_INSTALL`, shared with the catalog repository
-alone, is a JSON object of installer name to GitHub repository id, such as
-`{"maintainer": 325270885}` (see
+alone, is a JSON object of GitHub repository id to `owner/repo`, such as
+`{"325270885": "octomation/maintainer"}` (see
 [The catalog refused the publication](#-the-catalog-refused-the-publication)).
+The id admits; the value only names the repository for the reader, so a
+renamed or moved repository stays admitted. One key admits every installer
+of the repository. The gate holds no installer names: a name belongs to the
+repository whose record holds it in the catalog.
 
 The project keeps its GoReleaser configuration, `.goreleaser.yml` of
 `version: 2`, uniform from release to release: the same archives, formats,
@@ -73,7 +80,7 @@ tag; and the job `hub-check` in CI. The job `install`, shortened:
           # no permission-* inputs: the token inherits the App's Contents:
           # write and Variables: read, which the gate needs
       - name: Publish the installer
-        uses: octomation/install-action@v0.3.4
+        uses: octomation/install-action@v0.4.0
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}
@@ -100,7 +107,7 @@ in the history.
 | Input | Default | |
 |:------|:--------|:--|
 | `command` | `publish` | `check`, `publish`, `link`, or `render` to write the installer to a file on the runner |
-| `token` | | token with contents write access to the catalog; it reads `PUB_INSTALL` too |
+| `token` | | token with contents write access to the catalog; it reads `PUB_INSTALL`, the gate, too |
 | `name` | repository name | the installer's name, its directory `catalog/<name>/`: kebab-case, at most 64 characters |
 | `config` | | the path of the configuration, when it is not one of the names GoReleaser looks for |
 | `ids` | | comma-separated archive ids, when the release has two archives for one platform |
@@ -151,16 +158,25 @@ in the history.
 5. Reads `hugs.json` of the catalog, with `token`: a catalog without it, of
    another type than `install`, or of a contract older than the action's
    is refused. Reads `PUB_INSTALL` among the organization variables shared
-   with the catalog: it must map the name to that id. Every other answer
-   fails the run before anything is written. A refusal names the fix.
-6. Reads its own directories `catalog/<name>/` and `history/<name>/` on
-   the catalog's `main`, and nothing else of the catalog, and decides from
-   the record there:
+   with the catalog: that id must be one of its keys. A value that is not
+   the repository's current `owner/repo` is a notice, never a refusal.
+   Every other answer, an old-form gate of names included, fails the run
+   before anything is written. A refusal names the fix.
+6. Reads `ownership.yml` of the catalog: a name whose line is of another
+   repository id is refused, and nothing is written; a name without a line
+   is claimed, its line added in the same commit as the record; a line of
+   this repository with an old `owner/repo` is written again (a notice). A
+   missing or broken file, or records of another repository id, refuse:
+   the catalog is inconsistent, a maintainer fixes it.
+7. Reads its own directories `catalog/<name>/` and `history/<name>/` on
+   the catalog's `main`, and nothing else of the catalog but `hugs.json`
+   and `ownership.yml`. It decides from the record there:
 
 | State of `catalog/<name>/` | Result |
 |:--|:--|
 | empty | `publish`: writes the installer and the record |
-| a record of another repository, or none readable | `publish`: replaces it, the gate gave the name to this repository |
+| a record or a file of the history of another repository id than the line | failure: the catalog is inconsistent; a maintainer fixes the record or the line |
+| a record that is not readable, the line of the name this repository's | `publish`: replaces it, with a notice |
 | the same bytes, and the version file | `unchanged`: success, nothing written |
 | a pair of an older release, or of this one by an older action version | `publish` |
 | a whole pair of this release by a newer action version | `unchanged`: success, a notice, nothing written |
@@ -168,23 +184,24 @@ in the history.
 | a pair that is not whole, of this release or an older one | `publish`: writes it again, with a warning |
 | a pair that is not whole, of a newer release | failure: rerun the release of that tag |
 
-7. Sets `since`, the oldest release the installer installs: kept from the
+8. Sets `since`, the oldest release the installer installs: kept from the
    record while the layout holds and no stable release in between went
    unpublished, else this tag with a warning; the `since` input is the
    project's word, checked against its releases.
-8. Writes the file of the version, `history/<name>/<tag>.json`, with the
+9. Writes the file of the version, `history/<name>/<tag>.json`, with the
    path of the installer that installs it, and keeps the installer of an
    earlier layout in `history/<name>/` while a version uses it.
-9. Runs `install-action check` on the directories as the commit would leave
+10. Runs `install-action check` on the directories as the commit would leave
    them, then commits with GraphQL `createCommitOnBranch`, so GitHub signs it
    as the token's App: `chore(<name>): install vX.Y.Z`, with
    `catalog/<name>/index.json`, `catalog/<name>/install.sh`,
    `catalog/<name>/icon.svg` when the record names it and the history,
+   `ownership.yml` when it claims the name or writes its label again,
    deleting any other file of the directories, and the platforms and the trailers
    `Source: <owner>/<repo>@<commit>` and
    `Publisher: octomation/install-action@vX.Y.Z` in its body. It retries up
-   to five times when `main` moves meanwhile, reading the gate again each
-   time. Where the catalog serves the installer is the catalog's business.
+   to five times when `main` moves meanwhile, reading the gate and
+   `ownership.yml` again each time. Where the catalog serves the installer is the catalog's business.
 
 ## 🗂️ The record
 
@@ -210,7 +227,7 @@ read, or that the project declares wrongly, is `null` with a warning:
   "links": {
     "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2"
   },
-  "written_by": "octomation/install-action@v0.3.4",
+  "written_by": "octomation/install-action@v0.4.0",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",
@@ -278,15 +295,30 @@ A catalog pins the same package, `github:octomation/install-action#vX.Y.Z`
 as a dev dependency, and runs its check before it deploys:
 
 ```bash
-PUB_INSTALL='…' npx install-action check --gate required
+npx install-action check
 ```
 
 It checks that every `catalog/<name>/` holds `index.json`, `install.sh` and
 `icon.svg` when the record names it, that the record passes
-`#InstallRecord` and agrees with its installer, and that `PUB_INSTALL`
-admits it; and that every `history/<name>/` belongs to a record, each
-version file passes `#InstallVersion` and names an installer that installs
-it, and the file of the record's tag agrees with the record.
+`#InstallRecord` and agrees with its installer; and that every
+`history/<name>/` belongs to a record, each version file passes
+`#InstallVersion` and names an installer that installs it, and the file of
+the record's tag agrees with the record. An installer name belongs to one
+repository, the one its line of `ownership.yml` at the root gives:
+
+```yaml
+maintainer: {"325270885": "octomation/maintainer"}
+```
+
+One line per name, sorted bytewise, each name once, nothing else, LF and a
+final newline; an empty file holds no names. The check fails without the
+file, on a line of another form, on a name with records and no line, and
+on a record or a file of the history of another `repository_id` than its
+line; a line without records reserves the name. The first publication of
+a name writes its line; a maintainer reserves a name by adding one, and
+only removing a line frees a name: a revoke does not. The check reads no
+organization variable: `PUB_INSTALL` admits publishers, only `publish`
+reads it, and the gate never reads `ownership.yml`.
 `examples/catalog/` in the package is a catalog that passes. A catalog reads
 the record and serves the installer and the icon as opaque files.
 
@@ -295,8 +327,14 @@ the record and serves the installer and the icon as opaque files.
 - `command: check`, in the job `hub-check` of CI, on the working copy
   before the tag, prints the record the catalog would get, without the
   release fields, a line per axis (`axis kind: cli`) and its warnings, and
-  refuses what would be wrong at the release; locally:
-  `npx -y github:octomation/install-action#v0.3.4 preview --path .`.
+  refuses what would be wrong at the release; with `catalog-repository`,
+  it says where the name stands in the catalog's `ownership.yml`:
+  `<name>: yours`, `<name>: free, claimed by the first publication; a
+  maintainer can reserve it now`, or the refusal `<name>: held by
+  <owner/repo> (repository <id>)`; no file and a file it cannot read are
+  warnings titled `ownership.yml`, never a silent pass; locally:
+  `npx -y github:octomation/install-action#v0.4.0 preview --path .
+  --catalog-repository <owner/name>`.
 - `command: link`, the step `Link install` of `cd.hub.yml`, writes the
   link the other channels put into their records about the installer, one
   `#InstallRef` to `.hub-links/install.json`: the type, the catalog
@@ -313,11 +351,14 @@ the record and serves the installer and the icon as opaque files.
   the hub blocks of `AGENTS.md`, `cd.hub.yml`, the job `hub`, `hub-check`,
   and what is left to the owner of the catalog; its `revoke.mjs`,
   `node revoke.mjs <name>... --hub-repository <owner/name> --reason <text> [--hub <dir>] [--dry-run] [--no-push]`,
-  takes names out of the catalog for its owner. Until it is on the skills hub,
+  takes names out of the catalog for its owner; it leaves `PUB_INSTALL` as it
+  is and prints the command that removes the publisher's key, which stops
+  every installer of that repository. It leaves `ownership.yml` too: a
+  revoke does not free a name; removing its line does. Until it is on the skills hub,
   copy it:
 
   ```bash
-  d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.4 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+  d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.4.0 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
   ```
 
 [The hubs](https://install-action.octolab.org/hubs/) has the details and the
@@ -326,20 +367,43 @@ move from v0.3.0.
 ## 🚫 The catalog refused the publication
 
 ```text
-octolab/install does not admit <name> from <owner>/<repo>. The owner of octolab admits it: id="$(gh api repos/<owner>/<repo> -q .id)" && … Then run the job again.
+octolab/install does not admit <owner>/<repo> (repository <id>). The owner of octolab admits it: id="$(gh api repos/<owner>/<repo> -q .id)" && … Then run the job again.
 ```
 
 The message ends with one command for the owner of the organization: it
-reads `PUB_INSTALL`, adds the name with the repository's id, writes the
-value back with `gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL`,
-which keeps the repositories the variable is shared with, and reads it
-again to show the pair is there. One owner edits the variable at a time,
-while no publication of the name runs. Then rerun the failed job, `gh run rerun <run-id> --failed`. When
-the catalog sees no `PUB_INSTALL`, the message has two commands: one shares
-an existing variable with the catalog too, the other creates the variable
-with the first name, shared with the catalog alone, and fails when the
-variable exists. A name of another repository asks for another `name`
-input.
+reads `PUB_INSTALL`, adds the pair of the repository's id and its
+`owner/repo`, writes the value back with `gh api -X PATCH
+orgs/octolab/actions/variables/PUB_INSTALL`, which keeps the repositories
+the variable is shared with, and reads it again to show the id is there.
+One owner edits the variable at a time. Then rerun the failed job, `gh run
+rerun <run-id> --failed`. When the catalog sees no `PUB_INSTALL`, the
+message has two commands: one shares an existing variable with the catalog
+too, the other creates the variable with the first repository, shared with
+the catalog alone, and fails when the variable exists.
+
+```text
+PUB_INSTALL: a key is not a repository id; the gate is {"<repository id>": "owner/repo"}
+```
+
+The variable is of the form before v0.4.0, with installer names as keys,
+or broken: the owner rewrites it as repository id to `owner/repo`, one key
+per repository. The message never shows the value.
+
+```text
+<name> is held by <owner/repo> (repository <id>) in ownership.yml; choose another name, or a maintainer moves the line
+```
+
+The name is another repository's in the catalog's `ownership.yml`: set the
+`name` input to another name. A name moves to another repository only when
+a maintainer of the catalog moves or removes its line, after taking the
+record and the history out (`revoke.mjs`).
+
+```text
+ownership.yml is missing; every showcase holds its names in it
+```
+
+The catalog holds no `ownership.yml` yet: its owner seeds it from the
+records, one line per name, before this version publishes there.
 
 The catalog must belong to an organization: the gate is an organization
 variable. The job runs on a Linux or macOS runner that can download from
@@ -397,7 +461,7 @@ previous one in `history/<name>/` for the releases of its layout.
 ## 🧑‍🔧 Render an installer
 
 ```bash
-npx --yes github:octomation/install-action#v0.3.4 render \
+npx --yes github:octomation/install-action#v0.4.0 render \
   [--dist DIR | --release TAG [--config PATH] | --config FILE --tag TAG] \
   [--repository OWNER/NAME] [--name NAME] [--ids ID,...] [--since TAG] [--output FILE]
 ```

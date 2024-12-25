@@ -140,16 +140,17 @@ export const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"
 // META_COMMIT is the commit of the fixture's metadata.json: the commit of its
 // tag on the fake GitHub, when the release's own metadata names none.
 export const META_COMMIT = JSON.parse(readFileSync(join(DIST, 'metadata.json'), 'utf8')).commit
-// registry is the organization variable PUB_INSTALL that admits the pairs of
-// installer name and repository id.
-export const registry = (pairs = { hello: SOURCE_ID }) => ({ name: 'PUB_INSTALL', value: JSON.stringify(pairs) })
+// gateVariable is the organization variable PUB_INSTALL that admits the
+// publishers: repository id to owner/repo; SOURCE by default.
+export const gateVariable = (gate = { [SOURCE_ID]: SOURCE }) => ({ name: 'PUB_INSTALL', value: JSON.stringify(gate) })
 
 // FakeGitHub holds releases of source repositories with the files of the
 // repository at their tags, and the main branch and the organization
-// variables of the catalog, hugs.json among its files. Every commit is
+// variables of the catalog, hugs.json and ownership.yml (empty: it holds no
+// names) among its files. Every commit is
 // { oid, files: Map<path, string | Buffer>, message }.
 export class FakeGitHub {
-  constructor({ catalogFiles = { 'hugs.json': HUGS }, catalog = CATALOG } = {}) {
+  constructor({ catalogFiles = { 'hugs.json': HUGS, 'ownership.yml': '' }, catalog = CATALOG } = {}) {
     this.catalog = catalog
     this.releases = new Map() // `${repo}@${tag}` -> { tag_name, draft, prerelease, published_at, files: Map }
     this.repos = new Map() // repo -> { id, full_name, description, homepage }: the source repositories
@@ -169,9 +170,11 @@ export class FakeGitHub {
   }
 
   // allowed tells whether a path of the catalog is in the action's
-  // directory of a name in scope; hugs.json may be read, never written.
+  // directory of a name in scope; hugs.json may be read, never written;
+  // ownership.yml read and written.
   allowed(path, { write = false } = {}) {
     if (path === 'hugs.json') return !write
+    if (path === 'ownership.yml') return true
     return [...this.scope].some((n) => ['catalog', 'history'].some((d) => path === `${d}/${n}` || path.startsWith(`${d}/${n}/`)))
   }
 
@@ -283,7 +286,7 @@ export class FakeGitHub {
       const path = m[1]
       if (!this.allowed(path)) return violation(`GET ${path}`)
       const ref = url.searchParams.get('ref')
-      const c = this.commits.find((x) => x.oid === ref) || (ref === 'main' ? this.head() : null)
+      const c = this.commits.find((x) => x.oid === ref) || (ref === 'main' || ref === null ? this.head() : null)
       if (!c) return notFound
       if (c.files.has(path)) {
         const bytes = Buffer.from(c.files.get(path))

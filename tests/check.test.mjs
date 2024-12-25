@@ -17,7 +17,7 @@ import { checkCatalog } from '../scripts/check.mjs'
 import { render } from '../scripts/installer.mjs'
 import { publish } from '../scripts/publish.mjs'
 import { canonical } from '../scripts/record.mjs'
-import { CATALOG, CONFIG, cue as realCue, DIST, FakeGitHub, fixtureModel, HUGS, registry, scratch, SOURCE, SOURCE_ID, TAG, publishedFiles } from './fake.mjs'
+import { CATALOG, CONFIG, cue as realCue, DIST, FakeGitHub, fixtureModel, HUGS, gateVariable, scratch, SOURCE, SOURCE_ID, TAG, publishedFiles } from './fake.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
 const EXAMPLE = fileURLToPath(new URL('../examples/catalog', import.meta.url))
@@ -40,7 +40,8 @@ const quiet = { log: () => {}, notice: () => {}, warn: () => {}, wait: async () 
 //   license, and no README.md or icon at the tag, and no links: the card
 //   null where it has no source
 gh.release(SOURCE, TAG, releaseFiles())
-gh.variables = [registry({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID })]
+// one repository with two installers: one key of the gate admits both
+gh.variables = [gateVariable()]
 const LINKS = [
   { type: 'brew', showcase: 'example/homebrew-tap', name: 'hello', tag: TAG, package: 'formula', service: false },
   { type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: TAG, notes: null, slogan: 'Says hello' },
@@ -56,9 +57,11 @@ gh.repo(SOURCE)
 gh.release(SOURCE, TAG, releaseFiles())
 gh.scope = new Set(['hello'])
 assert.deepEqual(gh.violations, [])
-const published = new Map([...gh.head().files].filter(([p]) => p.startsWith('catalog/') || p.startsWith('history/') || p === 'hugs.json').map(([p, b]) => [p, Buffer.from(b)]))
+const published = new Map([...gh.head().files].filter(([p]) => p.startsWith('catalog/') || p.startsWith('history/') || p === 'hugs.json' || p === 'ownership.yml').map(([p, b]) => [p, Buffer.from(b)]))
 assert.equal(published.get('hugs.json').toString('utf8'), HUGS)
-published.set('PUB_INSTALL.json', Buffer.from(`${JSON.stringify({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID })}\n`))
+// the gate that admits the publisher of both, an example of the variable:
+// the check of a catalog does not read it
+published.set('PUB_INSTALL.json', Buffer.from(`${JSON.stringify({ [SOURCE_ID]: SOURCE })}\n`))
 
 const listTree = (dir, rel = '') =>
   readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? listTree(dir, rel ? `${rel}/${e.name}` : e.name) : [rel ? `${rel}/${e.name}` : e.name])).sort()
@@ -92,9 +95,8 @@ function spawnNode(args, env) {
     child.on('close', (status) => resolve({ status, stdout, stderr }))
   })
 }
-const gate = () => readFileSync(join(EXAMPLE, 'PUB_INSTALL.json'), 'utf8').trim()
-const check = (root, { gate: value = gate(), args = ['--gate', 'required'] } = {}) =>
-  spawnNode([BIN, 'check', '--root', root, ...args], { PATH: process.env.PATH, ...(value !== null && { PUB_INSTALL: value }) })
+const check = (root, { args = [], env = {} } = {}) => spawnNode([BIN, 'check', '--root', root, ...args], { PATH: process.env.PATH, ...env })
+const PASS = (n) => `${n} record(s): each a whole pair, each name of one repository\n`
 
 test('the example catalog holds the cases a catalog meets: a card whole and bare, facts and no address', async () => {
   const record = (name) => JSON.parse(readFileSync(join(EXAMPLE, 'catalog', name, 'index.json'), 'utf8'))
@@ -123,29 +125,29 @@ test('the example catalog holds the cases a catalog meets: a card whole and bare
 test('install-action check passes the example catalog', async () => {
   let r = await check(EXAMPLE)
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, '2 record(s): each a whole pair, admitted by PUB_INSTALL\n')
+  assert.equal(r.stdout, PASS(2))
   assert.equal(r.stderr, '')
   // the check takes no address: the pages are Hugs's
   r = await check(EXAMPLE, { args: ['--catalog-url', 'https://install.example.org'] })
   assert.equal(r.status, 2)
-  // without the gate, unless it is required, the line says what was skipped;
-  // an empty PUB_INSTALL is the same as none
-  const skipped = '2 record(s): each a whole pair; their admission is not checked: PUB_INSTALL is not set, and --gate required makes that a failure\n'
-  r = await check(EXAMPLE, { gate: null, args: [] })
-  assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, skipped)
-  r = await check(EXAMPLE, { gate: '', args: [] })
-  assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, skipped)
-  r = await check(EXAMPLE, { gate: '' })
+  // the check reads no gate: PUB_INSTALL admits publishers, publish reads
+  // it; a value in the environment, broken or of the old form, changes
+  // nothing
+  for (const value of ['{', '{"hello": 1}', '']) {
+    r = await check(EXAMPLE, { env: { PUB_INSTALL: value } })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout, PASS(2))
+  }
+  // a catalog without records yet holds an empty ownership.yml; without it
+  // the check fails
+  const empty = scratch('empty-')
+  r = await check(empty)
   assert.equal(r.status, 1)
-  r = await check(EXAMPLE, { gate: null })
-  assert.equal(r.status, 1)
-  assert.equal(r.stderr, 'PUB_INSTALL is not set: --gate required checks every record against it\n')
-  // a catalog without records yet
-  r = await check(scratch('empty-'))
+  assert.equal(r.stderr, 'ownership.yml is missing; every showcase holds its names in it\n')
+  writeFileSync(join(empty, 'ownership.yml'), '')
+  r = await check(empty)
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, '0 record(s): each a whole pair, admitted by PUB_INSTALL\n')
+  assert.equal(r.stdout, PASS(0))
 })
 
 // broken returns a copy of the example, changed by fn(dir of hello)
@@ -170,11 +172,28 @@ test('install-action check fails each broken catalog with one message', async ()
       writeFileSync(join(d, 'index.json'), readFileSync(join(d, 'index.json'), 'utf8').replace('"since": "v1.2.3"', '"since": "v1.2.4"'))
       writeFileSync(join(d, 'install.sh'), readFileSync(join(d, 'install.sh'), 'utf8').replace("SINCE='v1.2.3'", "SINCE='v1.2.4'"))
     }, {}, /^catalog\/hello\/index\.json: since v1\.2\.4 is later than tag v1\.2\.3$/],
-    ['a record in the directory of another name', (d, root) => cpSync(d, join(root, 'catalog', 'hi'), { recursive: true }), { gate: JSON.stringify({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID, hi: SOURCE_ID }) }, /^catalog\/hi\/index\.json: the record of hello in the directory of hi$/],
+    ['a record in the directory of another name', (d, root) => {
+      cpSync(d, join(root, 'catalog', 'hi'), { recursive: true })
+      writeFileSync(join(root, 'ownership.yml'), readFileSync(join(root, 'ownership.yml'), 'utf8') + 'hi: {"1480960522": "octomation/hello"}\n')
+    }, {}, /^catalog\/hi\/index\.json: the record of hello in the directory of hi$/],
     ['a file in catalog/', (d, root) => writeFileSync(join(root, 'catalog', 'README.md'), 'x'), {}, /^catalog\/README\.md: not a directory; catalog\/ holds one directory per name$/],
-    ['a name not admitted', () => {}, { gate: JSON.stringify({ 'hello-raw': SOURCE_ID, other: 987654321 }) }, /^catalog\/hello: PUB_INSTALL does not admit hello$/],
-    ['a name admitted for another id', () => {}, { gate: JSON.stringify({ hello: 987654321, 'hello-raw': SOURCE_ID }) }, new RegExp(`^catalog/hello: PUB_INSTALL admits hello for another repository; the record is of octomation/hello \\(repository ${SOURCE_ID}\\)$`)],
-    ['a broken PUB_INSTALL', () => {}, { gate: '{' }, /^PUB_INSTALL is not valid JSON$/],
+    // one name, one repository: the record and every file of its history
+    // carry the repository_id of the name's line in ownership.yml
+    ['a record of another repository than its line', (d) => {
+      const r = JSON.parse(readFileSync(join(d, 'index.json'), 'utf8'))
+      writeFileSync(join(d, 'index.json'), canonical({ ...r, repository_id: 987654321 }))
+    }, {}, /^catalog\/hello\/index\.json: repository 987654321 does not hold hello; ownership\.yml gives it to octomation\/hello \(1480960522\)$/],
+    ['a file of the history of another repository', (d, root) => {
+      const file = join(root, 'history', 'hello', 'v1.2.2.json')
+      const v = JSON.parse(readFileSync(join(root, 'history', 'hello', `${TAG}.json`), 'utf8'))
+      writeFileSync(file, canonical({ ...v, tag: 'v1.2.2', repository_id: 987654321 }))
+    }, {}, /^history\/hello\/v1\.2\.2\.json: repository 987654321 does not hold hello; ownership\.yml gives it to octomation\/hello \(1480960522\)$/],
+    ['a name with records and no line', (d, root) => writeFileSync(join(root, 'ownership.yml'), 'hello: {"1480960522": "octomation/hello"}\n'), {}, /^hello-raw has records but no line in ownership\.yml$/],
+    ['no ownership.yml', (d, root) => rmSync(join(root, 'ownership.yml')), {}, /^ownership\.yml is missing; every showcase holds its names in it$/],
+    ['a line out of order', (d, root) => writeFileSync(join(root, 'ownership.yml'), 'hello-raw: {"1480960522": "octomation/hello"}\nhello: {"1480960522": "octomation/hello"}\n'), {}, /^ownership\.yml:2: hello is out of order; lines are sorted by name$/],
+    ['a name twice', (d, root) => writeFileSync(join(root, 'ownership.yml'), 'hello: {"1480960522": "octomation/hello"}\nhello: {"1480960522": "octomation/hello"}\n'), {}, /^ownership\.yml:2: hello appears twice$/],
+    ['a line of another form', (d, root) => writeFileSync(join(root, 'ownership.yml'), '# names\nhello: {"1480960522": "octomation/hello"}\n'), {}, /^ownership\.yml:1: expected <name>: \{"<repository id>": "owner\/repo"\}$/],
+    ['no final newline', (d, root) => writeFileSync(join(root, 'ownership.yml'), readFileSync(join(root, 'ownership.yml'), 'utf8').trimEnd()), {}, /^ownership\.yml:2: expected <name>: \{"<repository id>": "owner\/repo"\}$/],
     ['a card of the previous contract', (d) => {
       const { type, written_by: publisher, neighbors, ...r } = JSON.parse(readFileSync(join(d, 'index.json'), 'utf8'))
       writeFileSync(join(d, 'index.json'), canonical({ ...r, publisher, link: { url: 'https://install.example.org/catalog/hello/', install: [] } }))
@@ -200,22 +219,38 @@ test('install-action check fails each broken catalog with one message', async ()
     const lines = r.stderr.trimEnd().split('\n').filter((l) => !l.startsWith('warning: history/'))
     assert.equal(lines.length, 1, `${what}: ${r.stderr}`)
     assert.match(lines[0], re, what)
-    // a message never shows a value of the variable
-    if (o.gate && o.gate !== '{') for (const id of Object.values(JSON.parse(o.gate))) if (id !== SOURCE_ID) assert.ok(!r.stderr.includes(String(id)), `${what}: ${r.stderr}`)
   }
-  // another name in PUB_INSTALL is no problem of this catalog
-  const r = await check(EXAMPLE, { gate: JSON.stringify({ hello: SOURCE_ID, 'hello-raw': SOURCE_ID, other: 1 }) })
+})
+
+test('install-action check: a file of the history of another repository than the line, beside a record the schema refuses, is told too', async () => {
+  const root = broken((d, root) => {
+    writeFileSync(join(d, 'index.json'), readFileSync(join(d, 'index.json'), 'utf8').replace('"script": "install.sh"', '"script": "dist/hello"'))
+    const v = JSON.parse(readFileSync(join(root, 'history', 'hello', `${TAG}.json`), 'utf8'))
+    writeFileSync(join(root, 'history', 'hello', 'v1.2.4.json'), canonical({ ...v, tag: 'v1.2.4', repository_id: 987654321 }))
+  })
+  const r = await check(root)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /^catalog\/hello\/index\.json does not pass #InstallRecord of schema\/hugs: /m)
+  assert.match(r.stderr, /^history\/hello\/v1\.2\.4\.json: repository 987654321 does not hold hello; ownership\.yml gives it to octomation\/hello \(1480960522\)$/m)
+})
+
+test('install-action check: a line without records reserves a name; the gate in the environment changes nothing of it', async () => {
+  const root = broken((d, root) => writeFileSync(join(root, 'ownership.yml'), readFileSync(join(root, 'ownership.yml'), 'utf8') + 'reserved: {"42": "example/reserved"}\n'))
+  const r = await check(root, { env: { PUB_INSTALL: '{}' } })
   assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, PASS(2))
 })
 
 test('install-action check: usage', async () => {
-  let r = await spawnNode([BIN, 'check', '--gate', 'optional'], { PATH: process.env.PATH })
+  // the gate left the check: --gate is an unknown option now
+  let r = await spawnNode([BIN, 'check', '--gate', 'required'], { PATH: process.env.PATH })
   assert.equal(r.status, 2)
-  assert.match(r.stderr, /^--gate takes required, not optional$/m)
+  assert.match(r.stderr, /Unknown option '--gate'/)
   r = await spawnNode([BIN, 'check', '--bogus'], { PATH: process.env.PATH })
   assert.equal(r.status, 2)
   r = await spawnNode([BIN, '--help'], { PATH: process.env.PATH })
-  assert.match(r.stdout, /^ {7}install-action check \[--root DIR\] \[--gate required\]$/m)
+  assert.match(r.stdout, /^ {7}install-action check \[--root DIR\]$/m)
+  assert.doesNotMatch(r.stdout, /--gate/)
   assert.doesNotMatch(r.stdout, /rewrite|catalog-url/)
   r = await spawnNode([BIN, 'rewrite', '--root', '.'], { PATH: process.env.PATH })
   assert.equal(r.status, 2)
@@ -223,7 +258,7 @@ test('install-action check: usage', async () => {
 })
 
 test('checkCatalog is the function the command runs', async () => {
-  const { records, problems } = await checkCatalog({ root: EXAMPLE, gate: 'required', env: { PUB_INSTALL: gate() } })
+  const { records, problems } = await checkCatalog({ root: EXAMPLE, env: {} })
   assert.equal(records, 2)
   assert.deepEqual(problems, [])
 })
@@ -245,8 +280,8 @@ test('publish runs the check on the directory as its commit leaves it, and write
 })
 
 test('an installer downloads from the repository of its record, or GitHub confirms it is the same one', async () => {
-  const env = (o = {}) => ({ PATH: process.env.PATH, PUB_INSTALL: gate(), GITHUB_API_URL: API, ...o })
-  const spawnCheck = (root, o) => spawnNode([BIN, 'check', '--root', root, '--gate', 'required'], env(o))
+  const env = (o = {}) => ({ PATH: process.env.PATH, GITHUB_API_URL: API, ...o })
+  const spawnCheck = (root, o) => spawnNode([BIN, 'check', '--root', root], env(o))
   // a record of the new name next to an installer of the old one (as the
   // describe of v0.3 left them): install.sh downloads from the old name,
   // which GitHub still answers with the same id

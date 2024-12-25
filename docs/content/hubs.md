@@ -26,7 +26,7 @@ doesn't, is under [Promises and trade-offs](#promises-and-trade-offs).
 | | `check` | `link` | `publish` |
 |:--|:--|:--|:--|
 | Where | CI of the publisher (`hub-check`), before the tag, on the working copy | `cd.hub.yml`, the step `Link install`, before every hub publishes | `cd.hub.yml`, the job `install` |
-| The catalog | not read, unless `token` reads the admission | `catalog-repository`, named in the ref | `catalog-repository`, its `hugs.json` read first |
+| The catalog | with `catalog-repository`, its `ownership.yml`: the name yours, free or held; `token` reads the admission | `catalog-repository`, named in the ref | `catalog-repository`, its `hugs.json` read first, then `ownership.yml` |
 | A value declared wrongly | refused | — | `null` and a warning |
 | A value missing or too long | a warning | — | a warning |
 | A kind that contradicts the channel | refused | — | the declared kind and a warning |
@@ -48,7 +48,7 @@ when there is none), and its warnings. A form error of the topics also
 prints how many of the 20 topic slots are taken. With a snapshot build in
 `dist`, it runs `version-command` and refuses one that does not print the
 snapshot's version. Locally, the same function is
-`npx -y github:octomation/install-action#v0.3.4 preview --path .`.
+`npx -y github:octomation/install-action#v0.4.0 preview --path .`.
 
 **`link`** prints the link the other hubs put into their records about this
 installer, one `#InstallRef`, writes it to `link-file` and sets the output
@@ -100,6 +100,13 @@ contract the action writes, and the publication is refused with what the
 catalog's owner does. The site is the catalog's own: the action never writes
 an address. The check of a catalog's working copy, `check --root`, does not
 read `hugs.json`; the catalog's own build does.
+
+Beside it, `ownership.yml` holds the installer names, one line per name,
+`<name>: {"<repository id>": "owner/repo"}`, sorted: the first publication
+of a name adds its line, a maintainer reserves a name by adding one, and
+only removing a line frees a name. `check --root` fails a catalog without
+it, and a record or a file of the history without a line or of another
+id; [ownership.yml](/publish/#ownershipyml) has every rule.
 
 ## Links and neighbors
 
@@ -244,37 +251,44 @@ whole, and the change is told. Then it writes the workflows:
 
 It removes `release.include_meta` from `.goreleaser.yml`, names an old
 install-action step outside its areas, and what is left to the owner of the
-catalog: admitting the name in `PUB_INSTALL`. A second run changes nothing.
+catalog: admitting the repository in `PUB_INSTALL`, one key for every
+installer it publishes. A second run changes nothing.
 It comes from the skills hub as a plugin once install-action publishes it
 there; until then, copy it from the repository at a tag:
 
 ```sh
 skills=~/.claude/skills # the agent's skills directory
-d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.3.4 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action "$skills"/ && rm -rf "$d"
+d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.4.0 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action "$skills"/ && rm -rf "$d"
 node "$skills"/install-action/scripts/connect.mjs --repo . --catalog example/install --dry-run
 ```
 
 ## Revoking a name
 
-Only an owner of the hub's organization revokes, with their own `gh`, whose
-token may write the organization's variables. The command line is the one
-of every hub action's skill:
+Only an owner of the hub's organization revokes, with their own git. The
+command line is the one of every hub action's skill:
 
 ```sh
 node <skill>/scripts/revoke.mjs <name>... --hub-repository <owner/name> --reason <text> [--hub <dir>] [--dry-run] [--no-push]
 ```
 
-`revoke.mjs` of the skill takes the names out of `PUB_INSTALL` and reads the
-variable back, then deletes `catalog/<name>/` and `history/<name>/` in one
-commit, `chore(<names>): revoke` with the reason and the trailers
-`Revoked: <name>`, after the hub's own check passes with the new value, and
-pushes it to `main`. `--hub` is a local clone of the hub, else the script
-clones it into a temporary folder; `--dry-run` prints the plan (the change
-of the variable, the directories removed, the commit message) and writes
-nothing; `--no-push` commits locally and does not push.
-`--hub-repository` is required: the hub the names leave. A
+`revoke.mjs` of the skill deletes `catalog/<name>/` and `history/<name>/`
+in one commit, `chore(<names>): revoke` with the reason and the trailers
+`Revoked: <name>`, after the hub's own check passes, and pushes it to
+`main`. `--hub` is a local clone of the hub, else the script clones it into
+a temporary folder; `--dry-run` prints the plan (the directories removed,
+the commit message) and writes nothing; `--no-push` commits locally and
+does not push. `--hub-repository` is required: the hub the names leave. A
 rerun finishes an interrupted run. An installer a user already downloaded
 stays theirs.
+
+The gate stays as it is: `PUB_INSTALL` admits publishers by their
+repository id, not names. Whether the publisher of a revoked name stays
+admitted is the owner's separate decision: the script prints the command
+that removes the repository's key, read back, and does not run it. That
+command stops every installer of the repository, not only the revoked
+names. A revoke does not free a name either: its line in `ownership.yml`
+stays, and no other repository may publish under it until a maintainer of
+the catalog removes or moves the line.
 
 ## Moving to v0.3.4
 
@@ -288,7 +302,7 @@ For a catalog:
 - it becomes a showcase of the contract: `hugs.json` at its root, with the
   type `install` and the contract it accepts; until then, `publish` of
   v0.3.4 refuses it;
-- `check --root . --gate required` refuses every card and every file of
+- `check --root .` refuses every card and every file of
   the history of the previous contract, `data of the previous contract:
   publish it again with an action of the new contract (install-action
   v0.3.4 or later), once the showcase has moved to it`; each project

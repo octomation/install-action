@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 
 const core = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core')
 const { chromium } = core.default ?? core
-const browser = await chromium.launch({ headless: true })
+// PLAYWRIGHT_CHANNEL=chrome uses the installed Google Chrome instead
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined })
 const page = await browser.newPage({ viewport: { width: 1800, height: 945 }, deviceScaleFactor: 4 / 3, colorScheme: 'light' })
 await page.goto(new URL('thumb.html', import.meta.url).href)
 await page.waitForLoadState('networkidle')

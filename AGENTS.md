@@ -22,6 +22,7 @@ it decides. Read this before changing anything.
 ```text
 action.yml                node24 action: command check, publish, link or render
 scripts/action.mjs        the action's entry point: inputs, outputs, step summary
+scripts/attention.mjs     warnings and notices: annotations, and the block Needs attention of the summary
 bin/install-action.mjs    the render, check, preview and link commands (npx)
 scripts/cli.mjs           the commands: flags and sources
 scripts/config.mjs        the release model from the GoReleaser configuration, its defaults and the witness
@@ -30,7 +31,8 @@ scripts/artifacts.mjs     metadata.json and artifacts.json of a dist: the witnes
 scripts/installer.sh      the installer template: POSIX sh, placeholders __LIKE_THIS__
 scripts/installer.mjs     rendering, catalog names, reading an installer back
 scripts/github.mjs        REST, GraphQL and release assets on fetch
-scripts/publish.mjs       the publication through the GitHub API: hugs.json of the catalog, the gate, the directory, since, the history, the commit
+scripts/publish.mjs       the publication through the GitHub API: hugs.json of the catalog, the gate, the holder of the name in ownership.yml, the directory, since, the history, the commit
+scripts/ownership.mjs     ownership.yml of a catalog: the line grammar, the serializer, what publish does with the file, the early check of the preview
 scripts/published.mjs     the model against the published release: every archive an asset, its sum the checksums file's
 scripts/history.mjs       history/<name>/: the file of a version, the installers of earlier layouts; the neighbors of input links
 scripts/link.mjs          link: the #InstallRef of an installer for the other channels, and link --hub of every record
@@ -41,7 +43,7 @@ scripts/offline.mjs       the mode without the network: the API from directories
 scripts/core.mjs          the core of a record, with scripts/svg.mjs and scripts/snapshot.mjs
 scripts/core-out.mjs      the block of the core of every snapshot, to compare with other implementations
 skills/install-action/    the skill: SKILL.md, the AGENTS.md blocks, templates of cd.hub.yml, the channel areas, the hub job and hub-check, connect.mjs, revoke.mjs
-scripts/gate.mjs          the gate: PUB_INSTALL, a JSON object of name to repository id
+scripts/gate.mjs          the gate: PUB_INSTALL, a JSON object of repository id to owner/repo; it admits publishers
 scripts/record.mjs        the card catalog/<name>/index.json (#InstallRecord), its canonical bytes, the directory
 scripts/check.mjs         install-action check: what a catalog runs and publish runs before its commit
 scripts/cue.mjs           cue v0.18.0, downloaded and checked by sha256; the same file in every hub action
@@ -107,14 +109,40 @@ changelog, kept in this repository on its own (no shared module):
   (`GET repos/<catalog>/actions/organization-variables`, which needs the
   App's Variables: read; projects mint the token without `permission-*`
   inputs so that it inherits it). One of them, `PUB_INSTALL`, is a JSON
-  object of installer name to repository id, shared with the catalog alone;
-  the name must map to the id of the repository that runs the release, read
-  from GitHub and checked against `GITHUB_REPOSITORY_ID`. A renamed or moved
-  repository keeps its id and stays admitted, and takes its installer along:
-  its record holds the id. The gate owns the name: a record of another id
-  in the directory is replaced. Every failure refuses, a
-  failure to read the variable too: nothing unchecked is written, and the
-  job is rerunnable. Messages never show the value of the variable;
+  object of repository id to `owner/repo`, shared with the catalog alone;
+  the id of the repository that runs the release, read from GitHub and
+  checked against `GITHUB_REPOSITORY_ID`, must be one of its keys. That is
+  the whole check: the gate admits publishers, one key per repository
+  whatever installers it publishes, and holds no installer names. The value
+  is for the reader and decides nothing: a value that is not the caller's
+  `owner/repo` is a notice. A renamed or moved repository keeps its id and
+  stays admitted, and takes its installer along: its record holds the id.
+  Every failure refuses, a failure to read the variable too, and so does a
+  key that is not a repository id or a value that is not an `owner/repo`
+  (the form before v0.4.0, name to id, is refused with the form it must
+  have): nothing unchecked is written, and the job is rerunnable. Messages
+  never show the value of the variable;
+- the owner of a name: an installer name belongs to one repository, the
+  one its line of `ownership.yml` at the root of the catalog gives,
+  `<name>: {"<repository id>": "owner/repo"}`: one line per name, sorted
+  bytewise, each name once, nothing else (no comments, blank lines or
+  indentation), LF and a final newline; an empty file holds no names. The
+  grammar is the same in every action of the line, read without a YAML
+  dependency (`scripts/ownership.mjs`); the id decides, the label decides
+  nothing. Publish reads it at the head the commit is built on, on every
+  attempt, after the gate: missing or broken refuses; a line of another id
+  refuses (`<name> is held by …`); a line of this id goes on, and a label
+  that is not the current `owner/repo` is written again in the same commit
+  (a notice); no line claims the name in the same commit as the record,
+  unless records of another id are there, or files with no readable id
+  (fail closed). A record or a file of the history of another id than the
+  line refuses too: publish never replaces another repository's record or
+  history. The first publication writes a line; a maintainer reserves a
+  name by hand; only removing the line frees it, a revoke does not. The
+  gate never reads the file. `command: check` with `catalog-repository`
+  and `preview --catalog-repository` read the public file without a token,
+  else through the API, and say yours, free or held (a refusal), or that
+  it is not readable;
 - the showcase: before the gate, publish reads `hugs.json` of the catalog
   at the head of `main`. A catalog without it, of another `type` than
   `install`, or whose `schema` is lower than the contract the action
@@ -162,7 +190,7 @@ changelog, kept in this repository on its own (no shared module):
 - the schema and the check: `schema/hugs/` is the schema package of the
   Hugs contract, copied without a change; `#InstallRecord` is the card,
   `#InstallVersion` the file of a version, `#InstallRef` the link, and
-  `install-action check [--root DIR] [--gate required]` its check. The npm
+  `install-action check [--root DIR]` its check. The npm
   package ships both (`files` in `package.json`) with `examples/catalog/`,
   and a catalog pins the package `github:octomation/install-action` to the
   commit of a release tag, with the version in a comment, and runs the check before it
@@ -171,11 +199,14 @@ changelog, kept in this repository on its own (no shared module):
   with its record (the `OWNER/REPO` it downloads from is the record's
   repository, or an earlier name GitHub confirms by the id:
   `GET /repos/OWNER/REPO`, with `GITHUB_TOKEN` or `GH_TOKEN` when set; no
-  confirmation, the network down included, is a refusal), and
-  `PUB_INSTALL` admits every record; in `history/<name>/` every file passes `#InstallVersion`,
-  is of the record's repository, names an installer that exists and
-  installs it, the file of the record's tag agrees with the record, and a
-  history without a record is a refusal. `publish` runs the same functions on its directory
+  confirmation, the network down included, is a refusal); in
+  `history/<name>/` every file passes `#InstallVersion`, is of the
+  repository of the line of the name in `ownership.yml`, names
+  an installer that exists and installs it, the file of the record's tag
+  agrees with the record, and a history without a record is a refusal;
+  `ownership.yml` is there and parses, every name with records has a line,
+  and every record and version file carries the id of its line. The
+  check reads no organization variable: `PUB_INSTALL` is for publish. `publish` runs the same functions on its directory
   before the commit, so what a catalog refuses, the action refused first. A
   change of the schema is a change of the contract every catalog follows:
   see Versions;
@@ -189,14 +220,16 @@ changelog, kept in this repository on its own (no shared module):
   `# hub:publish:<channel> v1` with the job in `# hub:publish`; the channel
   is `install` unless the publisher names another), the job `hub` of the
   release workflow that calls it, and the job `hub-check` of CI;
-  `revoke.mjs` of the skill takes a name out of `PUB_INSTALL` of the hub
-  `--hub-repository` names, then deletes `catalog/<name>/` and
-  `history/<name>/` in one commit. The skill knows no hub of its own.
+  `revoke.mjs` of the skill deletes `catalog/<name>/` and
+  `history/<name>/` of the hub `--hub-repository` names in one commit; it
+  leaves `PUB_INSTALL` as it is and prints, for the owner, the command that
+  removes the publisher's key, which stops every installer of that
+  repository. The skill knows no hub of its own.
 
 The catalog is the caller's: `catalog-repository` is required to publish
 and to link, and it is all a publisher says. Nothing in the action names a catalog,
 reads a property of it but the type and the contract of its `hugs.json`, or reserves a name: which names a catalog serves is
-its owner's rule, applied when a name is admitted. The catalog must belong
+its owner's rule. The catalog must belong
 to an organization, since the gate is an organization variable, and
 publish runs on Linux or macOS, the platforms `cue` is pinned for, with
 access to github.com.
@@ -281,18 +314,19 @@ inside `run:`, values reach the shell through `env:`.
 A project's `install` job fails with
 
 ```text
-octolab/install does not admit <name> from <owner>/<repo>. The owner of octolab admits it: id="$(gh api repos/<owner>/<repo> -q .id)" && v="$(gh variable get PUB_INSTALL --org octolab)" && v="$(printf '%s' "$v" | jq -ce --arg p <name> --argjson id "$id" '. + {($p): $id}')" && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" && gh variable get PUB_INSTALL --org octolab | jq -e --arg p <name> --argjson id "$id" '.[$p] == $id'. Then run the job again.
+octolab/install does not admit <owner>/<repo> (repository <id>). The owner of octolab admits it: id="$(gh api repos/<owner>/<repo> -q .id)" && v="$(gh variable get PUB_INSTALL --org octolab)" && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r <owner>/<repo> 'if type=="object" and all(keys[]; test("^[1-9][0-9]*$")) and all(.[]; type=="string") then . + {($id): $r} else error("PUB_INSTALL is not in the form {\"<repository id>\": \"owner/repo\"}") end')" && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" && gh variable get PUB_INSTALL --org octolab | jq -e --arg id "$id" '.[$id] != null'. Then run the job again.
 ```
 
-The catalog doesn't admit the name for that repository yet. The command in
-the message admits it: it reads `PUB_INSTALL`, adds the pair, writes the
-value back with `PATCH`, which leaves the repositories the variable is
-shared with as they are, and reads it again to show the pair is there;
-every step must succeed before the next, so an empty read never overwrites
-the registry. The read-back does not make two concurrent edits safe: one
-owner edits a registry at a time, while no publication of the names it
-changes runs (the procedure is in docs/content/reference.md, "Administering
-the registry"). When the catalog has no `PUB_INSTALL` shared
+The catalog doesn't admit that repository yet. The command in the message
+admits it: it reads `PUB_INSTALL`, adds the pair of the repository's id and
+its `owner/repo`, writes the value back with `PATCH`, which leaves the
+repositories the variable is shared with as they are, and reads it again to
+show the id is there; every step must succeed before the next, so an empty
+read never overwrites the gate, and its `jq` fails unless the value is
+already of the form (every key an id, every value a string), so it never
+makes a gate of both forms. The read-back does not make two concurrent
+edits safe: one owner edits the gate at a time (the procedure is in
+docs/content/reference.md, "Administering the gate"). When the catalog has no `PUB_INSTALL` shared
 with it, the message offers two commands: share the organization's
 `PUB_INSTALL` with the catalog too, or, when there is none, create it with
 the first pair, shared with the catalog alone (`POST`, which GitHub refuses
@@ -305,8 +339,11 @@ gh run rerun <run-id> --failed
 ```
 
 A variable edit is not a commit: nothing in the catalog changes until the
-rerun publishes. `admits <name> for another repository` is not a gate
-problem: set the `name` input, or the owner moves the name. A message that
+rerun publishes. `PUB_INSTALL: a key is not a repository id` is a gate of
+the form before v0.4.0, names to ids: the owner rewrites it as ids to
+`owner/repo`. `the installer name <name> belongs to another repository` is
+not a gate problem: the catalog's records hold the name for another
+repository; set the `name` input to another name. A message that
 the variables are not readable or could not be read is about the App or
 GitHub, not the project: it says what to fix, and the rerun is the same.
 
@@ -324,17 +361,17 @@ and what it accepts. The series
 starts at `v0.1.0`: the contract is not stable until it has been proven in
 practice, and 1.0.0 is a separate decision.
 
-| Change | v0.3, now | After 1.0 | Examples |
+| Change | Before 1.0 | After 1.0 | Examples |
 |:-------|:----------|:----------|:---------|
 | a fix inside; callers change nothing | patch | patch | retry logic, an error message, a fix of the installer |
 | something new; existing calls work as before | patch | minor | a new optional input or output, a new archive format |
-| callers must change their workflow, or a release that passed before is now refused | patch, named as breaking | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a catalog must follow |
+| callers must change their workflow, or a release that passed before is now refused | minor, named as breaking | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a catalog must follow |
 
-The current minor, v0.3, is the series that breaks the contract until it
-settles: every release in it is a patch, a breaking one included, and its
-release note and tag message name each breaking part plainly, `breaking:`
-first. The next minor, or 1.0.0, is a separate decision, taken when the
-contract holds.
+Before 1.0, a release that breaks the contract opens the next minor: v0.3
+broke it in patches while it settled, and the gate of repository ids opens
+v0.4. A fix or something new is a patch of the current minor. The release
+note and tag message name each breaking part plainly, `breaking:` first.
+1.0.0 is a separate decision, taken when the contract holds.
 
 A new action version rewrites the
 installer of the next release, and of a rerun: its `# generator:` line
@@ -385,7 +422,7 @@ This project's agent skills are published to the skills hub with `octomation/ski
 - Give every skill `metadata.summary`: one line of at most 160 characters for people, next to the description for agents; and `metadata.platforms` (`macos linux windows`, separated by spaces): the tool's platforms for the main skill, the same or fewer for an extra skill.
 - The inputs of the channel (`extra-skills`, `platforms`, `embedded` with `binary`, `mcp`, `guide`) are the same in `Check skills`, `Link skills` and the `skills` job; change them in all three.
 - A release that was published keeps its skills: to change them, release a new version. Running `Hubs` by hand with the tag of the current release writes the card again from the repository; with an older tag it adds that version to the history of the hub.
-- When `publish` is refused because the hub does not admit the name, its message carries the command for an owner of the hub's organization (`PUB_SKILLS`). Once it has run, rerun the failed job.
+- When `publish` is refused because the hub does not admit this repository, its message carries the command for an owner of the hub's organization (`PUB_SKILLS`, one key per repository, whatever tools and skills it publishes). Once it has run, rerun the failed job. When it is refused because the plugin name, the tool, belongs to another repository in the hub, name the tool otherwise; an extra skill may share its name with a skill of another plugin.
 <!-- /hub:skills -->
 
 Immutable releases are on for the repository: while a published release
@@ -458,7 +495,14 @@ used again; our own rule is stricter: releases and tags stay.
    on its pull request, before a tag of the project. v0.3.4 drops
    `catalog-url` and requires `catalog-repository` in link, and its link
    step writes a ref of the contract: a bump alone does not change the
-   areas, so run the skill again.
+   areas, so run the skill again. v0.4.0 changes the form of the gate,
+   `PUB_INSTALL` of repository id to `owner/repo`, and no value is valid
+   for both versions: the switch is one step, the rewrite of the variable
+   (the one-liner is in the release note of v0.4.0) together with every
+   publisher's pin and the catalog's check pin, which drops `--gate`. After
+   the rewrite v0.3.4 refuses with `PUB_INSTALL holds a value that is not a
+   repository id`; before it v0.4.0 refuses with `PUB_INSTALL: a key is not
+   a repository id; …`.
 
 Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix
 the cause and dispatch it again, or delete the tag before anyone pins it.

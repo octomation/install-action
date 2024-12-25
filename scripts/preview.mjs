@@ -8,8 +8,13 @@
 // many of the 20 topics are taken, for the topics), a kind declared against
 // the fact of the channel, a configuration the model does not read, a
 // version-command that prints no version (when dist holds an archive for
-// the runner's platform), and a name the catalog does not admit, when the
-// catalog token is given.
+// the runner's platform), and, when the catalog token is given, what would
+// refuse the publication in the catalog: a repository its gate PUB_INSTALL
+// does not admit (by the repository id). With the catalog, it says where
+// the installer name stands in its ownership.yml: yours, free (the first
+// publication claims it) or held by another repository, a refusal; the
+// public file is read without a token, else through the API with the
+// token the command has, and a file it cannot read is said, never passed.
 
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -22,7 +27,8 @@ import { isTopicsError, kindAgainstFact, noticeProblem, occupancy, say, serviceO
 import { CONFIG_NAMES, makeModel, parseConfig } from './config.mjs'
 import { axisLines, coreOf } from './core.mjs'
 import { CueError, ensureCue } from './cue.mjs'
-import { admitted } from './gate.mjs'
+import { admitted, VARIABLE } from './gate.mjs'
+import { earlyCheck, FILE as OWNERSHIP, readShowcaseFile } from './ownership.mjs'
 import { client, encodePath } from './github.mjs'
 import { checkName, defaultName, REPOSITORY } from './installer.mjs'
 import { commands, parseVersion, SCRIPT_FILE } from './record.mjs'
@@ -105,7 +111,8 @@ export async function runDistVersion({ model, dist, command, version, platform =
 // the working copy), dist, ids, versionCommand, notice, since, catalog,
 // token (the catalog's, optional), githubToken, repositoryId
 // (GITHUB_REPOSITORY_ID, when the repository is the workflow's). deps: sourceClient,
-// catalogClient, cue, runDistVersion, log, warn. Returns { preview,
+// catalogClient, cue, runDistVersion, log, warn, fetch (of the public
+// ownership.yml). Returns { preview,
 // warnings, problems }: problems empty when the check passes.
 export async function preview(opts, deps = {}) {
   const log = deps.log || console.log
@@ -122,9 +129,9 @@ export async function preview(opts, deps = {}) {
   if (opts.repositoryId && Number(opts.repositoryId) !== repo.id) throw new RefusedError(`${repository} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`)
   const problems = []
   const warnings = []
-  const warning = (m) => {
+  const warning = (m, o) => {
     warnings.push(m)
-    warn(m)
+    warn(m, o)
   }
 
   const { preview: view, diagnostics } = checkPreview({ repo, readme: read(join(path, 'README.md')), icon: read(join(path, 'docs/public/icon.svg')) }, name)
@@ -187,11 +194,22 @@ export async function preview(opts, deps = {}) {
       warning(`version-command ${JSON.stringify(versionCommand)} is not checked: no dist with an archive for the platform of the runner (goreleaser release --snapshot --clean writes one)`)
     }
   }
-  if (opts.token && opts.catalog) {
-    const cat = deps.catalogClient || client(opts.token)
-    const gate = await admitted({ rest: cat.rest, catalog: opts.catalog, name, repository, repositoryId: repo.id })
+  const cat = opts.token && opts.catalog ? deps.catalogClient || client(opts.token) : null
+  if (cat) {
+    const gate = await admitted({ rest: cat.rest, catalog: opts.catalog, repository, repositoryId: repo.id })
     if (gate.status !== 'admitted') problems.push(gate.reason)
+    else if (gate.notice) warning(gate.notice, { title: VARIABLE, command: gate.command })
   }
+  if (opts.catalog) {
+    // where the name stands in ownership.yml of the catalog: the public file,
+    // else the API with the catalog token, else with the github-token
+    const read = await readShowcaseFile(opts.catalog, { fetch: deps.fetch, rest: (cat || src).rest })
+    const early = earlyCheck(read, name, repo.id)
+    if (early.refusal) problems.push(early.refusal)
+    // no file, or one that cannot be read: a warning of its own, in Needs attention
+    else if (early.warning) warning(early.warning, { title: OWNERSHIP })
+    else log(`${OWNERSHIP}: ${early.note}`)
+  } else log(`${OWNERSHIP} is not checked: no catalog-repository`)
 
   const out = { ...view }
   if (model) {

@@ -1,8 +1,8 @@
 // The hub end to end, without the network (tests/hub.mjs): publish of the
 // four installers of the hub on their tags gives the records of
-// tests/fixtures/hub/examples/target, the catalog they make, with the file
-// of each version in history/<name>/, the links of the other channels
-// become the neighbors of a record, the check of a working copy prints its
+// tests/fixtures/hub/examples/target, the catalog they make, with its
+// ownership.yml and the file of each version in history/<name>/, the links
+// of the other channels become the neighbors of a record, the check of a working copy prints its
 // preview, and the check of the hub passes on target and refuses the state
 // the previous contract left, naming the fix. The mode of the action
 // (INSTALL_ACTION_OFFLINE) runs the same from its entry point, link --hub
@@ -41,6 +41,8 @@ test('publish of the four installers gives the records of the examples, value fo
     if (icon) assert.ok(readFileSync(join(dir(target, name), 'icon.svg')).equals(readFileSync(join(example, 'icon.svg'))), `${name}: icon.svg`)
   }
   assert.equal(published.messages.length, 4, 'one commit per publication')
+  // each first publication claims its name in ownership.yml, in that commit
+  assert.equal(readFileSync(join(target, 'ownership.yml'), 'utf8'), readFileSync(join(EXAMPLES, 'target', 'ownership.yml'), 'utf8'))
   for (const [i, m] of published.messages.entries()) {
     const p = PROJECTS[i]
     const sha = json(join(SNAPSHOTS, p.repository.replace('/', '__'), 'release.json')).sha
@@ -121,16 +123,16 @@ test('the check of the hub passes on target: cue vet of #InstallRecord and insta
   execFileSync(cue, ['vet', '-c', '-d', RECORD, ...SCHEMAS, ...records], { stdio: 'pipe' })
   execFileSync(cue, ['vet', '-c', '-d', '#Showcase', ...SCHEMAS, join(target, 'hugs.json')], { stdio: 'pipe' })
   assert.equal(readFileSync(join(target, 'hugs.json'), 'utf8'), HUGS)
-  const r = spawnSync(process.execPath, [BIN, 'check', '--root', target, '--gate', 'required'], { env: { PATH: process.env.PATH, PUB_INSTALL: GATE }, encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [BIN, 'check', '--root', target], { env: { PATH: process.env.PATH }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, '4 record(s): each a whole pair, admitted by PUB_INSTALL\n')
-  assert.deepEqual((await checkCatalog({ root: target, gate: 'required', env: { PUB_INSTALL: GATE } })).problems, [])
+  assert.equal(r.stdout, '4 record(s): each a whole pair, each name of one repository\n')
+  assert.deepEqual((await checkCatalog({ root: target, env: {} })).problems, [])
 })
 
 test('the catalog the previous contract left: check refuses each card and each file of the history with the fix', async () => {
   const old = scratch('hub-previous-')
   statePrevious(old, target)
-  const r = spawnSync(process.execPath, [BIN, 'check', '--root', old, '--gate', 'required'], { env: { PATH: process.env.PATH, PUB_INSTALL: GATE }, encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [BIN, 'check', '--root', old], { env: { PATH: process.env.PATH }, encoding: 'utf8' })
   assert.equal(r.status, 1)
   const fix = 'data of the previous contract: publish it again with an action of the new contract (install-action v0.3.4 or later), once the showcase has moved to it'
   assert.deepEqual(
@@ -139,18 +141,18 @@ test('the catalog the previous contract left: check refuses each card and each f
   )
   // the card of this contract over a history of the previous one
   for (const p of PROJECTS) cpSync(join(dir(target, p.name), 'index.json'), join(dir(old, p.name), 'index.json'))
-  const h = spawnSync(process.execPath, [BIN, 'check', '--root', old, '--gate', 'required'], { env: { PATH: process.env.PATH, PUB_INSTALL: GATE }, encoding: 'utf8' })
+  const h = spawnSync(process.execPath, [BIN, 'check', '--root', old], { env: { PATH: process.env.PATH }, encoding: 'utf8' })
   assert.equal(h.status, 1)
   assert.deepEqual(h.stderr.trimEnd().split('\n'), [...PROJECTS].sort((a, b) => (a.name < b.name ? -1 : 1)).map(({ name: n, tag }) => `history/${n}/${tag}.json: ${fix}`))
 })
 
 test('the check of the hub checks the history: the schema of each file, its tag and repository, the file of the record\'s tag against the record, the installer', async () => {
-  const env = { PUB_INSTALL: GATE }
+  const env = {}
   const broken = async (edit) => {
     const root = scratch('hub-history-')
     cpSync(target, root, { recursive: true })
     edit(root)
-    return (await checkCatalog({ root, gate: 'required', env })).problems
+    return (await checkCatalog({ root, env })).problems
   }
   const file = (root) => join(root, 'history/maintainer/v0.6.2.json')
   const change = (root, f) => {
@@ -173,7 +175,14 @@ test('the check of the hub checks the history: the schema of each file, its tag 
   p = await broken((root) => change(root, (v) => (v.profile = 'derived')))
   assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json does not agree with the record: profile$/m)
   p = await broken((root) => change(root, (v) => (v.repository_id = 1)))
-  assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json: repository 1, the record is of repository 325270885$/m)
+  // one name, one repository, the one of its line in ownership.yml: a file
+  // of another repository is told once
+  assert.deepEqual(p, ['history/maintainer/v0.6.2.json: repository 1 does not hold maintainer; ownership.yml gives it to octomation/maintainer (325270885)'])
+  p = await broken((root) => {
+    const card = join(dir(root, 'maintainer'), 'index.json')
+    writeFileSync(card, JSON.stringify({ ...json(card), repository_id: 1 }, null, 2) + '\n')
+  })
+  assert.match(p.join('\n'), /^catalog\/maintainer\/index\.json: repository 1 does not hold maintainer; ownership\.yml gives it to octomation\/maintainer \(325270885\)$/m)
   p = await broken((root) => change(root, (v) => (v.installer = `history/maintainer/install.${'a'.repeat(64)}.sh`)))
   assert.match(p.join('\n'), /^history\/maintainer\/v0\.6\.2\.json: installer history\/maintainer\/install\.a{64}\.sh does not exist$/m)
   p = await broken((root) => writeFileSync(join(root, 'history/maintainer/notes.txt'), 'x\n'))
@@ -187,7 +196,7 @@ test('the check of the hub checks the history: the schema of each file, its tag 
   const root = scratch('hub-history-')
   cpSync(target, root, { recursive: true })
   rmSync(file(root))
-  const r = await checkCatalog({ root, gate: 'required', env })
+  const r = await checkCatalog({ root, env })
   assert.deepEqual(r.problems, ['history/maintainer: no file of v0.6.2, the version of the record; publish v0.6.2 again'])
 })
 
@@ -229,6 +238,7 @@ test('check of the working copy of maintainer prints the preview and the warning
     'axis theme: —',
     'axis family: —',
     'axis status: active',
+    'ownership.yml is not checked: no catalog-repository',
   ])
   // the target topics: the preview is the example's, but the release
   r = previewOf(['--path', wc], OVERLAY)
@@ -245,6 +255,22 @@ test('check of the working copy of maintainer prints the preview and the warning
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stderr, /version-command "maintainer version" is not checked: no dist/)
   assert.equal(JSON.parse(r.stdout).version_command, 'maintainer version')
+})
+
+test('preview --catalog-repository says where the name stands in ownership.yml, and never passes a file it cannot read', () => {
+  const wc = workingCopy()
+  // without the catalog: said, never silent
+  let r = previewOf(['--path', wc], null)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, /^ownership\.yml is not checked: no catalog-repository$/m)
+  // offline, the catalog is not reachable: said, not a refusal
+  r = previewOf(['--path', wc, '--catalog-repository', CATALOG], null)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, new RegExp(`^warning: not checked: ownership\\.yml of ${CATALOG} is not readable$`, 'm'))
+  assert.doesNotMatch(r.stderr, /no catalog-repository/)
+  r = previewOf(['--path', wc, '--catalog-repository', 'octolab'], null)
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /^--catalog-repository octolab is not owner\/name$/m)
 })
 
 test('check with dist: the model of the working copy, dist for version-command only, a stale dist warned', () => {
@@ -299,6 +325,7 @@ test('the action without the network: publish, link, check and link --hub from i
   const out = join(d, 'out')
   mkdirSync(out)
   writeFileSync(join(out, 'hugs.json'), HUGS)
+  writeFileSync(join(out, 'ownership.yml'), '')
   writeFileSync(file, JSON.stringify({ snapshots: SNAPSHOTS, witnesses: WITNESSES, overlay: OVERLAY, catalog: CATALOG, out, gate: GATE }))
   const run = (inputs, env = {}) =>
     spawnSync(process.execPath, [ACTION], {
@@ -317,9 +344,12 @@ test('the action without the network: publish, link, check and link --hub from i
   assert.equal(record.version_command, 'maintainer version', 'taken as given: publish runs no binary')
   assert.equal(record.notice, 'Runs a service on port 17841.')
   assert.deepEqual(record.neighbors, JSON.parse(links))
-  assert.doesNotMatch(r.stdout, /::warning::version-command/)
+  assert.doesNotMatch(r.stdout, /::warning[^:]*::version-command/)
   assert.match(r.stdout, /version-command "maintainer version": taken as given; publish runs no binary of the release/)
   assert.ok(existsSync(join(out, 'history/maintainer/v0.6.2.json')))
+  // the first publication claims the name, in the same commit
+  assert.equal(readFileSync(join(out, 'ownership.yml'), 'utf8'), 'maintainer: {"325270885": "octomation/maintainer"}\n')
+  assert.match(r.stdout, /^::notice::ownership\.yml: maintainer is claimed for octomation\/maintainer \(repository 325270885\) by this publication$/m)
   // describe is gone
   r = run({ command: 'describe', token: 't', 'catalog-repository': CATALOG }, { GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
   assert.equal(r.status, 2)
@@ -369,6 +399,19 @@ test('the action without the network: publish, link, check and link --hub from i
   assert.match(readFileSync(checkOutputs, 'utf8'), /^decision=pass\nchanged=false\n/)
   assert.match(r.stdout, /^preview of maintainer, as the catalog would get it without the release:\n\{/m)
   assert.doesNotMatch(r.stdout, /"link"|curl -sSf/)
+  // with the catalog: where the name stands in its ownership.yml
+  r = run({ command: 'check', token: 't', 'catalog-repository': CATALOG }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
+  assert.equal(r.status, 0, r.stdout)
+  assert.match(r.stdout, /^ownership\.yml: maintainer: yours$/m)
+  // no file in the catalog: a warning titled ownership.yml, in Needs attention
+  const owned = readFileSync(join(out, 'ownership.yml'))
+  rmSync(join(out, 'ownership.yml'))
+  const summary = join(d, 'check-summary')
+  r = run({ command: 'check', token: 't', 'catalog-repository': CATALOG }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_STEP_SUMMARY: summary })
+  assert.equal(r.status, 0, r.stdout)
+  assert.match(r.stdout, /^::warning title=ownership\.yml::octolab\/install: ownership\.yml is missing; every showcase holds its names in it$/m)
+  assert.match(readFileSync(summary, 'utf8'), /Needs attention[\s\S]*ownership\.yml is missing/)
+  writeFileSync(join(out, 'ownership.yml'), owned)
   // a refusal fails the step and says refuse
   const refused = join(d, 'refused-outputs')
   r = run({ command: 'check', 'version-command': 'sh -c id' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: refused })

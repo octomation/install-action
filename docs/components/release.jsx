@@ -35,7 +35,8 @@ const CHECKS = [
   ['assets', 'every archive it downloads is in the release'],
   ['checksums.txt', 'each archive has the sum the release gives'],
   ['index.json', 'the record passes schema/core.cue and install.cue'],
-  ['PUB_INSTALL', 'octolab/install admits maintainer for this repository'],
+  ['PUB_INSTALL', 'octolab/install admits this repository by its id'],
+  ['the name', 'no record or history of another repository holds it'],
   ['catalog/maintainer', 'no installer yet: since v0.6.1'],
   ['check', 'the pair passes install-action check'],
 ]
@@ -62,7 +63,7 @@ export function ReleaseStage() {
           <div className="ia-job ia-beat" style={{ '--d': 2 }}>
             <span className="ia-job-dot" aria-hidden="true" />
             <span><b>Hubs</b> · Install</span>
-            <small>uses: octomation/install-action@v0.3.4</small>
+            <small>uses: octomation/install-action@v0.4.0</small>
           </div>
         </section>
 
@@ -92,7 +93,7 @@ export function ReleaseStage() {
             <p className="ia-diff-file">catalog/maintainer/install.sh</p>
             <p className="is-add">+# source: octomation/maintainer</p>
             <p className="is-add">+# version: v0.6.1</p>
-            <p className="is-add">+# generator: octomation/install-action@v0.3.4</p>
+            <p className="is-add">+# generator: octomation/install-action@v0.4.0</p>
             <p className="ia-diff-file">history/maintainer/v0.6.1.json</p>
             <p className="is-add">+  "installer": "catalog/maintainer/install.sh"</p>
           </div>
@@ -130,7 +131,7 @@ export function JobFigure() {
         {'        '}{k('owner')}: octolab{'\n'}
         {'        '}{k('repositories')}: install{'\n'}
         {'        '}<span className="c"># no permission-*: Contents write, Variables read</span>{'\n'}
-        <span className="hl">{'    '}- {k('uses')}: {s('octomation/install-action@v0.3.4')}</span>{'\n'}
+        <span className="hl">{'    '}- {k('uses')}: {s('octomation/install-action@v0.4.0')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
         <span className="hl">{'        '}{k('tag')}: {'${{ needs.tag.outputs.tag }}'}</span>{'\n'}
         <span className="hl">{'        '}{k('links')}: {'${{ needs.links.outputs.links }}'}</span>{'\n'}
@@ -168,9 +169,9 @@ const CASES = [
     result: 'Rewrites it: the # generator: line, the written_by of the record, and whatever the new version changed.',
   },
   {
-    id: 'newer-action', label: 'A newer action', state: 'catalog/maintainer holds the pair of v0.6.1, written by install-action v0.5.0; this run pins v0.3.4.',
+    id: 'newer-action', label: 'A newer action', state: 'catalog/maintainer holds the pair of v0.6.1, written by install-action v0.5.0; this run pins v0.4.0.',
     decision: 'unchanged', changed: false, tone: 'note',
-    log: '::notice::catalog/maintainer holds the installer of v0.6.1 by octomation/install-action@v0.5.0, newer than octomation/install-action@v0.3.4; nothing to do',
+    log: '::notice::catalog/maintainer holds the installer of v0.6.1 by octomation/install-action@v0.5.0, newer than octomation/install-action@v0.4.0; nothing to do',
     result: 'A notice and a green run: a rerun with an older pin never takes the newer installer back.',
   },
   {
@@ -186,15 +187,15 @@ const CASES = [
     result: 'Writes the pair and deletes notes.txt in the same commit: the directory holds only the files the contract names.',
   },
   {
-    id: 'other', label: 'Another repository', state: 'catalog/maintainer holds the record of acme/maintainer; PUB_INSTALL admits maintainer for octomation/maintainer.',
-    decision: 'publish', changed: true, tone: 'note',
-    log: `::notice::catalog/maintainer holds the installer of acme/maintainer (repository 1001); octolab/install admits maintainer for ${REPO} now, so this run replaces it`,
-    result: 'The gate owns the name: the pair of the admitted repository replaces the other one, and its range starts at v0.6.1.',
+    id: 'other', label: 'Another repository', state: 'ownership.yml of octolab/install gives maintainer to acme/maintainer (repository 1001); PUB_INSTALL admits both repositories.',
+    decision: 'failure', tone: 'fail',
+    log: '::error::maintainer is held by acme/maintainer (repository 1001) in ownership.yml; choose another name, or a maintainer moves the line',
+    result: 'ownership.yml holds the name, not the gate: nothing is written, and the project publishes under another name.',
   },
   {
-    id: 'gate', label: 'Not admitted', state: 'PUB_INSTALL, the organization variable shared with octolab/install, has no maintainer.',
+    id: 'gate', label: 'Not admitted', state: 'PUB_INSTALL, the organization variable shared with octolab/install, has no key of the id of octomation/maintainer.',
     decision: 'failure', tone: 'fail',
-    log: `::error::octolab/install does not admit maintainer from ${REPO}. The owner of octolab admits it: id="$(gh api repos/${REPO} -q .id)" && v="$(gh variable get PUB_INSTALL --org octolab)" && … && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" && … Then run the job again.`,
+    log: `::error::octolab/install does not admit ${REPO} (repository 325270885). The owner of octolab admits it: id="$(gh api repos/${REPO} -q .id)" && v="$(gh variable get PUB_INSTALL --org octolab)" && … && gh api -X PATCH orgs/octolab/actions/variables/PUB_INSTALL -f value="$v" && … Then run the job again.`,
     result: 'The job fails before anything is written. An owner of octolab runs the command of the message once, then the job is rerun.',
   },
   {
@@ -310,7 +311,7 @@ const HEADER = [
   ['usage', '#   curl -sSf URL | sh -s -- [-b bindir] [-d] [-x] [tag]', 'How to run it, from whatever URL the catalog serves it at: it names no address.'],
   ['source', '# source: octomation/maintainer', 'The repository whose releases it installs.'],
   ['version', '# version: v0.6.1', 'The release it was made from: its names are that release’s, with ${VERSION} and ${TAG}.'],
-  ['generator', '# generator: octomation/install-action@v0.3.4', 'The action that wrote it: a new version rewrites it on the next run.'],
+  ['generator', '# generator: octomation/install-action@v0.4.0', 'The action that wrote it: a new version rewrites it on the next run.'],
   ['generated', '# … from the GoReleaser configuration of octomation/maintainer v0.6.1. DO NOT EDIT', 'Made from .goreleaser.yml: a fix goes into the configuration or into the action, never into the catalog.'],
   ['strict', 'set -eu', 'Any failed step stops the script before it installs anything.'],
   ['since', "SINCE='v0.6.1'", 'The oldest release it installs; an older tag gets the address of the release page instead of a failed download.'],

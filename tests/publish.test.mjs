@@ -17,8 +17,9 @@ import { layoutOf, RefusedError, UsageError } from '../scripts/artifacts.mjs'
 import { readInstaller, render } from '../scripts/installer.mjs'
 import { compareVersions, diff, parseVersion, publish } from '../scripts/publish.mjs'
 import { inspectHistory } from '../scripts/history.mjs'
+import { registration } from '../scripts/gate.mjs'
 import { canonical } from '../scripts/record.mjs'
-import { CATALOG, CONFIG, HUGS, cue as realCue, DIST, FakeGitHub, fixtureModel, modelOf, registry, scratch, ICON, sha1, SOURCE, SOURCE_ID, TAG } from './fake.mjs'
+import { CATALOG, CONFIG, HUGS, cue as realCue, DIST, FakeGitHub, fixtureModel, modelOf, README, gateVariable, scratch, ICON, sha1, SOURCE, SOURCE_ID, TAG } from './fake.mjs'
 
 // the release as GoReleaser publishes it: a file under the name of each
 // archive and the checksums file of their sums; no metadata
@@ -93,8 +94,8 @@ beforeEach(() => {
   gh.repos.clear()
   gh.repo(SOURCE)
   gh.commits.splice(1)
-  gh.commits[0].files = new Map([['hugs.json', HUGS], ['dist/index.html', '<html></html>\n']])
-  gh.variables = [registry()]
+  gh.commits[0].files = new Map([['hugs.json', HUGS], ['ownership.yml', ''], ['dist/index.html', '<html></html>\n']])
+  gh.variables = [gateVariable()]
   gh.moveBeforeCommit = 0
   gh.onMove = null
   gh.scope = new Set(['hello'])
@@ -130,12 +131,16 @@ test('a new installer: one commit with catalog/<name>/ of exactly the record, th
   assert.equal(i.version, TAG)
   assert.equal(i.generator, 'octomation/install-action@v0.1.0')
   assert.equal(i.since, TAG)
-  assert.deepEqual(files(), ['catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/install.sh', 'dist/index.html', 'history/hello/v1.2.3.json', 'hugs.json'], 'nothing else changes')
+  assert.deepEqual(files(), ['catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/install.sh', 'dist/index.html', 'history/hello/v1.2.3.json', 'hugs.json', 'ownership.yml'], 'nothing else changes')
+  // the first publication claims the name, in the same commit
+  assert.equal(gh.file('ownership.yml'), `hello: {"${SOURCE_ID}": "${SOURCE}"}\n`)
+  assert.equal(gh.commits.length, 2)
+  assert.ok(logs.includes(`notice: ownership.yml: hello is claimed for ${SOURCE} (repository ${SOURCE_ID}) by this publication`))
   assert.equal(JSON.parse(gh.file('history/hello/v1.2.3.json')).installer, 'catalog/hello/install.sh')
   assert.equal(gh.file('catalog/hello/icon.svg'), ICON, 'docs/public/icon.svg of the tag, as it is')
   assert.equal(gh.file('dist/index.html'), '<html></html>\n')
   assert.equal(gh.head().message, `chore(hello): install v1.2.3\n\nPlatforms: ${out.platforms}\nSource: octomation/hello@${META.commit}\nPublisher: octomation/install-action@v0.1.0`)
-  assert.ok(logs.includes(`example/install admits hello from octomation/hello (repository ${SOURCE_ID})`))
+  assert.ok(logs.includes(`example/install admits octomation/hello (repository ${SOURCE_ID})`))
 })
 
 test('the checksums file comes from the release through the asset API, the token never reaches storage; the archives are not downloaded when GitHub gives their digests', async () => {
@@ -195,13 +200,13 @@ test('the whole pair of the same release by a newer action is kept', async () =>
   assert.equal(installer().generator, 'octomation/install-action@v0.2.0')
   assert.equal(record().written_by, 'octomation/install-action@v0.2.0', 'and its record')
   assert.ok(logs.includes('notice: catalog/hello holds the installer of v1.2.3 by octomation/install-action@v0.2.0, newer than octomation/install-action@v0.1.0; nothing to do'))
-  // a since the project claims is not applied by the older action, and it says so
+  // a since the project claims is not applied by the older action: a warning, it asks for a publication again
   gh.release(SOURCE, 'v1.0.0', retagged('v1.0.0'))
   logs.length = 0
   const claimed = await run({ writtenBy: 'octomation/install-action@v0.1.0', since: 'v1.0.0' })
   assert.equal(claimed.decision, 'unchanged')
   assert.equal(record().since, TAG)
-  assert.ok(logs.includes('notice: catalog/hello holds the installer of v1.2.3 by octomation/install-action@v0.2.0, newer than octomation/install-action@v0.1.0; nothing to do. The input since v1.0.0 is not applied: publish v1.2.3 with octomation/install-action@v0.2.0 or a newer version to apply it'))
+  assert.ok(logs.includes('warning: catalog/hello holds the installer of v1.2.3 by octomation/install-action@v0.2.0, newer than octomation/install-action@v0.1.0; nothing to do. The input since v1.0.0 is not applied: publish v1.2.3 with octomation/install-action@v0.2.0 or a newer version to apply it'))
 })
 
 test('an older release than the catalog installs goes into the history: the file of its version in the history, the record stays', async () => {
@@ -501,7 +506,6 @@ test('main moving meanwhile is retried, up to five attempts', async () => {
   assert.equal(gh.file('dist/other'), '#!/bin/sh\n', 'the concurrent commit stays')
   assert.ok(logs.some((l) => /main moved while publishing \(attempt 2\)/.test(l)))
   gh.moveBeforeCommit = 5
-  gh.variables = [registry({ hello: SOURCE_ID, 'hello-again': SOURCE_ID })]
   gh.scope.add('hello-again')
   await assert.rejects(run({ name: 'hello-again' }), /kept moving; 5 attempts failed/)
 })
@@ -521,7 +525,7 @@ test('usage errors: the caller, the catalog, the name, the tag', async () => {
 test('the name defaults to the repository name in kebab-case', async () => {
   gh.release('octomation/Hello_World', TAG, releaseFiles(), { commit: META.commit })
   gh.repo('octomation/Hello_World', { id: 77 })
-  gh.variables = [registry({ hello: SOURCE_ID, 'hello-world': 77 })]
+  gh.variables = [gateVariable({ [SOURCE_ID]: SOURCE, 77: 'octomation/Hello_World' })]
   gh.scope.add('hello-world')
   const out = await run({ callerRepository: 'octomation/Hello_World' })
   assert.equal(out.name, 'hello-world')
@@ -542,38 +546,126 @@ test('sha is the commit of the tag on GitHub', async () => {
 
 // --- the gate ----------------------------------------------------------------------
 
-test('a name the catalog does not admit is refused with the command that admits it', async () => {
-  gh.variables = [registry({ other: 1 })]
-  const re = /example\/install does not admit hello from octomation\/hello\. The owner of example admits it: id="\$\(gh api repos\/octomation\/hello -q \.id\)" && v="\$\(gh variable get PUB_INSTALL --org example\)" && .* gh api -X PATCH orgs\/example\/actions\/variables\/PUB_INSTALL -f value="\$v" && .*\. Then run the job again\.$/
-  await assert.rejects(run(), (err) => err instanceof RefusedError && re.test(err.message))
-  await assert.rejects(run({ dryRun: true }), re)
+test('a repository the catalog does not admit is refused with the command that admits it', async () => {
+  gh.variables = [gateVariable({ 1: 'octomation/other' })]
+  const admit = registration({ catalog: CATALOG, repository: SOURCE })
+  assert.match(admit, /^id="\$\(gh api repos\/octomation\/hello -q \.id\)" && v="\$\(gh variable get PUB_INSTALL --org example\)" && v="\$\(printf '%s' "\$v" \| jq -ce --arg id "\$id" --arg r octomation\/hello 'if type=="object" .* then \. \+ \{\(\$id\): \$r\} else error\(.*\) end'\)" && gh api -X PATCH orgs\/example\/actions\/variables\/PUB_INSTALL -f value="\$v" && /)
+  const message = `example/install does not admit octomation/hello (repository ${SOURCE_ID}). The owner of example admits it: ${admit}. Then run the job again.`
+  const re = { test: (m) => m === message }
+  await assert.rejects(run(), (err) => err instanceof RefusedError && err.message === message)
+  await assert.rejects(run({ dryRun: true }), (err) => re.test(err.message))
+  // the value names a repository for the reader: it never admits another id
+  gh.variables = [gateVariable({ [SOURCE_ID + 1]: SOURCE })]
+  await assert.rejects(run(), (err) => re.test(err.message))
   assert.equal(gh.commits.length, 1)
 })
 
-test('a name admitted for another repository is refused', async () => {
-  gh.variables = [registry({ hello: SOURCE_ID + 1 })]
-  await assert.rejects(run(), /example\/install admits hello for another repository, not octomation\/hello; set the name input to another name/)
-  assert.equal(gh.commits.length, 1)
+test('admitted by the id: a value that is not the caller\'s owner/repo is a warning with the command that updates it, never a refusal', async () => {
+  gh.variables = [gateVariable({ [SOURCE_ID]: 'octolab/old-name' })]
+  const given = []
+  const out = await run({}, { warn: (m, o) => (given.push(o), logs.push(`warning: ${m}`)) })
+  assert.equal(out.decision, 'publish')
+  assert.deepEqual(given, [{ title: 'PUB_INSTALL', command: registration({ catalog: CATALOG, repository: SOURCE }) }], 'the topic is the variable, the command a field of its own')
+  const n = logs.filter((l) => l.startsWith('warning: PUB_INSTALL admits'))
+  assert.deepEqual(n, [`warning: PUB_INSTALL admits repository ${SOURCE_ID} under another owner/repo than octomation/hello; the value only names the repository for the reader, the owner of example may update it: ${registration({ catalog: CATALOG, repository: SOURCE })}`])
+  assert.ok(!logs.some((l) => l.includes('old-name')), 'the value is never logged')
 })
 
-test('without PUB_INSTALL the catalog admits nothing; the refusal starts the registry', async () => {
+test('one repository with two installer names needs one key of the gate', async () => {
+  gh.scope.add('hello-again')
+  assert.equal((await run()).decision, 'publish')
+  assert.equal((await run({ name: 'hello-again' })).decision, 'publish')
+  assert.equal(JSON.parse(gh.file('catalog/hello-again/index.json')).repository_id, SOURCE_ID)
+  assert.deepEqual(JSON.parse(gh.variables[0].value), { [SOURCE_ID]: SOURCE })
+})
+
+test('without PUB_INSTALL the catalog admits nothing; the refusal starts the gate', async () => {
   gh.variables = [{ name: 'PUB_HELLO', value: 'hello=octomation/hello' }]
-  await assert.rejects(run(), /example\/install has no PUB_INSTALL shared with it, so it admits no installer\. If example has PUB_INSTALL, its owner shares it with the catalog: gh api -X PUT orgs\/example\/actions\/variables\/PUB_INSTALL\/repositories\/\$\(gh api repos\/example\/install -q \.id\)\. If it has none, the owner creates it with the first installer: id=.* gh api -X POST orgs\/example\/actions\/variables -f name=PUB_INSTALL .*-f visibility=selected -F "selected_repository_ids\[\]=\$cid" .*\. Then run the job again\.$/s)
+  await assert.rejects(run(), /example\/install has no PUB_INSTALL shared with it, so it admits no publisher\. If example has PUB_INSTALL, its owner shares it with the catalog: gh api -X PUT orgs\/example\/actions\/variables\/PUB_INSTALL\/repositories\/\$\(gh api repos\/example\/install -q \.id\)\. If it has none, the owner creates it with the first publisher: id=.* v="\$\(jq -cn --arg id "\$id" --arg r octomation\/hello '\{\(\$id\): \$r\}'\)" && gh api -X POST orgs\/example\/actions\/variables -f name=PUB_INSTALL .*-f visibility=selected -F "selected_repository_ids\[\]=\$cid" .*\. Then run the job again\.$/s)
 })
 
-test('a broken PUB_INSTALL refuses with a fixed message that never shows its value', async () => {
+test('a broken PUB_INSTALL, or one of the old form, refuses with a fixed message that never shows its value', async () => {
+  const form = '; the gate is \\{"<repository id>": "owner/repo"\\}; the owner of example fixes the variable$'
   for (const [value, re] of [
-    ['{"hello": ', /PUB_INSTALL is not valid JSON; the owner of example fixes the variable$/],
-    ['["hello"]', /PUB_INSTALL is not a JSON object of installer name to repository id/],
-    [`{"hello": "${SOURCE_ID}"}`, /PUB_INSTALL holds a value that is not a repository id/],
+    ['{"hello": ', new RegExp(`PUB_INSTALL is not valid JSON${form}`)],
+    ['["hello"]', new RegExp(`PUB_INSTALL is not a JSON object${form}`)],
+    // the form before: installer names as keys, ids as values
+    [`{"hello": ${SOURCE_ID}}`, new RegExp(`PUB_INSTALL: a key is not a repository id${form}`)],
+    [`{"${SOURCE_ID}": ${SOURCE_ID}}`, new RegExp(`PUB_INSTALL: a value is not an owner/repo string${form}`)],
+    [`{"${SOURCE_ID}": "${SOURCE}", "hello": "${SOURCE}"}`, new RegExp(`PUB_INSTALL: a key is not a repository id${form}`)],
   ]) {
     gh.variables = [{ name: 'PUB_INSTALL', value }]
-    await assert.rejects(run(), (err) => re.test(err.message) && !err.message.includes(value), String(re))
+    await assert.rejects(run(), (err) => re.test(err.message) && !err.message.includes(value) && !err.message.includes('"hello"'), String(re))
   }
+  assert.equal(gh.commits.length, 1)
+})
+
+test('the check of a publisher with the catalog token asks what publish would: the gate by the id, the holder of the name by ownership.yml', async () => {
+  const { preview } = await import('../scripts/preview.mjs')
+  const wc = scratch('wc-')
+  writeFileSync(join(wc, 'README.md'), README)
+  writeFileSync(join(wc, '.goreleaser.yml'), CONFIG)
+  // no public file: ownership.yml comes through the API
+  const offline = async () => ({ ok: false, status: 404 })
+  const said = []
+  // the catalog itself answers the early check, which tells a missing file
+  // from one it cannot read (publish never reads it: the fake refuses it)
+  const clients = gh.clients()
+  const catalogClient = { ...clients.catalogClient, rest: async (m, p) => (p === `/repos/${CATALOG}` ? { full_name: CATALOG } : clients.catalogClient.rest(m, p)) }
+  const warned = []
+  const check = (o = {}, d = {}) => preview({ path: wc, repository: SOURCE, ids: ['hello'], catalog: CATALOG, token: 'catalog-token', ...o }, { ...clients, catalogClient, fetch: offline, cue: realCue, log: (m) => said.push(m), warn: (m, opt) => opt?.title === 'ownership.yml' && warned.push([m, opt.title]), ...d })
+  assert.deepEqual((await check()).problems, [])
+  gh.variables = [gateVariable({ [SOURCE_ID]: 'octolab/old-name' })]
+  let r = await check()
+  assert.deepEqual(r.problems, [])
+  assert.ok(r.warnings.some((w) => w.startsWith(`PUB_INSTALL admits repository ${SOURCE_ID} under another owner/repo than octomation/hello`)))
+  gh.variables = [gateVariable({ 5: 'octolab/other' })]
+  r = await check()
+  assert.equal(r.problems.length, 1)
+  assert.match(r.problems[0], new RegExp(`^example/install does not admit octomation/hello \\(repository ${SOURCE_ID}\\)`))
+  gh.variables = [gateVariable()]
+  // free: the first publication claims it
+  said.length = 0
+  assert.deepEqual((await check()).problems, [])
+  assert.ok(said.includes('ownership.yml: hello: free, claimed by the first publication; a maintainer can reserve it now'), said.join('\n'))
+  // yours
+  gh.push({ 'ownership.yml': `hello: {"${SOURCE_ID}": "octolab/old-name"}\n` }, 'a maintainer reserves hello')
+  said.length = 0
+  assert.deepEqual((await check()).problems, [])
+  assert.ok(said.includes('ownership.yml: hello: yours'))
+  // held by another repository: refused, whatever the records say
+  gh.push({ 'ownership.yml': 'hello: {"5": "octolab/other"}\n' }, 'another repository holds hello')
+  r = await check()
+  assert.deepEqual(r.problems, ['hello: held by octolab/other (repository 5)'])
+  // the public file is read first, without a token
+  const asked = []
+  const pub = async (url) => (asked.push(url), { ok: true, status: 200, text: async () => `hello: {"${SOURCE_ID}": "${SOURCE}"}\n` })
+  said.length = 0
+  assert.deepEqual((await check({}, { fetch: pub })).problems, [])
+  assert.deepEqual(asked, [`https://raw.githubusercontent.com/${CATALOG}/HEAD/ownership.yml`])
+  assert.ok(said.includes('ownership.yml: hello: yours'))
+  // a file that does not parse refuses; one that cannot be read is said
+  gh.push({ 'ownership.yml': 'hello: 5\n' }, 'a broken line')
+  assert.deepEqual((await check()).problems, ['ownership.yml:1: expected <name>: {"<repository id>": "owner/repo"}'])
+  // no file in a readable catalog: missing; a catalog it cannot read:
+  // unreadable; each a warning titled ownership.yml, never a silent pass
+  gh.push({ 'ownership.yml': null }, 'no file')
+  warned.length = 0
+  r = await check()
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(warned, [[`${CATALOG}: ownership.yml is missing; every showcase holds its names in it`, 'ownership.yml']])
+  assert.ok(r.warnings.includes(`${CATALOG}: ownership.yml is missing; every showcase holds its names in it`))
+  warned.length = 0
+  assert.deepEqual((await check({}, { catalogClient: clients.catalogClient })).problems, [])
+  assert.deepEqual(warned, [[`not checked: ownership.yml of ${CATALOG} is not readable`, 'ownership.yml']])
+  gh.violations.length = 0
+  // without the catalog token the early check still runs, with the github-token
+  gh.push({ 'ownership.yml': 'hello: {"5": "octolab/other"}\n' }, 'held again')
+  assert.deepEqual((await check({ token: undefined })).problems, ['hello: held by octolab/other (repository 5)'])
 })
 
 test('the gate reads the pages of the variables with the catalog token until it finds PUB_INSTALL', async () => {
-  gh.variables = [...Array.from({ length: 30 }, (_, i) => ({ name: `PUB_T${i}`, value: 'x' })), registry()]
+  gh.variables = [...Array.from({ length: 30 }, (_, i) => ({ name: `PUB_T${i}`, value: 'x' })), gateVariable()]
   assert.equal((await run()).decision, 'publish')
   const reads = gh.requests.filter((r) => r.url.startsWith(`/repos/${CATALOG}/actions/organization-variables`))
   assert.deepEqual(reads.map((r) => new URL(`http://x${r.url}`).searchParams.get('page')), ['1', '2'])
@@ -740,15 +832,35 @@ test('an installer without its record gets its record alone', async () => {
   assert.ok(logs.includes('catalog/hello already holds this installer and its record, and history/hello its version'))
 })
 
-test('an unreadable record is replaced, whatever is next to it', async () => {
-  for (const bytes of ['{ "schema": 1, "name": "hello", "hub": {} }\n', '{', '[]']) {
+const unreadable = 'hello has records but no line in ownership.yml, and no record of hello gives its repository id; the showcase is inconsistent: a maintainer adds the line of hello or removes the records, then the job runs again'
+
+test('an unreadable record and no line of the name refuses: the catalog fails closed, nothing is written', async () => {
+  for (const bytes of ['{ "schema": 1, "name": "hello", "hub": {} }\n', '{', '[]', '{"repository_id": "1480960522"}\n', '{"repository_id": 0}\n', '{"repository_id": -5}\n']) {
     gh.push({ [RECORD]: bytes, [SCRIPT]: '#!/bin/sh\necho hand-written\n' }, 'a record of another shape')
+    const commits = gh.commits.length
+    await assert.rejects(run(), (err) => err instanceof RefusedError && err.message === unreadable, bytes)
+    assert.equal(gh.commits.length, commits)
+  }
+  // a history that holds no readable file refuses as well, without a record
+  gh.push({ [RECORD]: null, [SCRIPT]: null, 'history/hello/v1.2.3.json': '{"schema": 1}\n' }, 'a history of no repository')
+  await assert.rejects(run(), (err) => err.message === unreadable)
+  // a stray file alone, too
+  gh.push({ 'history/hello/v1.2.3.json': null, 'catalog/hello/notes.md': 'x' }, 'a stray file alone')
+  await assert.rejects(run(), (err) => err.message === unreadable)
+})
+
+test('an unreadable record beside a file of this repository is replaced, with a notice; a file of no repository goes', async () => {
+  await run()
+  for (const bytes of ['{ "schema": 1, "name": "hello", "hub": {} }\n', '{', '[]']) {
+    gh.push({ [RECORD]: bytes, [SCRIPT]: '#!/bin/sh\necho hand-written\n', 'history/hello/v1.2.2.json': '{"schema": 1}\n' }, 'a record of another shape')
     logs.length = 0
     const out = await run()
     assert.equal(out.decision, 'publish', bytes)
     assert.equal(record().repository_id, SOURCE_ID)
     assert.equal(installer().source, SOURCE)
+    assert.equal(gh.file('history/hello/v1.2.2.json'), null, 'not a file of the contract')
     assert.ok(logs.includes('notice: catalog/hello holds no readable record; this run replaces what is there'))
+    assert.ok(!logs.some((l) => /repository undefined/.test(l)))
   }
 })
 
@@ -782,7 +894,7 @@ test('the installer names no address: its bytes are the same whatever the catalo
   try {
     other.release(SOURCE, TAG, releaseFiles())
     other.repo(SOURCE)
-    other.variables = [registry()]
+    other.variables = [gateVariable()]
     const out = await publish(opts({ catalog: 'example/tools' }), { ...deps(), ...other.clients() })
     assert.equal(out.decision, 'publish')
     assert.equal(other.file(SCRIPT), here)
@@ -805,13 +917,13 @@ test('the fake refuses and keeps a request to the catalog outside the directory'
   gh.violations.length = 0
 })
 
-test('a publication reads the ref, hugs.json, the variables and catalog/<name>/ and history/<name>/, and nothing else of the catalog', async () => {
+test('a publication reads the ref, hugs.json, ownership.yml, the variables and catalog/<name>/ and history/<name>/, and nothing else of the catalog', async () => {
   gh.push({ 'dist/hello': '#!/bin/sh\n', 'catalog/hello-world/index.json': '{}\n', 'README.md': '# catalog\n' }, 'the hub\'s own files')
   await run()
   await run()
   const catalog = gh.requests.filter((r) => r.url.startsWith(`/repos/${CATALOG}`)).map((r) => new URL(`http://x${r.url}`).pathname.slice(`/repos/${CATALOG}`.length))
   assert.ok(catalog.length)
-  for (const path of catalog) assert.match(path, /^(\/git\/ref\/heads\/main|\/contents\/hugs\.json|\/actions\/organization-variables|\/contents\/catalog\/hello(\/index\.json|\/install\.sh|\/icon\.svg)?|\/contents\/history\/hello(\/v\d+\.\d+\.\d+\.json|\/install\.[0-9a-f]{64}\.sh)?)$/, path)
+  for (const path of catalog) assert.match(path, /^(\/git\/ref\/heads\/main|\/contents\/hugs\.json|\/contents\/ownership\.yml|\/actions\/organization-variables|\/contents\/catalog\/hello(\/index\.json|\/install\.sh|\/icon\.svg)?|\/contents\/history\/hello(\/v\d+\.\d+\.\d+\.json|\/install\.[0-9a-f]{64}\.sh)?)$/, path)
   assert.equal(gh.file('dist/hello'), '#!/bin/sh\n', 'a file of the hub stays')
 })
 
@@ -822,7 +934,7 @@ test('a stray file in the directory is deleted in the commit that writes the pai
   logs.length = 0
   const out = await run()
   assert.equal(out.decision, 'publish')
-  assert.deepEqual(files(), ['catalog/hello-world/index.json', 'catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/install.sh', 'dist/index.html', 'history/hello/v1.2.3.json', 'hugs.json'])
+  assert.deepEqual(files(), ['catalog/hello-world/index.json', 'catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/install.sh', 'dist/index.html', 'history/hello/v1.2.3.json', 'hugs.json', 'ownership.yml'])
   assert.ok(logs.includes('catalog/hello/thumb.png: deleted, a file the contract does not name'))
   assert.ok(logs.includes('catalog/hello/og/og.png: deleted, a file the contract does not name'))
   assert.ok(warnings().some((w) => /catalog\/hello is not a whole pair: catalog\/hello\/og\/og\.png: a file the contract does not name/.test(w)))
@@ -836,29 +948,112 @@ test('a file where the directory should be is refused', async () => {
   await assert.rejects(run(), /example\/install: catalog\/hello is not a directory; a maintainer has to look at it/)
 })
 
-// --- one owner of a name, the gate; then the pair -------------------------------------
+// --- one owner of a name, by ownership.yml; then the pair ---------------------------------
 
 const OTHER = 'octolab/other'
-// publishOther publishes tag of another repository under the name hello, as
-// PUB_INSTALL allowed it before it gave hello to SOURCE
+// publishOther publishes tag of another repository, admitted too, under the
+// name hello
 async function publishOther(tag, files = retagged(tag)) {
   gh.release(OTHER, tag, files)
   gh.repo(OTHER, { id: 5 })
-  gh.variables = [registry({ hello: 5 })]
+  gh.variables = [gateVariable({ [SOURCE_ID]: SOURCE, 5: OTHER })]
   assert.equal((await run({ callerRepository: OTHER, tag: tag, name: 'hello' })).decision, 'publish')
-  gh.variables = [registry()]
   logs.length = 0
 }
 
-test('a record of another repository id is replaced, even of a newer tag', async () => {
+const taken = 'hello is held by octolab/other (repository 5) in ownership.yml; choose another name, or a maintainer moves the line'
+
+test('an installer name of another repository is refused, whatever its tag: nothing is written', async () => {
   await publishOther('v9.0.0')
   assert.equal(record().repository_id, 5)
-  const out = await run()
-  assert.equal(out.decision, 'publish')
+  assert.equal(gh.file('ownership.yml'), 'hello: {"5": "octolab/other"}\n')
+  const commits = gh.commits.length
+  // both are admitted: the gate admits publishers, ownership.yml holds the names
+  for (const o of [{}, { dryRun: true }]) await assert.rejects(run(o), (err) => err instanceof RefusedError && err.message === taken)
+  assert.equal(gh.commits.length, commits)
+  assert.equal(record().repository_id, 5)
+  // an older tag than the record's: refused too, the history stays the other's
+  gh.release(SOURCE, 'v1.0.0', retagged('v1.0.0'))
+  await assert.rejects(run({ tag: 'v1.0.0' }), (err) => err.message === taken)
+  assert.equal(gh.commits.length, commits)
+  // revoking the records frees nothing: the line holds the name
+  gh.push({ [RECORD]: null, [SCRIPT]: null, 'catalog/hello/icon.svg': null, 'history/hello/v9.0.0.json': null }, 'revoke hello')
+  await assert.rejects(run(), (err) => err.message === taken)
+  // a line a maintainer wrote by hand reserves a name without records
+  gh.scope.add('hello-reserved')
+  gh.push({ 'ownership.yml': 'hello: {"5": "octolab/other"}\nhello-reserved: {"5": "octolab/other"}\n' }, 'reserve hello-reserved')
+  await assert.rejects(run({ name: 'hello-reserved' }), (err) => err.message === 'hello-reserved is held by octolab/other (repository 5) in ownership.yml; choose another name, or a maintainer moves the line')
+  // another name is free; the claim keeps the lines sorted
+  gh.scope.add('hello-again')
+  assert.equal((await run({ name: 'hello-again' })).decision, 'publish')
+  assert.equal(gh.file('ownership.yml'), `hello: {"5": "octolab/other"}\nhello-again: {"${SOURCE_ID}": "${SOURCE}"}\nhello-reserved: {"5": "octolab/other"}\n`)
+})
+
+test('a showcase whose records and ownership.yml disagree refuses, the file missing or broken too: nothing is written', async () => {
+  await publishOther('v9.0.0')
+  const commits = () => gh.commits.length
+  // the line removed by a maintainer, the records of the other repository left
+  gh.push({ 'ownership.yml': '' }, 'the line goes, the records stay')
+  let before = commits()
+  await assert.rejects(run(), (err) => err instanceof RefusedError && err.message === 'catalog/hello/index.json: repository 5 holds records of hello, and ownership.yml has no line of hello; the showcase is inconsistent: a maintainer adds the line of hello or removes the records, then the job runs again')
+  // the line of this repository over a record of another
+  gh.push({ 'ownership.yml': `hello: {"${SOURCE_ID}": "${SOURCE}"}\n` }, 'the line moved, the records stay')
+  await assert.rejects(run(), (err) => err.message === `catalog/hello/index.json: repository 5 does not hold hello; ownership.yml gives it to ${SOURCE} (${SOURCE_ID}); the showcase is inconsistent: a maintainer fixes the record or the line, then the job runs again`)
+  // a record of no repository and no line: refused, never replaced
+  gh.push({ 'ownership.yml': '', [RECORD]: '{}\n', 'history/hello/v9.0.0.json': null }, 'a record of no repository')
+  await assert.rejects(run(), (err) => err instanceof RefusedError && err.message === unreadable)
+  // no file, or one that does not parse
+  gh.push({ 'ownership.yml': null }, 'no file')
+  await assert.rejects(run(), (err) => err.message === 'ownership.yml is missing; every showcase holds its names in it')
+  for (const [text, message] of [
+    ['hello: 5\n', 'ownership.yml:1: expected <name>: {"<repository id>": "owner/repo"}'],
+    ['zeta: {"5": "octolab/other"}\nalpha: {"5": "octolab/other"}\n', 'ownership.yml:2: alpha is out of order; lines are sorted by name'],
+    ['alpha: {"5": "octolab/other"}\nalpha: {"5": "octolab/other"}\n', 'ownership.yml:2: alpha appears twice'],
+  ]) {
+    gh.push({ 'ownership.yml': text }, 'a broken file')
+    await assert.rejects(run(), (err) => err.message === message, text)
+  }
+  assert.equal(commits(), before + 6)
+})
+
+test('the line of this repository: an unreadable record is replaced, and a label that is not its owner/repo now is written again, with a notice', async () => {
+  gh.push({ 'ownership.yml': `hello: {"${SOURCE_ID}": "octolab/old-name"}\n`, [RECORD]: '{}\n' }, 'a reserved name, a record of no repository')
+  for (const dryRun of [true, false]) {
+    logs.length = 0
+    const out = await run({ dryRun })
+    assert.equal(out.decision, 'publish')
+    assert.ok(logs.includes(`notice: ${dryRun ? 'dry run: ' : ''}ownership.yml: the line of hello names octolab/old-name; this publication writes ${SOURCE}, the owner/repo of repository ${SOURCE_ID} now`), logs.join('\n'))
+  }
+  assert.equal(gh.file('ownership.yml'), `hello: {"${SOURCE_ID}": "${SOURCE}"}\n`)
   assert.equal(record().repository_id, SOURCE_ID)
-  assert.equal(record().tag, TAG)
-  assert.equal(installer().source, SOURCE)
-  assert.ok(logs.includes(`notice: catalog/hello holds the installer of ${OTHER} (repository 5); example/install admits hello for octomation/hello now, so this run replaces it`))
+  // the line as it is: no notice, nothing to write again
+  logs.length = 0
+  assert.equal((await run()).decision, 'unchanged')
+  assert.ok(!logs.some((l) => l.includes('ownership.yml')))
+})
+
+test('a label written again alone is a commit with the history of the tag', async () => {
+  await run()
+  gh.push({ 'ownership.yml': `hello: {"${SOURCE_ID}": "octolab/old-name"}\n` }, 'an old label')
+  // an older tag: the record stays, its history file and the line are written
+  gh.release(SOURCE, 'v1.0.0', retagged('v1.0.0'))
+  logs.length = 0
+  const out = await run({ tag: 'v1.0.0' })
+  assert.equal(out.decision, 'history')
+  assert.equal(gh.file('ownership.yml'), `hello: {"${SOURCE_ID}": "${SOURCE}"}\n`)
+  assert.ok(logs.some((l) => l.startsWith('notice: ownership.yml: the line of hello names octolab/old-name')))
+})
+
+test('ownership.yml is read again on every attempt: a claim meanwhile refuses', async () => {
+  let moved = false
+  gh.moveBeforeCommit = 1
+  gh.onMove = () => {
+    if (moved) return
+    moved = true
+    gh.push({ 'ownership.yml': 'hello: {"5": "octolab/other"}\n' }, 'another repository claims hello meanwhile')
+  }
+  await assert.rejects(run(), (err) => err.message === taken)
+  assert.equal(gh.file(RECORD), null)
 })
 
 test('a renamed or moved repository keeps its directory: the record holds its id', async () => {
@@ -891,7 +1086,9 @@ test('after a rename on GitHub, the pair stays whole: an older tag goes into the
   assert.equal(installer().since, TAG)
   assert.equal(installer().source, moved)
   assert.equal(record().repository, moved)
-  assert.deepEqual(warnings(), [])
+  // the gate still names the old owner/repo: a warning to update it, the pair has none
+  assert.equal(warnings().filter((w) => w.startsWith(`warning: PUB_INSTALL admits repository ${SOURCE_ID} under another owner/repo than ${moved}`)).length, 2)
+  assert.deepEqual(warnings().filter((w) => !w.startsWith('warning: PUB_INSTALL')), [])
   assert.deepEqual([...gh.head().files.keys()].filter((f) => f.startsWith('history/')).sort(), ['history/hello/install.' + record().layout + '.sh', 'history/hello/v1.2.2.json', 'history/hello/v1.2.3.json', 'history/hello/v1.2.4.json'])
 })
 
@@ -952,8 +1149,8 @@ test('a damaged pair under a newer tag fails: rerun the release of that tag', as
 
 test('the gate is read again at each attempt: one that changes between two refuses', async () => {
   gh.moveBeforeCommit = 1
-  gh.onMove = () => (gh.variables = [registry({ hello: 5 })])
-  await assert.rejects(run(), /example\/install admits hello for another repository, not octomation\/hello/)
+  gh.onMove = () => (gh.variables = [gateVariable({ 5: OTHER })])
+  await assert.rejects(run(), new RegExp(`example/install does not admit octomation/hello \\(repository ${SOURCE_ID}\\)`))
   assert.equal(gh.file(RECORD), null)
   const reads = gh.requests.filter((r) => r.url.startsWith(`/repos/${CATALOG}/actions/organization-variables`))
   assert.equal(reads.length, 2, 'once per attempt')
@@ -1050,8 +1247,9 @@ test('layouts A, B, A with B never published: the claim, the late B, the correct
   assert.equal((await release('v1.1.0', B)).out.decision, 'history')
 })
 
-test('a name that came from another repository starts at its own tag, whatever its layout', async () => {
+test('a name another repository left (its record, history and line removed) starts at its own tag, whatever its layout', async () => {
   await publishOther('v1.0.0')
+  gh.push({ ...Object.fromEntries([...gh.head().files.keys()].filter((f) => /^(catalog|history)\/hello\//.test(f)).map((f) => [f, null])), 'ownership.yml': '' }, 'revoke hello, a maintainer frees the name')
   const r = await release('v1.2.0', retagged('v1.2.0'))
   assert.equal(r.record.since, 'v1.2.0')
   assert.deepEqual(warnings(), [])

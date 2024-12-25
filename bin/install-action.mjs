@@ -4,8 +4,8 @@
 // checks the records of a catalog, as publish does before its commit. See
 // scripts/cli.mjs.
 //
-//   npx --yes github:octomation/install-action#v0.3.4 render --dist dist
-//   npx --yes github:octomation/install-action#v0.3.4 check --root . --gate required
+//   npx --yes github:octomation/install-action#v0.4.0 render --dist dist
+//   npx --yes github:octomation/install-action#v0.4.0 check --root .
 
 import { cli } from '../scripts/cli.mjs'
 

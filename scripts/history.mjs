@@ -135,9 +135,10 @@ const covers = (c, layout, tag) => Boolean(c && c.layout === layout && parseVers
 //                              not the record's and no saved installer of
 //                              its layout installs it
 //   now                        the time a new file is listed at
-// A file of another repository_id is dropped, with the installers only it
-// used. The other files of this repository are kept as they are, but the
-// path of their installer when this run moves it.
+// A file of another repository_id is refused: a publication never replaces
+// another repository's file, and publish refuses before it plans
+// (ownershipFor of scripts/ownership.mjs). The other files are kept as they are, but the path
+// of their installer when this run moves it.
 // Returns { files, changed: [names of version files it rewrote or added] }.
 export function planHistory(opts) {
   const { name, tag, layout, record, now } = opts
@@ -148,9 +149,11 @@ export function planHistory(opts) {
     const m = VERSION_NAME.exec(f)
     if (m && bytes) {
       const v = parse(bytes)
-      // the history of another repository goes with its record: the gate
-      // gave the name to this one
-      if (v && v.repository_id === opts.fields.repositoryId) versions.set(m[1], v)
+      // a file without an integer id is no file of the contract: dropped
+      // (publish refuses before, unless a file of this repository is there)
+      if (v && !(Number.isSafeInteger(v.repository_id) && v.repository_id > 0)) continue
+      if (v && v.repository_id !== opts.fields.repositoryId) refuse(collision(name, `${historyDir(name)}/${f}`, v.repository_id, opts.fields.repositoryId))
+      if (v) versions.set(m[1], v)
     } else if (LAYOUT_NAME.test(f) && bytes) files.set(f, bytes)
     // anything else in the directory is not the contract's: dropped
   }
@@ -219,6 +222,11 @@ export function planHistory(opts) {
 
 // --- the check --------------------------------------------------------------------
 
+// collision is the refusal of planHistory: a file of the name of another
+// repository than the publication, which it never replaces.
+export const collision = (name, path, theirs, ours) =>
+  `${path}: the file is of repository ${theirs}, and this publication of ${name} of repository ${ours}; a publication never replaces another repository's file`
+
 // COMMON are the fields the file of the record's tag shares with the
 // record: [name, of the file, of the record]; notes of the file is the
 // note of the changelog neighbour of the record (notesOf).
@@ -271,7 +279,11 @@ export async function inspectHistory({ name, files, record, script, vet, resolve
       continue
     }
     if (v.tag !== tag) problems.push(`${dir}/${f}: the file of ${v.tag}`)
-    if (record && v.repository_id !== record.repository_id) problems.push(`${dir}/${f}: repository ${v.repository_id}, the record is of repository ${record.repository_id}`)
+    // the repository of every file is its name's line of ownership.yml, the
+    // check of the catalog (checkOwnership of scripts/check.mjs): a file of
+    // another repository than the record is told there, once; the rest of
+    // its checks would only repeat it
+    if (record && v.repository_id !== record.repository_id) continue
     const own = v.installer === scriptPath(name)
     if (!own && !v.installer.startsWith(`${dir}/`)) {
       problems.push(`${dir}/${f}: installer ${v.installer} is neither ${scriptPath(name)} nor a file of ${dir}/`)
@@ -301,8 +313,9 @@ export async function inspectHistory({ name, files, record, script, vet, resolve
       if (record.project?.name === name) problems.push(`${dir}: no file of ${record.tag}, the version of the record; publish ${record.tag} again`)
     } else {
       const v = parse(files.get(f))
-      // a file of the previous contract is told once, above
-      if (v && !previousForm(v)) {
+      // a file of the previous contract, or of another repository, is told
+      // once, above
+      if (v && !previousForm(v) && v.repository_id === record.repository_id) {
         const differ = COMMON.filter(([, ofFile, ofRecord]) => JSON.stringify(ofFile(v)) !== JSON.stringify(ofRecord(record))).map(([k]) => k)
         if (differ.length) problems.push(`${dir}/${f} does not agree with the record: ${differ.join(', ')}`)
       }

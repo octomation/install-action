@@ -8,5 +8,5 @@
 - A command lives in the module root or in `cmd/<name>`: the card lists those packages named `main`.
 - Before every tag, run `check` with that tag: `npx --yes github:octomation/vanity-action#v0.2.0 check --tag vX.Y.Z --packages all`. CI runs it on every pull request and push to `main` with the next patch; that run is in addition, not instead.
 - To update the card without a release, run the `Hubs` workflow by hand: the same tag is published again, the card and its version file follow what GitHub tells now. An older tag adds or fixes the page of that version only.
-- When `publish` is refused because the catalog does not admit the name, its message carries the command for an owner of the catalog's organization (`PUB_VANITY`). Once it has run, rerun the failed job.
+- When `publish` is refused because the catalog does not admit this repository, its message carries the command for an owner of the catalog's organization (`PUB_VANITY`). Once it has run, rerun the failed job.
 <!-- /hub:vanity -->

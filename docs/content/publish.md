@@ -1,6 +1,6 @@
 ---
 title: What the action does
-description: The steps of a publication in order, what each one reads and checks, the configuration at the tag checked against the assets and checksums of the published release, the card from the repository, README.md and the icon, version-command, notice and the links of the other hubs, the showcase's hugs.json and the gate of the catalog in PUB_INSTALL, the action's own directories in the catalog, the decision its record leads to, since and the layout, the history of versions, the check before the commit, a race on main, a dry run, the log and the step summary.
+description: The steps of a publication in order, what each one reads and checks, the configuration at the tag checked against the assets and checksums of the published release, the card from the repository, README.md and the icon, version-command, notice and the links of the other hubs, the showcase's hugs.json and the gate of the catalog in PUB_INSTALL, the holder of a name in ownership.yml, the action's own directories in the catalog, the decision its record leads to, since and the layout, the history of versions, the check before the commit, a race on main, a dry run, the log and the step summary.
 ---
 
 # What the action does
@@ -9,7 +9,8 @@ A run of `command: publish` goes through the steps below. Each can end the
 run: successfully when there is nothing to do, with a failure when
 publishing would break a rule. Only the last one writes: one commit in the
 action’s own directories of the catalog, `catalog/<name>/` and
-`history/<name>/`. In a publisher's workflow it is the job `install` of
+`history/<name>/`, with the line of the name in `ownership.yml` when the
+publication claims it. In a publisher's workflow it is the job `install` of
 `.github/workflows/cd.hub.yml`, which [the skill](/hubs/#the-skill) writes.
 
 ## 1. The inputs
@@ -143,30 +144,33 @@ one of a type other than `install`, or one that accepts a lower contract
 than the one this action writes; nothing is written, and the catalog's
 owner fixes it ([The showcase](/reference/#the-showcase)).
 
-The catalog publishes only what its owner admits. With `token`, the action
-reads the organization variables shared with the catalog
-(`GET repos/<catalog>/actions/organization-variables`, which needs the
-App’s Variables: read) and takes `PUB_INSTALL`, a JSON object of installer
-name to repository id:
+The catalog takes installers only from the repositories its owner admits.
+With `token`, the action reads the organization variables shared with the
+catalog (`GET repos/<catalog>/actions/organization-variables`, which needs
+the App’s Variables: read) and takes `PUB_INSTALL`, a JSON object of
+repository id to `owner/repo`:
 
 ```json
-{"maintainer": 325270885}
+{"325270885": "octomation/maintainer"}
 ```
 
-The name is admitted when it maps to the id of the repository that runs
-the release. The id survives a rename or a transfer: a moved repository
-stays admitted under its name. Every other answer refuses, before anything
-is written, and the job can be rerun once the cause is fixed:
+The repository that runs the release is admitted when its id is a key. That
+is the whole check: one key admits every installer of the repository, and
+the gate holds no names. The value names the repository for the reader and
+decides nothing: the id survives a rename or a transfer, and a value that is
+not the caller’s current `owner/repo` is a warning with the command that
+updates it. Every other answer refuses, before anything is written, and the
+job can be rerun once the cause is fixed:
 
-- the variable has no such name: the error ends with the one command that
+- the variable has no such id: the error ends with the one command that
   adds the pair (see [Troubleshooting](/troubleshooting/#the-gate));
-- the name maps to another id: the name belongs to another repository; set
-  the `name` input to another name, or the owner moves the name;
 - the catalog has no `PUB_INSTALL` shared with it: the error has two
   commands, one that shares the organization's `PUB_INSTALL` with the
   catalog, and one that creates it with the first pair when there is none;
-- the value is not JSON, not an object, or holds something that is not a
-  repository id: a fixed message that never shows the value;
+- the value is not JSON, not an object, has a key that is not a repository
+  id (the form before v0.4.0, installer names, included) or a value that is
+  not an `owner/repo` string: a fixed message with the form, that never
+  shows the value;
 - the token may not read the variables, a 401 or a 403: the error names the
   permission and the mint step to fix;
 - a 404: the catalog must belong to an organization, with the App
@@ -183,10 +187,79 @@ boundary: anyone who can mint a token for the catalog writes past it.
 The gate is read at the head of `main` the commit will be made on, and
 again on every attempt of the commit.
 
+An installer name belongs to one repository, the one its line of
+[`ownership.yml`](#ownershipyml) gives: next the action reads that file at
+the same head, and a name of another repository is refused.
+
+## ownership.yml
+
+The catalog holds its installer names in `ownership.yml` at its root, in
+git history like `CODEOWNERS`: one line per name, the repository it
+belongs to by id, and its `owner/repo` for the people who read it.
+
+```yaml
+indexit: {"1230552290": "octopot/indexit"}
+maintainer: {"325270885": "octomation/maintainer"}
+```
+
+The form is strict: one line per name, sorted bytewise by name, each name
+once; nothing else, no comments, blank lines or indentation; LF line ends
+and a final newline. The name is written bare, by the rule of the `name`
+input; the id is a positive integer in quotes; the label is `owner/repo`.
+An empty file holds no names. It is valid YAML, but every action of the
+line reads it by this line grammar. The id decides; the label decides
+nothing. One repository may hold several names.
+
+Who writes it:
+
+- the first publication of a name claims it: the action adds its line,
+  sorted, in the same commit as the record, with a notice;
+- a maintainer reserves a name by adding its line by hand, before any
+  record; a line without records is a reservation, and the check passes
+  it;
+- only removing the line frees a name, a maintainer’s commit. A revoke
+  deletes the record and the history and leaves the line: the name stays
+  the repository’s.
+
+On each attempt, at the head of `main` the commit is built on, after the
+gate:
+
+| `ownership.yml` | Decision |
+|:--|:--|
+| missing, or a line that does not parse | failure, with the message of the check; nothing is written |
+| a line of the name with another repository id | failure: the name is held by that repository; choose another `name`, or a maintainer moves the line |
+| a line of the name with this repository id | the publication goes on; a label that is not the repository’s current `owner/repo` is written again in the same commit, with a notice |
+| no line of the name, no records of it | the publication claims the name: its line goes into the same commit |
+| no line of the name, a record or a file of the history of another repository id | failure: the catalog is inconsistent, a maintainer adds the line or removes the records |
+| no line of the name, files of which none gives a repository id | failure: the catalog fails closed, a maintainer adds the line or removes the files |
+
+A record or a file of the history of another repository id than the line
+refuses too: the action never replaces another repository’s record or
+history. The gate `PUB_INSTALL` admits publishers by their id and never
+reads `ownership.yml`; the file holds names and never admits anyone.
+[`install-action check`](/reference/#the-check) holds the catalog to it:
+the file is there and parses, every name with records has a line, and
+every record and file of the history is of the id of its line.
+
+The check of a publisher sees the same before the release:
+`command: check` with `catalog-repository` (the area the skill writes into
+the CI), or `install-action preview --catalog-repository`, reads the
+catalog’s file, public without a token, else through the API with the
+token it has, and says one of:
+
+- `<name>: yours`;
+- `<name>: free, claimed by the first publication; a maintainer can reserve it now`;
+- `<name>: held by <owner/repo> (repository <id>)`, a refusal;
+- `<catalog>: ownership.yml is missing; every showcase holds its names in
+  it` and `not checked: ownership.yml of <catalog> is not readable`: each a
+  warning titled `ownership.yml`, in `Needs attention`, never passed
+  silently; a file that does not parse is a refusal.
+
 ## 6. The action’s directories
 
-The action reads the catalog’s `main` in two places only, its own
-directories `catalog/<name>/` and `history/<name>/`, and decides from the
+Besides `hugs.json` and `ownership.yml`, the action reads the catalog’s
+`main` in two places only, its own directories `catalog/<name>/` and
+`history/<name>/`, and decides from the
 record it finds in the first. The pair is
 whole when the directory holds `index.json` and `install.sh`, and
 `icon.svg` exactly when the record names it, the record passes the schema,
@@ -196,7 +269,8 @@ and the installer agrees with it, as
 | State of `catalog/<name>/` | Decision |
 |:--|:--|
 | empty | `publish`: writes the installer and the record |
-| a record of another repository id, or none readable | `publish`: replaces what is there, with a notice: the gate gave the name to this repository |
+| a record, or a file of the history, of another repository id than the line of the name | failure: the catalog is inconsistent; a maintainer fixes the record or the line ([ownership.yml](#ownershipyml)) |
+| a record that is not readable, the line of the name this repository’s | `publish`: replaces what is there, with a notice |
 | a whole pair of a newer release | `history`: writes the file of this version into `history/<name>/`, or nothing when it is there; the record stays |
 | a whole pair of this release by a newer action version | `unchanged`: success, a notice, nothing written |
 | the bytes this run would write, and the version file | `unchanged`: success, nothing written |
@@ -205,8 +279,9 @@ and the installer agrees with it, as
 | a pair that is not whole, of a newer release | failure: rerun the release of that tag |
 
 A publication deletes every other file of the two directories in the same
-commit: they hold the files the contract names and nothing else. The
-action never reads or writes another path of the catalog.
+commit: they hold the files the contract names and nothing else. Besides
+them, the action writes `ownership.yml` alone, and never reads or writes
+another path of the catalog.
 
 A publication of the record’s own tag, by hand from the `Hubs` workflow,
 reads the repository and the release again and rewrites the record with
@@ -280,8 +355,9 @@ that installs it, `catalog/<name>/install.sh` while the version has the
 layout of the record and is not older than its `since`, else
 `history/<name>/install.<layout>.sh`. When a release changes the layout,
 the previous installer is kept there for the versions the new one doesn’t
-install, and an installer no version uses is deleted. Files of another
-repository id, left by an earlier owner of the name, are deleted too.
+install, and an installer no version uses is deleted. A file of another
+repository id is never replaced: the run is refused before
+([ownership.yml](#ownershipyml)).
 
 An older tag, published after a newer one, writes only its version file,
 and the installer of its layout when no saved one installs it, in a
@@ -292,8 +368,7 @@ moved. [The hubs](/hubs/#the-history) has the rest.
 ## 7. The check and the commit
 
 Before the commit, the action runs `install-action check` on its two
-directories as the commit would leave them, with the `PUB_INSTALL` it
-read: the same functions a catalog runs before its deploy, the version
+directories as the commit would leave them: the same functions a catalog runs before its deploy, the version
 files by `#InstallVersion` too. A directory that would fail the catalog’s check
 fails the run instead, and nothing is written.
 
@@ -305,13 +380,15 @@ chore(maintainer): install v0.6.1
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
-Publisher: octomation/install-action@v0.3.4
+Publisher: octomation/install-action@v0.4.0
 ```
 
 It adds `catalog/<name>/index.json`, `catalog/<name>/install.sh` and, when
 the record names it, `catalog/<name>/icon.svg`, and
-`history/<name>/<tag>.json`, those of them that change, and deletes any
-other file of the two directories; no branch, no tag. There is one current
+`history/<name>/<tag>.json`, those of them that change, and
+`ownership.yml` when the publication claims the name or writes its label
+again, and deletes any other file of the two directories; no branch, no
+tag. There is one current
 installer and one record per name, and each publication of a newer
 release rewrites them; the history keeps a small file per version and an
 installer per earlier layout. An older tag gives the headline
@@ -327,8 +404,8 @@ deploys, is the catalog’s own business.
 
 Another project may publish its installer between the read and the write.
 The commit names the head it was built on, so GitHub refuses it when `main`
-has moved; the action then reads the gate and its directory again and
-decides again, in up to five attempts with a growing pause. After five
+has moved; the action then reads the gate, `ownership.yml` and its
+directory again and decides again, in up to five attempts with a growing pause. After five
 attempts the job fails: run it again.
 
 ## A dry run
@@ -352,7 +429,7 @@ wrote, and the decision:
 
 ```text
 octomation/maintainer v0.6.1 → octolab/install catalog/maintainer: 4 platform(s), darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
-octolab/install admits maintainer from octomation/maintainer (repository 325270885)
+octolab/install admits octomation/maintainer (repository 325270885)
 catalog/maintainer/index.json:
 + {
 +   "schema": 1,
@@ -373,10 +450,14 @@ decision: publish
 A rerun of the same release logs
 `catalog/maintainer already holds this installer and its record, and history/maintainer its version`
 instead of the diffs. A warning, such as a description without an emoji or
-two `kind--` topics, is a `::warning::` annotation of the job.
+two `kind--` topics, is a `::warning title=install-action::` annotation of
+the job, `title=PUB_INSTALL` for the gate; see
+[where warnings show](/troubleshooting/#where-warnings-show).
 
-The step summary is one table under the catalog repository’s name: the
-installer’s path, the release, the decision and the platforms. [Inputs and outputs](/reference/#outputs) lists
+The step summary starts with the block `Needs attention`, one bullet per
+warning, when the run has any; then one table under the catalog
+repository’s name: the installer’s path, the release, the decision and the
+platforms. [Inputs and outputs](/reference/#outputs) lists
 the step outputs.
 
 ## Prereleases and the latest release
