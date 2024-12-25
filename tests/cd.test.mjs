@@ -30,7 +30,10 @@ test('the note job checks with the changelog-action, and the inputs, every annou
   assert.match(check.version, /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
   assert.equal(check.with.command, 'check')
   for (const announce of announcements) {
-    assert.equal(check.version, announce.version, `the check runs ${check.version}, ${announce.name} ${announce.version}`)
+    // the maker's own site keeps the layout of the previous contract, so its
+    // announcement may run an earlier release, still pinned by SHA
+    if (announce.with['catalog-repository'] === 'octopot/kamil.samigullin.info') assert.match(announce.version, /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
+    else assert.equal(check.version, announce.version, `the check runs ${check.version}, ${announce.name} ${announce.version}`)
     assert.equal(announce.with.command, undefined, 'the announcement publishes')
     for (const k of ['source-tag', 'project', 'note', 'thumb', 'kind', 'notes-url', 'github-token']) {
       assert.equal(check.with[k], announce.with[k], `${k}: the check gets ${check.with[k]}, ${announce.name} ${announce.with[k]}`)
