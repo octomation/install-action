@@ -267,7 +267,9 @@ archive byte for byte. It writes `report.md` in its directory.
 `ci` runs actionlint, the tests and the action itself (`command: render` on
 `tests/fixtures/maintainer`) on every push and pull request, and monthly:
 the installer it renders installs octomation/maintainer v0.6.1 on Linux
-amd64 and arm64, both macOS architectures and Alpine. `cd` publishes the
+amd64 and arm64 and Alpine; on both macOS architectures only when `ci` is
+dispatched by hand with `macos`: macOS is hygiene, a hosted macOS runner may
+wait long in the queue, and no push, release or publication waits for it. `cd` publishes the
 release of a version tag after running all of `ci` on the tag as a reusable
 workflow, and announces it on the changelog; see Releasing. Its job `hub`
 calls `cd.hub.yml`, the layout every OctoLab hub shares, which publishes the
