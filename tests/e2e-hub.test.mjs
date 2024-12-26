@@ -48,7 +48,7 @@ test('publish of the four installers gives the records of the examples, value fo
     const sha = json(join(SNAPSHOTS, p.repository.replace('/', '__'), 'release.json')).sha
     assert.equal(m, `chore(${p.name}): install ${p.tag}\n\nPlatforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64\nSource: ${p.repository}@${sha}\nPublisher: ${PUBLISHER}`)
   }
-  // a whole card warns of no more than the pairs of 2.7 of its snapshot
+  // a whole card warns of no more than the diagnostics of its snapshot that this channel carries
   const warnings = Object.fromEntries(published.runs.map((r) => [r.name, r.lines.filter((l) => l.startsWith('warning: '))]))
   assert.deepEqual(warnings.maintainer, ['warning: octomation/maintainer v0.6.2: project.description: warning, no-paragraph: put one paragraph under the heading of README.md'])
   assert.deepEqual(warnings.reminders, ['warning: tact-app/reminders v0.1.0: icon: warning, no-file: add docs/public/icon.svg'])

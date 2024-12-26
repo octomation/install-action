@@ -70,7 +70,7 @@ export const CHANNELS = ['vanity', 'skills', 'homebrew-tap', 'install']
 const CARRIERS = { thumb: ['vanity', 'skills', 'homebrew-tap'], icon: ['homebrew-tap', 'install'] }
 
 // ---------------------------------------------------------------------------
-// Section 1: the common definitions
+// The common definitions
 // ---------------------------------------------------------------------------
 
 export const trim = (text) => text.replace(RE_EDGES, '')
@@ -303,7 +303,7 @@ const S = '[\\t\\n\\f\\r ]'
 const NS = '[^\\t\\n\\f\\r ]'
 
 // Names joined by |, case-insensitive for ASCII letters only. loneLower: a
-// name of one letter matches in lower case only (step 10).
+// name of one letter matches in lower case only (the HTML step of clean).
 function names(list, loneLower = false) {
   return list
     .map((name) => (loneLower && name.length === 1 ? name : name.replace(/[a-z]/g, (ch) => `[${ch}${ch.toUpperCase()}]`)))
@@ -350,13 +350,13 @@ const RE_BLOCK_LIST = /^(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]|$)/
 const RE_BLOCK_TABLE = /^[-|: \t]+$/
 const RE_BLOCK_DEFINITION = new RegExp(`^\\[[^\\]]+\\]:[ \\t]*${NS}`)
 
-// Step 1: without the leading spaces U+0020, three at most.
+// Without the leading spaces U+0020, three at most.
 const s3 = (text) => text.replace(/^ {0,3}/, '')
 
-// Step 2: a quote line.
+// A quote line.
 const isQuote = (line) => s3(line).startsWith('>')
 
-// Step 2: the unwrapped form. Of a quote, the markers go while the line
+// The unwrapped form. Of a quote, the markers go while the line
 // starts with one, `>` and one space U+0020 after it if there is one, and s3
 // applies once more.
 function unwrap(line) {
@@ -369,10 +369,10 @@ function unwrap(line) {
   return s3(text)
 }
 
-// Step 3: an indented line.
+// An indented line.
 const isIndented = (line) => !isQuote(line) && (line.startsWith('    ') || line.startsWith('\t'))
 
-// Step 4: an empty line.
+// An empty line.
 const isEmpty = (line) => trim(line) === ''
 
 // Code blocks and comments in one pass with one state: they do not nest,
@@ -411,9 +411,10 @@ function entity(match, body) {
   return String.fromCodePoint(n)
 }
 
-// Step 12, the second part: a `*` with a neighbour that is not white space, a
-// `_` with a neighbour that is not a letter or a digit. Neighbours are code
-// points, looked at before removal; the edge counts as white space.
+// The emphasis step of clean, its second part: a `*` with a neighbour that
+// is not white space, a `_` with a neighbour that is not a letter or a digit.
+// Neighbours are code points, looked at before removal; the edge counts as
+// white space.
 function emphasis(text) {
   const chars = codePoints(text)
   let out = ''
@@ -430,7 +431,7 @@ function emphasis(text) {
   return out
 }
 
-// Steps 6-13.
+// The steps of clean, in order.
 export function clean(input) {
   let text = input.replace(RE_IMAGE, '') // 6. images
   text = text.replace(RE_FOOTNOTE, '') // 7. footnote references
@@ -445,7 +446,7 @@ export function clean(input) {
   return collapse(text) // 13.
 }
 
-// The block is set in emphasis as a whole (step 18).
+// The block is set in emphasis as a whole.
 function emphasized(glue) {
   for (const marker of ['**', '__', '*', '_']) {
     if (glue.startsWith(marker) && glue.endsWith(marker)) {
@@ -455,10 +456,10 @@ function emphasized(glue) {
   return false
 }
 
-// Step 18: a line but the first whose s3 is an underline: a setext heading.
+// A line but the first whose s3 is an underline: a setext heading.
 const underlined = (block) => block.slice(1).some((line) => RE_SETEXT.test(s3(line)))
 
-// Step 18: the block is skipped. Indentation is looked at on the original
+// The block is skipped. Indentation is looked at on the original
 // first line, the other signs of the first line after s3.
 function skipped(block) {
   const first = s3(block[0])

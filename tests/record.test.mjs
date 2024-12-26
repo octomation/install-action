@@ -277,7 +277,7 @@ test('check refuses a card of the previous contract, or of the form of v0.1.0 to
   await one(new Map([...set({ core: { icon: null } }), ['index.json', Buffer.from(canonical(old))]]), /^catalog\/hello\/index\.json: a record of the form install-action v0\.1\.0 to v0\.3\.0 wrote, which no version reads any more: publish hello again, or remove catalog\/hello\/ \(revoke\)$/)
 })
 
-test('the directory holds icon.svg exactly when the record names it, and the icon of 2.6', async () => {
+test('the directory holds icon.svg exactly when the record names it, and an icon the core rules accept', async () => {
   await one(new Map([...set()].filter(([f]) => f !== 'icon.svg')), /^catalog\/hello: no icon\.svg, which index\.json names$/)
   await one(new Map([...set({ core: { icon: null } }), ['icon.svg', ICON]]), /^catalog\/hello\/icon\.svg: a file the contract does not name/)
   await one(new Map([...set(), ['icon.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>')]]), /^catalog\/hello\/icon\.svg: not an icon a hub takes \(https:\/\/install-action\.octolab\.org\/hubs\/\): /)

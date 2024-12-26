@@ -163,7 +163,7 @@ test('install-action check fails each broken catalog with one message', async ()
   const cases = [
     ['a stray file', (d) => writeFileSync(join(d, 'thumb.png'), 'png'), {}, /^catalog\/hello\/thumb\.png: a file the contract does not name; the directory holds index\.json and install\.sh, and icon\.svg when the record names it$/],
     ['a missing icon the record names', (d) => rmSync(join(d, 'icon.svg')), {}, /^catalog\/hello: no icon\.svg, which index\.json names$/],
-    ['an icon of 2.6 no more', (d) => writeFileSync(join(d, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" onload="x()"/>'), {}, /^catalog\/hello\/icon\.svg: not an icon a hub takes \(https:\/\/install-action\.octolab\.org\/hubs\/\): /],
+    ['an icon the core rules refuse', (d) => writeFileSync(join(d, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" onload="x()"/>'), {}, /^catalog\/hello\/icon\.svg: not an icon a hub takes \(https:\/\/install-action\.octolab\.org\/hubs\/\): /],
     ['a stray directory', (d) => (mkdirSync(join(d, 'og')), writeFileSync(join(d, 'og', 'og.png'), 'x')), {}, /^catalog\/hello\/og\/og\.png: a file the contract does not name/],
     ['a missing installer', (d) => rmSync(join(d, 'install.sh')), {}, /^catalog\/hello: no install\.sh$/],
     ['an installer of another record', (d) => writeFileSync(join(d, 'install.sh'), other), {}, /^catalog\/hello\/install\.sh does not agree with index\.json: .*layout is /],
