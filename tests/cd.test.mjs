@@ -23,17 +23,17 @@ const steps = () =>
 
 test('the note job checks with the changelog-action, and the inputs, every announcement of the changelog job announces with', () => {
   const uses = [...cd.matchAll(/uses: octomation\/changelog-action@(\S+)/g)].map((m) => m[1])
-  assert.equal(uses.length, 3, 'the check and the announcements in the personal changelog and in the changelog of the line')
+  assert.equal(uses.length, 2, 'the check and the announcement, which runs once per changelog of the matrix')
   const [check, ...announcements] = steps()
-  assert.equal(announcements.length, 2, 'every step found')
+  assert.equal(announcements.length, 1, 'every step found')
+  // the changelogs are the rows of the job's matrix, each announced on its own
+  assert.deepEqual([...cd.matchAll(/^ +- \{ owner: (\S+), repo: (\S+) \}$/gm)].map((m) => `${m[1]}/${m[2]}`), ['octopot/kamil.samigullin.info', 'octolab/changelog'])
   // a SHA with its tag
   assert.match(check.version, /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
   assert.equal(check.with.command, 'check')
   for (const announce of announcements) {
-    // the maker's own site keeps the layout of the previous contract, so its
-    // announcement may run an earlier release, still pinned by SHA
-    if (announce.with['catalog-repository'] === 'octopot/kamil.samigullin.info') assert.match(announce.version, /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
-    else assert.equal(check.version, announce.version, `the check runs ${check.version}, ${announce.name} ${announce.version}`)
+    assert.equal(check.version, announce.version, `the check runs ${check.version}, ${announce.name} ${announce.version}`)
+    assert.equal(announce.with['catalog-repository'], '${{ matrix.owner }}/${{ matrix.repo }}')
     assert.equal(announce.with.command, undefined, 'the announcement publishes')
     for (const k of ['source-tag', 'project', 'note', 'thumb', 'kind', 'notes-url', 'github-token']) {
       assert.equal(check.with[k], announce.with[k], `${k}: the check gets ${check.with[k]}, ${announce.name} ${announce.with[k]}`)
