@@ -271,10 +271,11 @@ amd64 and arm64 and Alpine; on both macOS architectures only when `ci` is
 dispatched by hand with `macos`: macOS is hygiene, a hosted macOS runner may
 wait long in the queue, and no push, release or publication waits for it. `cd` publishes the
 release of a version tag after running all of `ci` on the tag as a reusable
-workflow, and announces it on the changelog; see Releasing. Its job `hub`
+workflow; see Releasing. Its job `hub`
 calls `cd.hub.yml`, the layout every OctoLab hub shares, which publishes the
 skill `install-action` to the skills hub (octolab/skills) through
-skills-action; `ci` checks it in its job `hub-check`. skills-action's skill
+skills-action and announces the release on the changelog, with the links of
+the other channels; `ci` checks it in its job `hub-check`. skills-action's skill
 wrote those areas; the install channel is not connected here: this
 repository is no GoReleaser project and has no installer. `cd.docs` builds the site on every
 change to `docs/`, and on `main` deploys it to GitHub Pages at
@@ -489,10 +490,12 @@ hand.
    tag (signed and verified by GitHub, on `main`, with the same `version` in
    `package.json`), checks its note and `docs/public/thumb.png` in the `note`
    job, which may only read, by octomation/changelog-action with
-   `command: check` and the same inputs as the announcement (an
+   `command: check` and the same inputs as the announcement, which adds
+   the links of the hub as its neighbours (an
    announcement that would be refused never gets a release; a tag already
    released skips it), runs every job of `ci` on it, publishes the release
-   with the title and the body the check gave, and announces it:
+   with the title and the body the check gave, and its job `hub` then
+   publishes the skill and announces the release:
 
    ```sh
    git tag -s vX.Y.Z -F "$annotation"
@@ -503,18 +506,22 @@ hand.
    For a tag pushed before `cd` existed, or after it failed:
    `gh workflow run cd.yml -f tag=vX.Y.Z`.
 5. `cd` is green: `release` checks that the release is immutable and
-   `gh release verify vX.Y.Z` passes; then `changelog` writes the record of
-   the release, `changelog/<date>-install-action-vX.Y.Z/index.json` with the
-   picture, into octopot/kamil.samigullin.info through
+   `gh release verify vX.Y.Z` passes; then the job `changelog` of
+   `cd.hub.yml`, `hub / Changelog (<owner>/<repo>)` in the run, writes the
+   record of the release, with the picture and the links of its other
+   channels, into each changelog of its list through
    octomation/changelog-action, with a token of the OctoLab Releaser App
-   (`OCTOLAB_RELEASER_CLIENT_ID`, `OCTOLAB_RELEASER_KEY`; without them it
-   warns and announces nothing). The changelog admits `install-action` by
+   (`OCTOLAB_RELEASER_CLIENT_ID`, `OCTOLAB_RELEASER_KEY`; without them the
+   job fails). The changelog admits `install-action` by
    its repository id in `PUB_CHANGELOG`. A failed announcement is rerun
-   alone (`gh run rerun <run-id> --job <id>`), or by a dispatch of `cd`
-   with the tag; a second run of the same release writes nothing. Dependabot
-   bumps `octomation/changelog-action` in the `note` and `changelog` jobs
-   together; `tests/cd.test.mjs` keeps the two at one version and fails on
-   any checkout or import of changelog-action under `.github`.
+   alone (`gh run rerun <run-id> --job <id>`), or by a run of the workflow
+   `Hubs` from `main` for the tag
+   (`gh workflow run cd.hub.yml --ref main -f tag=vX.Y.Z`); a second run of
+   the same release writes nothing. Dependabot bumps
+   `octomation/changelog-action` in the job `note` of `cd.yml` and the job
+   `changelog` of `cd.hub.yml` together; `tests/cd.test.mjs` keeps the two
+   at one version and fails on any checkout or import of changelog-action
+   under `.github`.
 6. Update the pin in the projects' workflows: run the skill again, which
    pins the commit of the new tag, or let Dependabot do it. No patch release
    is made for the skill's own pin: it reads the commit of its tag itself.
