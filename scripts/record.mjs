@@ -145,6 +145,8 @@ export function installRecord(r) {
       fork: p.fork,
       upstream: p.upstream,
       license: p.license,
+      ...(p.series ? { series: p.series } : {}),
+      ...(p.guides ? { guides: p.guides } : {}),
     },
     neighbors: r.neighbors ?? [],
     icon: c.icon ?? null,

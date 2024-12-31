@@ -30,6 +30,7 @@
 // GoReleaser: every archive of it must be an asset of the release with
 // the sum the release's checksums file gives (scripts/published.mjs).
 
+import { additions, remoteGuide } from './project.mjs'
 import { assetsOf, layoutOf, RefusedError, UsageError } from './artifacts.mjs'
 import { checkDirectory } from './check.mjs'
 import { kindAgainstFact, noticeProblem, say, serviceOf, snapshotAt, tagCommit, versionCommandProblem } from './card.mjs'
@@ -434,6 +435,7 @@ export async function publish(opts, deps = {}) {
   const sha = await sourceCommit(src.rest, caller, tag)
   const snapshot = await snapshotAt(src.rest, { repo, release, sha })
   const { core, diagnostics } = coreOf(snapshot, { channel: 'install' })
+  Object.assign(core.project, additions(core.project, repo.topics, await remoteGuide(src.rest, caller, sha)))
   for (const d of diagnostics) warn(`${caller} ${tag}: ${say(d)}`)
   const against = kindAgainstFact(core.project.kind, serviceOf(cfg))
   if (against) warn(`${caller}: ${against}; the record keeps the declared kind ${core.project.kind}`)

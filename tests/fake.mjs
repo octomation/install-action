@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { guideResponse } from '../scripts/offline.mjs'
 import { readDist } from '../scripts/artifacts.mjs'
 import { makeModel } from '../scripts/config.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
@@ -143,6 +144,15 @@ export const META_COMMIT = JSON.parse(readFileSync(join(DIST, 'metadata.json'), 
 // gateVariable is the organization variable PUB_INSTALL that admits the
 // publishers: repository id to owner/repo; SOURCE by default.
 export const gateVariable = (gate = { [SOURCE_ID]: SOURCE }) => ({ name: 'PUB_INSTALL', value: JSON.stringify(gate) })
+
+function releaseCommit(release) {
+  if (release.commit) return release.commit
+  let named = null
+  try {
+    named = JSON.parse(Buffer.from(release.files.get('metadata.json') ?? '').toString('utf8')).commit
+  } catch {}
+  return /^[0-9a-f]{40}$/.test(named || '') ? named : META_COMMIT
+}
 
 // FakeGitHub holds releases of source repositories with the files of the
 // repository at their tags, and the main branch and the organization
@@ -308,6 +318,15 @@ export class FakeGitHub {
 
     // a source repository: what GitHub reports about it, its files at a tag,
     // and the commit of a tag
+    if (req.method === 'GET' && (m = p.match(/^\/repos\/([^/]+\/[^/]+)(\/git\/(?:trees|blobs)\/[a-f0-9]{40})$/))) {
+      for (const [key, release] of this.releases) {
+        if (!key.startsWith(`${m[1].toLowerCase()}@`)) continue
+        const file = this.trees.get(key)?.get('.github/hugs.json')
+        const answer = guideResponse(m[2], releaseCommit(release), file == null ? undefined : Buffer.from(file))
+        if (answer) return json(200, answer)
+      }
+      return notFound
+    }
     if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)$/))) {
       const r = this.repos.get(m[1].toLowerCase())
       return r ? json(200, r) : notFound
@@ -337,12 +356,7 @@ export class FakeGitHub {
       // when it is a whole hash, as GoReleaser writes it on the tag
       const r = this.releases.get(`${m[1].toLowerCase()}@${m[2]}`)
       if (!r) return notFound
-      if (r.commit) return json(200, { sha: r.commit })
-      let named = null
-      try {
-        named = JSON.parse(Buffer.from(r.files.get('metadata.json') ?? '').toString('utf8')).commit
-      } catch {}
-      return json(200, { sha: /^[0-9a-f]{40}$/.test(named || '') ? named : META_COMMIT })
+      return json(200, { sha: releaseCommit(r) })
     }
 
     // --- github.com: the release pages the installer reads ---

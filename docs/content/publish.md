@@ -94,6 +94,9 @@ the fields of this channel, and no address or command.
   URL, `kind`, `theme`, `family` and `status` from the topics `kind--…`,
   `theme--…`, `family--…` and `status--…`, `license` from the license GitHub
   detects;
+- the optional [series and guides](/hubs/#series-and-guides) come from
+  the `series--<slug>` topic within the family and `.github/hugs.json`
+  at the tagged commit;
 - `project.title` and `project.description` are the heading `# Name` of
   `README.md` and the paragraph under it;
 - `icon` is `icon.svg` when `docs/public/icon.svg` is one a hub takes: the
@@ -112,11 +115,10 @@ warning; a value only missing or too long, such as no `kind--` topic or a
 README paragraph over 400 characters, is a warning too. A `kind` that
 contradicts the channel, `kind--service` without a `service` block under
 `brews` of the configuration or such a block with another kind, keeps the
-declared kind, with a warning. None of them fails the run: `publish` fails
-on identity, admission, the model against the release, and the record and
-the version file by the schema. `command: check` refuses the same
-form errors before the tag; [The hubs](/hubs/) lists what a project
-prepares.
+declared kind, with a warning. An invalid series or guide declaration
+stops publication before anything is written. `command: check` catches
+these errors in the working copy before the tag. [The hubs](/hubs/) lists
+what a project prepares.
 
 **`version-command`**, when set, must be one of the binaries with plain
 arguments, `maintainer version`; otherwise the record gets `null`, with a

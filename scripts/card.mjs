@@ -144,4 +144,4 @@ export function say(d) {
 }
 
 // isTopicsError tells whether a pair comes from the topics of the repository.
-export const isTopicsError = (d) => d.class === 'form-error' && ['project.kind', 'project.theme', 'project.family', 'project.status'].includes(d.field)
+export const isTopicsError = (d) => d.class === 'form-error' && ['project.kind', 'project.theme', 'project.family', 'project.series', 'project.status'].includes(d.field)

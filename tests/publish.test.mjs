@@ -1285,3 +1285,29 @@ test('the checksums file is read as the installer reads it: the first line of th
   assert.equal(sumOf(`${a}  x.tar.gz\r\n`, 'x.tar.gz'), null, 'a carriage return is part of the name for awk')
   assert.equal(sumOf(`${a}  y.tar.gz\n`, 'x.tar.gz'), null)
 })
+
+test('series changes refresh the card and preserve tagged guides, script and history', async () => {
+  const guides = { human: 'docs/', agent: 'docs/agents/' }
+  const topics = ['kind--cli', 'family--lab', 'theme--dev-workflow']
+  gh.repo(SOURCE, { topics: [...topics, 'series--tools'] })
+  gh.trees.get(`${SOURCE.toLowerCase()}@${TAG}`).set('.github/hugs.json', JSON.stringify({ guides }))
+  await run()
+  assert.deepEqual(record().project.guides, guides)
+  assert.equal(record().project.series, 'tools')
+  const script = gh.file(SCRIPT)
+  const history = gh.file(`history/hello/${TAG}.json`)
+  assert.ok(history && script)
+  gh.repo(SOURCE, { topics })
+  await run()
+  assert.ok(!Object.hasOwn(record().project, 'series'))
+  assert.deepEqual(record().project.guides, guides)
+  assert.equal(gh.file(SCRIPT), script)
+  assert.equal(gh.file(`history/hello/${TAG}.json`), history)
+})
+
+test('an invalid declaration in the release commit stops publication before a write', async () => {
+  gh.trees.get(`${SOURCE.toLowerCase()}@${TAG}`).set('.github/hugs.json', '{"guides":{"human":"../outside"}}')
+  const before = gh.head()
+  await assert.rejects(run(), /hugs\.json/)
+  assert.equal(gh.head(), before)
+})

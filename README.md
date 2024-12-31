@@ -209,9 +209,9 @@ in the history.
 installer, its card, `#InstallRecord` of the Hugs contract: the common core
 of every channel, read from the repository, the release and the files at the
 tag, then the facts of this channel. It holds no address and no command: the
-catalog makes them from its own `hugs.json`. A value the action could not
-read, or that the project declares wrongly, is `null` with a warning:
-`publish` fails only on identity, admission and the artifact.
+catalog makes them from its own `hugs.json`. Most missing or invalid card
+values give `null` and a warning. An invalid series or guide declaration
+stops publication before the catalog changes.
 
 ```json
 {
@@ -282,9 +282,17 @@ array of the links the other channels' link steps gave, each a `#Neighbor`
 of the contract (facts, no address), without the link to this catalog and
 with one link per type and showcase; `[]` when there are none. `written_by`
 is the action and version that wrote the card. `slogan` is the release title
-`<tag> — Slogan.` less the tag and the period. Every key is there, in this
-order, two-space JSON with everything past ASCII escaped and a final
-newline. [`schema/hugs/`](schema/hugs/), a copy of the schema package of the
+`<tag> — Slogan.` less the tag and the period. The record uses
+two-space JSON with everything past ASCII escaped and a final newline.
+
+A project can add a `series--<slug>` topic alongside `family--<family>`
+to group related tools. It can also put `{"guides":{"human":"docs/","agent":"docs/agents/"}}`
+in `.github/hugs.json` to link guides relative to its HTTPS website.
+Either path can stand alone. The card omits `project.series` and
+`project.guides` when absent. Upgrade Hugs and the catalog check before
+publishing either field.
+
+[`schema/hugs/`](schema/hugs/), a copy of the schema package of the
 Hugs contract, is the contract: the action runs `cue vet -c -d
 '#InstallRecord'` on it and the record before it writes. A card or a file of
 the version of an earlier action (with `publisher`, `link` or `install`) is

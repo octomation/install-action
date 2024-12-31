@@ -271,6 +271,8 @@ the same card every hub shows:
   `👨‍🔧` and the text after it;
 - topics of the axes, with a double dash: one `kind--…`, one `theme--…`, at
   most one `family--…`, and `status--…` when the project is not active;
+- optionally, [a series and links to project guides](/hubs/#series-and-guides)
+  once the catalog accepts them;
 - `README.md` that opens with `# Name` and a paragraph about the project
   before the first subheading: the title and the description;
 - `docs/public/icon.svg`: a square mark, at most 64 KiB, no scripts or

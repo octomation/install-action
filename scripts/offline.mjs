@@ -27,6 +27,7 @@
 //   gate       the value of PUB_INSTALL the catalog shares, a JSON object of
 //              repository id to owner/repo (scripts/gate.mjs), or null
 
+import { createHash } from 'node:crypto'
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
@@ -46,6 +47,25 @@ function readTreeAll(dir, files = new Map(), rel = '') {
     else if (e.isFile()) files.set(p, readFileSync(join(dir, p)))
   }
   return files
+}
+
+// Reproduce only the Git entries on the path to the guide declaration.
+// A missing file and a missing response have different meanings to publish.
+export function guideResponse(path, commit, bytes) {
+  if (!commit) return null
+  const id = (content) => createHash('sha1').update(content).digest('hex')
+  const directory = id(`${commit}:.github`)
+  if (path === `/git/trees/${commit}`) {
+    const tree = bytes ? [{ path: '.github', type: 'tree', mode: '040000', sha: directory }] : []
+    return { tree, truncated: false }
+  }
+  if (!bytes) return null
+  const sha = id(bytes)
+  if (path === `/git/trees/${directory}`) {
+    return { truncated: false, tree: [{ path: 'hugs.json', type: 'blob', mode: '100644', sha, size: bytes.length }] }
+  }
+  if (path === `/git/blobs/${sha}`) return { sha, encoding: 'base64', content: bytes.toString('base64') }
+  return null
 }
 
 // sourceOf answers the API about the source repositories from the snapshots.
@@ -85,6 +105,7 @@ function sourceOf({ snapshots, witnesses, overlay }) {
     if (!e) return null
     const rest = m[3] || ''
     if (!rest) return e.repo
+    if (rest.startsWith('/git/')) return guideResponse(rest, e.snap.release?.sha, e.snap.guideFile)
     if ((m = rest.match(/^\/releases\/tags\/(.+)$/))) return releaseOf(e, decode(m[1]))
     if (rest === '/releases') return [e.snap.release && releaseOf(e, e.snap.release.tag_name)].filter(Boolean)
     if ((m = rest.match(/^\/commits\/(.+)$/))) return e.snap.release?.tag_name === decode(m[1]) ? { sha: e.snap.release.sha } : null

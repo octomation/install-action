@@ -16,6 +16,7 @@
 // public file is read without a token, else through the API with the
 // token the command has, and a file it cannot read is said, never passed.
 
+import { workingGuide } from './project.mjs'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -42,7 +43,9 @@ const read = (path) => (existsSync(path) && statSync(path).isFile() ? readFileSy
 // working copy ({ repo, readme, icon }; a release in it is not read) and a
 // name: { preview, diagnostics }, the pairs of its fields only.
 export function checkPreview(snapshot, name) {
-  const { core, diagnostics } = coreOf({ ...snapshot, release: null }, { channel: 'install' })
+  // A terminal preview uses the checkout. Offline previews supply the file in the snapshot.
+  const previewGuide = () => snapshot.root ? workingGuide(snapshot.root) : snapshot.guideFile
+  const { core, diagnostics } = coreOf({ ...snapshot, previewGuide, release: null }, { channel: 'install' })
   const preview = {
     repository_id: core.repository_id,
     repository: core.repository,
@@ -134,7 +137,7 @@ export async function preview(opts, deps = {}) {
     warn(m, o)
   }
 
-  const { preview: view, diagnostics } = checkPreview({ repo, readme: read(join(path, 'README.md')), icon: read(join(path, 'docs/public/icon.svg')) }, name)
+  const { preview: view, diagnostics } = checkPreview({ repo, root: path, readme: read(join(path, 'README.md')), icon: read(join(path, 'docs/public/icon.svg')) }, name)
   for (const d of diagnostics) (d.class === 'form-error' ? problems : warnings).push(say(d))
   for (const d of diagnostics) if (d.class !== 'form-error') warn(say(d))
   // the axes read from the topics; a value outside the values in use is a

@@ -27,10 +27,11 @@ doesn't, is under [Promises and trade-offs](#promises-and-trade-offs).
 |:--|:--|:--|:--|
 | Where | CI of the publisher (`hub-check`), before the tag, on the working copy | `cd.hub.yml`, the step `Link install`, before every hub publishes | `cd.hub.yml`, the job `install` |
 | The catalog | with `catalog-repository`, its `ownership.yml`: the name yours, free or held; `token` reads the admission | `catalog-repository`, named in the ref | `catalog-repository`, its `hugs.json` read first, then `ownership.yml` |
-| A value declared wrongly | refused | — | `null` and a warning |
+| An invalid series or guide declaration | refused | — | refused |
+| Other invalid card values | refused | — | `null` and a warning |
 | A value missing or too long | a warning | — | a warning |
 | A kind that contradicts the channel | refused | — | the declared kind and a warning |
-| Fails on | what is checkable before a release | a usage error only | identity, admission, the model against the release, the record and the version file |
+| Fails on | what is checkable before a release | a usage error only | identity, admission, series and guides, the model against the release, the record and the version file |
 | `decision` | `pass`, `refuse` | `link`, `none` | `publish`, `unchanged`, `history`, `skip` |
 
 `link` and `publish` take the released tag in the input `tag`; empty, the
@@ -78,6 +79,33 @@ no project uses yet, `a new value is fine, a typo is not`. A form error
 which is the Archived flag, `kind--template` without the Template flag, or
 another kind with it) is a refusal of `check` and `null` with a warning in
 `publish`. Without a `status--…` topic the status is `active`.
+
+## Series and guides
+
+Use one `series--<slug>` topic alongside `family--<family>` to group tools
+within a family. Two families can use the same series name independently.
+A refresh of the current card picks up changes to the topics and website.
+
+A project can link a guide for people, a guide for agents or both. Commit
+a regular UTF-8 file named `.github/hugs.json` of at most 4096 bytes:
+
+```json
+{"guides":{"human":"docs/","agent":"docs/agents/"}}
+```
+
+The paths start at the project's HTTPS website. If that website is
+`https://example.org/tools/editor`, the agent guide opens at
+`https://example.org/tools/editor/docs/agents/`. Use simple relative paths
+without a leading slash, parent segments, query or fragment.
+
+`check` previews the working copy. Publication reads the file from the
+release commit, so changing a path takes a new release. An invalid
+declaration, a series without a family or an incomplete Git tree stops
+publication before the catalog changes.
+
+Upgrade Hugs and the catalog check before using either field. Older readers
+of contract 1 refuse the extra keys. Both fields are optional and belong to
+the card only. The installer and version files keep their existing format.
 
 ## The showcase
 
@@ -213,6 +241,7 @@ the same for every hub:
 - topics of the axes: one `kind--…` (none for a template repository), one
   `theme--…`, at most one `family--…`, and `status--…` when the project is
   not active;
+- optionally, [a series within that family and project guides](#series-and-guides);
 - `README.md` that opens with `# Name` and a paragraph about the project before
   the first subheading;
 - `docs/public/icon.svg`: a square mark, at most 64 KiB, no scripts or external

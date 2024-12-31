@@ -1,3 +1,4 @@
+import { cardFields } from './project.mjs'
 // The shared core of a record, the card every OctoLab hub writes with the
 // same names and meaning: a pure function of a snapshot of a repository, its
 // release and its files at the tag, to the block of the core and its
@@ -620,6 +621,7 @@ export function coreOf(snapshot, { channel = 'install' } = {}) {
     },
     icon: pictured.icon,
   }
+  Object.assign(core.project, cardFields(core.project, repo.topics, snapshot.guideFile, snapshot.previewGuide, found))
   return forChannel({ core, diagnostics: ordered(found) }, channel)
 }
 

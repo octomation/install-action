@@ -7,8 +7,10 @@
 //
 // Each directory holds repo.json, release.json (null when there is no
 // version), files.json, and README.md and docs/public/icon.svg as README.md
-// and icon.svg when they exist at the ref.
+// and icon.svg when they exist at the ref. A project declaration keeps
+// its repository path, .github/hugs.json.
 
+import { workingGuide } from './project.mjs'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -23,6 +25,7 @@ export function readSnapshot(directory) {
     release: json(join(directory, 'release.json')),
     readme: bytes(join(directory, 'README.md')),
     icon: bytes(join(directory, 'icon.svg')),
+    guideFile: workingGuide(directory),
     files: existsSync(files) ? json(files) : null,
   }
 }

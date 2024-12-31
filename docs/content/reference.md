@@ -26,10 +26,9 @@ publishing the record’s tag again rewrites the record. `check` and
 `publish` follow the common rules of the hubs: a value the project
 declares wrongly (two `kind--` topics, an invalid value of an axis, an
 `icon.svg` that does not pass) is a refusal of `check` and a `null` with a
-warning in `publish`, which fails only on identity, admission, the model
-against the release and the artifact; what is only missing or long (no
-`kind--` topic, a README paragraph over 400 characters) is a warning
-everywhere. [The hubs](/hubs/) has the details, the skill that connects a
+warning in `publish`. Both commands refuse an invalid series or guide
+declaration. A missing `kind--` topic or a README paragraph over 400
+characters is a warning in both commands. [The hubs](/hubs/) has the details, the skill that connects a
 project and the move to v0.3.4.
 
 `render` reads the `dist` directory when it is set, else the configuration
@@ -321,8 +320,8 @@ copied unchanged into
 The common core every hub writes with the same names and meaning comes
 first, then the fields of this channel. The action checks the record with
 `cue vet -c -d '#InstallRecord'` against the files of the package before
-anything is written. Every key is present; a value the action could not
-read is `null`. No key holds an address of the catalog or a command: the
+anything is written. The card omits `project.series` and `project.guides` when
+absent. Other unknown values are `null` where the contract allows it. No key holds an address of the catalog or a command: the
 catalog makes those from its `hugs.json`.
 
 | Key | |
@@ -339,6 +338,8 @@ catalog makes those from its `hugs.json`.
 | `links` | `release`: the GitHub release |
 | `written_by` | `octomation/install-action@vX.Y.Z`, the version that wrote the record and the installer |
 | `project` | `name` (the installer's name, its directory), `title` and `description` (the heading of `README.md` at the tag and the paragraph under it), `emoji` and `about` (the repository description), `url` (its https homepage), `kind`, `theme`, `family`, `status` (the topics `kind--…`, `theme--…`, `family--…`, `status--…`), `archived`, `fork`, `upstream`, `license` (the SPDX id) |
+| `project.series` | the optional `series--<slug>` topic within the project’s family |
+| `project.guides` | one or both of `human` and `agent`, [relative to the website](/hubs/#series-and-guides) |
 | `neighbors` | the links of the other channels of the release, the input `links`; `[]` when there is none |
 | `icon` | `icon.svg` when `docs/public/icon.svg` at the tag passes, copied next to the record; else `null` |
 | `since` | the oldest release the installer is said to install, never later than `tag` |
