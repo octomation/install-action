@@ -11,7 +11,7 @@
   "links": {
     "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2"
   },
-  "written_by": "octomation/install-action@v0.4.0",
+  "written_by": "octomation/install-action@v0.4.1",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",

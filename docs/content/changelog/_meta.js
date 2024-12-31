@@ -1,5 +1,6 @@
 export default {
   index: { title: 'All releases', theme: { toc: false, breadcrumb: false } },
+  'v0.4.1': 'v0.4.1 — Find related tools and their guides.',
   'v0.4.0': 'v0.4.0 — The gate admits repositories, not names.',
   'v0.3.4': 'v0.3.4 — Facts only, by the contract of Hugs.',
   'v0.3.3': 'v0.3.3 — One number, and the card carries its link.',
