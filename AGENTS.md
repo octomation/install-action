@@ -40,7 +40,7 @@ scripts/preview.mjs       command: check and install-action preview: the preview
 scripts/card.mjs          the snapshot from the API, the service block of brews, version-command and notice
 scripts/version.mjs       the run of version-command: install with the installer, a clean environment
 scripts/offline.mjs       the mode without the network: the API from directories, the commit to one (INSTALL_ACTION_OFFLINE)
-scripts/project.mjs       optional series and guides from the same Hugs revision as schema/hugs/
+scripts/project.mjs       optional series and guides from the same Hugs revision as dist/schema/hugs/
 scripts/core.mjs          the core of a record, with scripts/svg.mjs and scripts/snapshot.mjs
 scripts/core-out.mjs      the block of the core of every snapshot, to compare with other implementations
 skills/install-action/    the skill: SKILL.md, the AGENTS.md blocks, templates of cd.hub.yml, the channel areas, the hub job and hub-check, connect.mjs, revoke.mjs
@@ -48,8 +48,8 @@ scripts/gate.mjs          the gate: PUB_INSTALL, a JSON object of repository id 
 scripts/record.mjs        the card catalog/<name>/index.json (#InstallRecord), its canonical bytes, the directory
 scripts/check.mjs         install-action check: what a catalog runs and publish runs before its commit
 scripts/cue.mjs           cue v0.18.0, downloaded and checked by sha256; the same file in every hub action
-scripts/schema.mjs        the definitions of schema/hugs/ the action vets with, and the vet
-schema/hugs/              the schema package of the Hugs contract, copied unchanged: #InstallRecord, #InstallVersion, #InstallRef, #Neighbor, #Showcase
+scripts/schema.mjs        the definitions of dist/schema/hugs/ the action vets with, and the vet
+dist/schema/hugs/              the schema package of the Hugs contract, copied unchanged: #InstallRecord, #InstallVersion, #InstallRef, #Neighbor, #Showcase
 examples/catalog/         a catalog that passes the check, written by the tests
 tests/                    unit tests, the installer end to end, the action on a fake GitHub
 tests/fixtures/project/   a Go project whose .goreleaser.yml exercises every archive feature
@@ -68,8 +68,10 @@ docs/content/changelog/   the release notes, also the bodies of the GitHub relea
 .github/settings.json     the Pages domain, with HTTPS enforced; actions pinned by SHA required
 ```
 
-No npm dependencies and no build: the runner runs the sources on its own
-Node.js 24, so there is no `dist/` to keep in step. The one tool it runs is
+The runner executes committed `dist/` on Node.js 24 without installing dependencies.
+Run `npm ci` for development. After changing sources, version or the pinned
+Hugs package, run `npm run build` and commit the entire output. CI checks
+the bundle, installer template and schema with `npm run check:dist`. The one tool it runs is
 `cue`, of the version and sha256 in `scripts/cue.mjs`, downloaded when the
 runner has no such `cue` on `PATH`; `CUE_BIN` names another binary. The site in `docs/` has dependencies of
 its own, in `docs/package.json`; the action never loads them. Node 22 or
@@ -181,14 +183,14 @@ changelog, kept in this repository on its own (no shared module):
   admission, the model against the published release, the artifact, the
   links, and the record and the version file by the schema. It is written in
   the canonical bytes of `canonical()` and checked with `cue vet -d
-  '#InstallRecord'` against `schema/hugs/` before the commit. It is
+  '#InstallRecord'` against `dist/schema/hugs/` before the commit. It is
   rewritten with the installer by every publication of the current tag:
   one record per name, its versions in `history/<name>/`, no tags in the
   catalog. A card or a file of a version of an earlier action (`publisher`,
   `link`, `install`, or `schema: 2`) is data of the previous contract and is
   refused: the project publishes again once the catalog has moved to the
   contract; there is no rewrite in place;
-- the schema and the check: `schema/hugs/` is the schema package of the
+- the schema and the check: `dist/schema/hugs/` is the schema package of the
   Hugs contract, copied without a change; `#InstallRecord` is the card,
   `#InstallVersion` the file of a version, `#InstallRef` the link, and
   `install-action check [--root DIR]` its check. The npm
@@ -253,7 +255,7 @@ GoReleaser they skip. A fresh run is also compared with
 configuration with the one of GoReleaser's `config.yaml`: a GoReleaser
 release that changes its output or a default shows up there first; refresh
 the fixtures from that run and `DEFAULTS` with it. The records
-of the tests go through the real `cue` against `schema/hugs/`: the
+of the tests go through the real `cue` against `dist/schema/hugs/`: the
 `cue` of `CUE_BIN`, else the one on `PATH` when it is the pinned version,
 else the pinned release, downloaded once and checked by its sha256: tests
 run cue only through `ensureCue`, never by name.

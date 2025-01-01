@@ -15,7 +15,7 @@ import { RefusedError, SAFE, UsageError } from './artifacts.mjs'
 export const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 export const REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 
-const TEMPLATE = new URL('./installer.sh', import.meta.url)
+const TEMPLATE = new URL('../scripts/installer.sh', import.meta.url)
 
 // checkName returns a valid catalog name or throws a UsageError.
 export function checkName(name) {

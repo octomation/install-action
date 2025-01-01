@@ -42,7 +42,7 @@ nothing.
 - **No YAML parser of its own, no Go dependency.** The action reads the
   YAML with `cue`, the tool it already runs for the record, and its
   templates with a closed subset of Go’s `text/template` it implements
-  itself. It stays plain Node.js with no npm dependencies and no build.
+  itself. The bundled action runs on Node.js without an npm install.
 
 The price is the table: a new GoReleaser release that changes a default is
 a refusal until the table follows it, and the action promises nothing more
@@ -215,7 +215,7 @@ neighbor is no block, never an error.
 ## The action owns the schema and the check
 
 The schema package of the Hugs contract, copied unchanged into
-`schema/hugs/`, is the contract of a record, and `install-action check` is
+`dist/schema/hugs/`, is the contract of a record, and `install-action check` is
 the check of a catalog: both ship in the action’s npm package, versioned by
 its tag. The action checks every record
 it writes against the schema with `cue` itself, not a port of its rules,

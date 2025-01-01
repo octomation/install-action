@@ -62,15 +62,6 @@ export function toSecond(timestamp) {
   return t.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
-// oneLine collapses every run of whitespace to one space: the schema keeps
-// one-line texts with single spaces.
-export const oneLine = (s) => s.replace(/\s+/g, ' ').trim()
-
-// emojiFits tells whether the schema takes an emoji: at most 8 code points,
-// no ASCII, letters, digits, spaces or controls (ℹ️ is a letter to Unicode,
-// #️⃣ starts with ASCII).
-export const emojiFits = (e) => [...e].length <= 8 && !/[\x00-\x7f\p{L}\p{N}\p{Z}\p{Cc}]/u.test(e)
-
 // URL is a URL the schema takes: https, a host of plain labels and an
 // optional port, then a path, a query or a fragment with no quotes, angle
 // brackets, backslashes, spaces or controls. It may still hold & ; $ ( ):
@@ -87,21 +78,6 @@ export function urlFits(u) {
   } catch {
     return false
   }
-}
-
-// cardOf reads the card of a project from the description of its repository,
-// "<emoji> <text>": the emoji is the first grapheme when it is a pictograph.
-// dropped is an emoji the schema would refuse, left out of the card.
-export function cardOf(description) {
-  const text = oneLine(description ?? '')
-  if (!text) return { emoji: null, about: null }
-  const [first] = new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)
-  const grapheme = first.segment
-  if (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(grapheme)) {
-    const about = text.slice(grapheme.length).trim() || null
-    return emojiFits(grapheme) ? { emoji: grapheme, about } : { emoji: null, about, dropped: grapheme }
-  }
-  return { emoji: null, about: text }
 }
 
 // commands are the names the installer puts into the installation directory:

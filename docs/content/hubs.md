@@ -9,7 +9,7 @@ The hubs (Go modules, skills, the Homebrew tap and catalogs of install
 scripts) build a project's card from the repository itself, and nothing in
 them is written by hand. From v0.3.4 the card of an installer is a record of
 the Hugs contract 1, `#InstallRecord` of the schema package in
-`schema/hugs/`: the same core as the cards of the other hubs, under the same
+`dist/schema/hugs/`: the same core as the cards of the other hubs, under the same
 number, `schema: 1`, with `type: install` and `written_by`, the action that
 wrote it. One project shows the same title, description, kind and slogan
 everywhere. The card holds facts only: no address and no command. The

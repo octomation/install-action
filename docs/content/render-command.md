@@ -153,7 +153,7 @@ install-action check [--root DIR]
 
 checks the records of a catalog checkout: every `catalog/<name>/` holds
 `index.json` and `install.sh`, and `icon.svg` when the record names it;
-the record passes `#InstallRecord` of the schema package in `schema/hugs/`,
+the record passes `#InstallRecord` of the schema package in `dist/schema/hugs/`,
 the icon is one a hub takes, and the record agrees with its installer. A
 name belongs to one repository, the one its line of `ownership.yml` gives:
 the file must be there and parse, every name with records has a line, and

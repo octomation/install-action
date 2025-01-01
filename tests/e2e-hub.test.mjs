@@ -22,7 +22,7 @@ import { CATALOG, EXAMPLES, GATE, HUGS, NOW, OVERLAY, PROJECTS, publishAll, PUBL
 import { scratch } from './fake.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
-const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
+const ACTION = fileURLToPath(new URL('../dist/scripts/action.mjs', import.meta.url))
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
 const dir = (root, name) => join(root, 'catalog', name)
 const ls = (d) => readdirSync(d).sort()

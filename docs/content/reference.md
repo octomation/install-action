@@ -316,7 +316,7 @@ small file per version in the history.
 `catalog/<name>/index.json`, the card, is what the catalog knows about one
 installer: `#InstallRecord` of the Hugs contract 1, the schema package
 copied unchanged into
-[`schema/hugs/`](https://github.com/octomation/install-action/tree/main/schema/hugs).
+[`dist/schema/hugs/`](https://github.com/octomation/install-action/tree/main/dist/schema/hugs).
 The common core every hub writes with the same names and meaning comes
 first, then the fields of this channel. The action checks the record with
 `cue vet -c -d '#InstallRecord'` against the files of the package before

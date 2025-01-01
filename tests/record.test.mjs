@@ -11,24 +11,16 @@ import { readFileSync } from 'node:fs'
 
 import { layoutOf } from '../scripts/artifacts.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
-import { PACKAGE, SCHEMAS, vet } from '../scripts/schema.mjs'
+import { basename } from 'node:path'
+import { SCHEMAS, vet } from '../scripts/schema.mjs'
 import { decide, gateOf, registration, removal, sharing, VARIABLE } from '../scripts/gate.mjs'
 import { render } from '../scripts/installer.mjs'
-import { canonical, cardOf, commands, compareInstaller, inspectPair, installRecord, pairProblems, recordPath, scriptPath, urlFits } from '../scripts/record.mjs'
+import { canonical, commands, compareInstaller, inspectPair, installRecord, pairProblems, recordPath, scriptPath, urlFits } from '../scripts/record.mjs'
 import { fixtureModel } from './fake.mjs'
 
 const HELLO = await fixtureModel(['hello'])
 
 const cue = await ensureCue()
-
-test('cardOf reads the emoji and the text of a description', () => {
-  assert.deepEqual(cardOf('📦 Publishes the curl installer of a release.'), { emoji: '📦', about: 'Publishes the curl installer of a release.' })
-  assert.deepEqual(cardOf('No emoji here'), { emoji: null, about: 'No emoji here' })
-  assert.deepEqual(cardOf(null), { emoji: null, about: null })
-  assert.deepEqual(cardOf('👋'), { emoji: '👋', about: null })
-  assert.deepEqual(cardOf('#️⃣ Hash'), { emoji: null, about: '#️⃣ Hash' }, 'a keycap is not a pictograph')
-  assert.deepEqual(cardOf('ℹ️ Info'), { emoji: null, about: 'Info', dropped: 'ℹ️' }, 'a letter to Unicode is dropped')
-})
 
 test('PUB_INSTALL is a JSON object of repository id to owner/repo, and admits by the id alone', () => {
   assert.equal(VARIABLE, 'PUB_INSTALL')
@@ -153,9 +145,12 @@ const vetCard = async (b) => vet(cue, b)
 const check = (record) => vet(cue, Buffer.from(canonical(record)))
 
 test('the schema ships with the package and takes the card the action writes: contract 1, facts and neighbours', () => {
-  assert.match(PACKAGE, /schema\/hugs$/)
-  assert.deepEqual(SCHEMAS.map((f) => f.slice(PACKAGE.length + 1)), ['brew.cue', 'changelog.cue', 'core.cue', 'install.cue', 'schema.cue', 'skills.cue', 'vanity.cue'], 'the whole package, one directory')
-  assert.match(readFileSync(SCHEMAS[3], 'utf8'), /^#InstallRecord: \{$/m)
+  for (const file of SCHEMAS) {
+    const shipped = new URL('../dist/schema/hugs/' + basename(file), import.meta.url)
+    assert.deepEqual(readFileSync(shipped), readFileSync(file), basename(file))
+  }
+  const install = SCHEMAS.find((file) => basename(file) === 'install.cue')
+  assert.match(readFileSync(install, 'utf8'), /^#InstallRecord: \{$/m)
   assert.equal(recordPath('hello'), 'catalog/hello/index.json')
   assert.equal(scriptPath('hello'), 'catalog/hello/install.sh')
   const r = card()

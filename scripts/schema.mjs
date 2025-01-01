@@ -7,12 +7,16 @@
 
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { cueVet } from './cue.mjs'
 
-export const PACKAGE = fileURLToPath(new URL('../schema/hugs', import.meta.url))
+export const PACKAGE = dirname(fileURLToPath(
+  typeof HUGS_BUNDLED !== 'undefined' && HUGS_BUNDLED
+    ? new URL('../schema/hugs/core.cue', import.meta.url)
+    : import.meta.resolve('@octolab/hugs/schema/core.cue'),
+))
 export const SCHEMAS = readdirSync(PACKAGE)
   .filter((f) => f.endsWith('.cue'))
   .sort()

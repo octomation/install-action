@@ -133,7 +133,7 @@ warning.
 
 Before anything is written, the record is checked with `cue vet -c -d
 '#InstallRecord'` against the schema package the action ships in
-`schema/hugs/`. The action runs `cue` v0.18.0: the runner’s own when it
+`dist/schema/hugs/`. The action runs `cue` v0.18.0: the runner’s own when it
 is that version, else the release archive from GitHub, checked against its
 pinned sha256. A record the schema refuses fails the run: it is a bug of
 the action, or a value it should have refused earlier.

@@ -13,7 +13,7 @@ API, with GoReleaser's defaults where it says nothing, as godownloader did.
 The commit writes `catalog/<name>/install.sh`, its record
 `catalog/<name>/index.json` and the file of the version
 `history/<name>/<tag>.json`, checked against the schema package of the Hugs
-contract the action ships, `schema/hugs/`. The catalog is a showcase of that
+contract the action ships, `dist/schema/hugs/`. The catalog is a showcase of that
 contract: its `hugs.json` names the type `install` and the contract it
 accepts, and it takes installers only from the repositories it admits: its
 organization variable `PUB_INSTALL` holds their ids. An installer name
@@ -154,7 +154,7 @@ in the history.
    the workflow's `GITHUB_REPOSITORY_ID`, its description, homepage, topics
    and license, and `README.md` and `docs/public/icon.svg` at the tag, and
    builds the record, with the links of the other channels as `neighbors`,
-   checked with `cue` against `#InstallRecord` of `schema/hugs/`.
+   checked with `cue` against `#InstallRecord` of `dist/schema/hugs/`.
 5. Reads `hugs.json` of the catalog, with `token`: a catalog without it, of
    another type than `install`, or of a contract older than the action's
    is refused. Reads `PUB_INSTALL` among the organization variables shared
@@ -292,7 +292,7 @@ Either path can stand alone. The card omits `project.series` and
 `project.guides` when absent. Upgrade Hugs and the catalog check before
 publishing either field.
 
-[`schema/hugs/`](schema/hugs/), a copy of the schema package of the
+[`dist/schema/hugs/`](dist/schema/hugs/), a copy of the schema package of the
 Hugs contract, is the contract: the action runs `cue vet -c -d
 '#InstallRecord'` on it and the record before it writes. A card or a file of
 the version of an earlier action (with `publisher`, `link` or `install`) is

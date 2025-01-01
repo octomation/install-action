@@ -15,7 +15,7 @@ import { readInstaller } from '../scripts/installer.mjs'
 import { compareVersions } from '../scripts/publish.mjs'
 import { CATALOG, DIST, FakeGitHub, PROJECT, gateVariable, SOURCE, SOURCE_ID, TAG, scratch, publishedFiles } from './fake.mjs'
 
-const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
+const ACTION = fileURLToPath(new URL('../dist/scripts/action.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/install-action.mjs', import.meta.url))
 let gh
 let api
@@ -46,7 +46,7 @@ function spawnNode(args, env, cwd) {
   })
 }
 
-// action runs scripts/action.mjs with the inputs and the runner's variables.
+// action runs dist/scripts/action.mjs with the inputs and the runner's variables.
 async function action(inputs, env = {}) {
   gh.scope = new Set([inputs.name || 'hello'])
   const tmp = scratch('run-')

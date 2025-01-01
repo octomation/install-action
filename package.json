@@ -4,10 +4,8 @@
   "version": "0.4.1",
   "description": "Publishes the curl installer of a release",
   "files": [
-    "bin/",
-    "examples/",
-    "schema/",
-    "scripts/"
+    "dist/",
+    "examples/"
   ],
   "license": "MIT",
   "type": "module",
@@ -15,10 +13,16 @@
     "node": ">=22"
   },
   "bin": {
-    "install-action": "bin/install-action.mjs"
+    "install-action": "dist/bin/install-action.mjs"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "dry-run": "node tests/hub.mjs"
+    "dry-run": "node tests/hub.mjs",
+    "build": "node scripts/bundle.mjs",
+    "check:dist": "node scripts/bundle.mjs --check"
+  },
+  "devDependencies": {
+    "@octolab/hugs": "git+https://github.com/octolab/hugs.git#3773b211dc76664b6414a56633b4854c9b93d4bc",
+    "esbuild": "0.28.2"
   }
 }
