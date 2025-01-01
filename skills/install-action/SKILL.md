@@ -16,9 +16,9 @@ compatibility: >-
   GitHub API. The project releases with GoReleaser v2 on GitHub.
 metadata:
   author: octomation
-  version: "0.4.1"
+  version: "0.4.2"
   tool: install-action
-  tool-version-range: ">=0.4.1 <0.5.0"
+  tool-version-range: ">=0.4.2 <0.5.0"
   summary: Connect a GoReleaser project to the install hub and keep its AGENTS.md blocks.
   platforms: macos linux
 ---
@@ -110,7 +110,7 @@ Show the user the diff of every file it changed.
 ## 2. Check the card
 
 ```sh
-npx -y github:octomation/install-action#v0.4.1 preview --path . --catalog-repository <hub>
+npx -y github:octomation/install-action#v0.4.2 preview --path . --catalog-repository <hub>
 ```
 
 With the same inputs as the areas (`--version-command`, `--name`, `--since`,
@@ -254,5 +254,5 @@ release; until then, copied from the action's
 repository at a tag into the agent's skills directory:
 
 ```sh
-d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.4.1 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.4.2 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
 ```
