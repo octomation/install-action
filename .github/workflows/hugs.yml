@@ -1,0 +1,159 @@
+name: Update Hugs
+
+# CI reads the checked-in examples with the Hugs version proposed by
+# Dependabot. Rebuild only when that release changes the shared package.
+on:
+  workflow_run:
+    workflows: [ ci ]
+    types: [ completed ]
+    branches: [ 'dependabot/github_actions/**' ]
+
+concurrency:
+  group: hugs-update-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  prepare:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(github.event.workflow_run.head_branch, 'hugs')
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.inspect.outputs.changed }}
+      artifact: ${{ steps.plan.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24.22.3, package-manager-cache: false }
+      - name: Verify the Dependabot change and the signed release
+        id: inspect
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/hugs.mjs inspect
+      - name: Set up Go environment
+        if: steps.inspect.outputs.changed == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: 1.27.4, cache: false }
+      - name: Set up GoReleaser
+        if: steps.inspect.outputs.changed == 'true'
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      # with CI=true the tests fail, not skip, without any of them
+      - name: Install the shells and tools the installer supports
+        if: steps.inspect.outputs.changed == 'true'
+        run: sudo apt-get install -qq -y --no-install-recommends busybox dash wget unzip xz-utils zstd >/dev/null
+
+      - name: Rebuild and test the publisher
+        if: steps.inspect.outputs.changed == 'true'
+        env:
+          TARGET: ${{ steps.inspect.outputs.target }}
+        run: node .github/scripts/hugs.mjs build "$RUNNER_TEMP/plan.json"
+      # The tests above require the examples to match the writer byte for byte.
+      - name: Check the records with the reader pinned by the install site
+        if: steps.inspect.outputs.changed == 'true'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          npm_config_ignore_scripts: 'true'
+        run: |
+          reader=$(curl -fsSL https://raw.githubusercontent.com/octolab/install/main/.github/workflows/cd.scripts.yml |
+            awk '$1 == "npx" && $2 == "-y" && $4 == "check" && $5 == "--root" && $6 == "." { print $3 }')
+          [[ "$reader" =~ ^github:octomation/install-action#[a-f0-9]{40}$ ]]
+          npx --yes "$reader" check --root "$GITHUB_WORKSPACE/examples/catalog"
+      - id: plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.inspect.outputs.changed == 'true'
+        with:
+          name: hugs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Keep the Dependabot ref untouched so it can rebase. The signed child
+  # commit lives on a temporary ref until the exact candidate passes CI.
+  sign:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      candidate: ${{ steps.sign.outputs.candidate }}
+      created: ${{ steps.sign.outputs.created }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/hugs
+      - id: sign
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/hugs.mjs sign "$RUNNER_TEMP/hugs/plan.json"
+
+  verify:
+    needs: sign
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.sign.outputs.candidate }}
+
+  advance:
+    needs: [ prepare, sign, verify ]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.prepare.outputs.changed == 'false' ||
+       (needs.sign.result == 'success' && needs.sign.outputs.candidate != '' && needs.verify.result == 'success'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - name: Fast-forward main to the verified commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ needs.sign.outputs.candidate }}
+        run: node .github/scripts/hugs.mjs advance
+
+  clean:
+    needs: [ sign, advance ]
+    if: always() && needs.sign.outputs.created != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CREATED_BRANCH: ${{ needs.sign.outputs.created }}
+        run: node .github/scripts/hugs.mjs clean
+
+  notify:
+    needs: [ prepare, sign, verify, advance, clean ]
+    if: failure()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ github.sha }}', persist-credentials: false }
+      - uses: ./.github/actions/notify
+        with:
+          emoji: ⚙️
+          channel: ${{ secrets.SLACK_WEBHOOK }}
+          success: 'false'

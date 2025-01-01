@@ -76,6 +76,8 @@ jobs:
       - run: npm run check:dist
       - name: Run tests
         run: npm test
+      - name: Check the catalog with the proposed Hugs reader
+        uses: ./.github/actions/hugs
 
   # the action as a project's workflow runs it: render from GoReleaser's
   # dist, then the installer installs a real release on every runner. macOS
