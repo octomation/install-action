@@ -45,14 +45,14 @@ contract.
 To see the installer before a release, render it directly from `.goreleaser.yml`:
 
 ```bash
-npx --yes github:octomation/install-action#v0.4.3 render --config .goreleaser.yml --tag v0.6.1
+npx --yes github:octomation/install-action#v0.5.0 render --config .goreleaser.yml --tag v0.6.1
 ```
 
 Or build a local snapshot and render from `dist/`:
 
 ```bash
 goreleaser release --snapshot --clean
-npx --yes github:octomation/install-action#v0.4.3 render --dist dist
+npx --yes github:octomation/install-action#v0.5.0 render --dist dist
 ```
 
 ## 2. Make the Releaser credentials available
@@ -180,7 +180,7 @@ The job `install`, as the skill writes it into `cd.hub.yml`:
           repositories: install
       - name: Publish the installer
         if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/install-action@v0.4.3
+        uses: octomation/install-action@v0.5.0
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}
@@ -198,7 +198,7 @@ of the contract in `.hub-links/install.json`:
       # hub:link:install v1
       - name: Link install
         continue-on-error: true
-        uses: octomation/install-action@v0.4.3
+        uses: octomation/install-action@v0.5.0
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
@@ -208,7 +208,7 @@ of the contract in `.hub-links/install.json`:
 ```
 
 The skill pins every action by its commit with the tag in a comment; the
-action itself, as `@<sha> # v0.4.3`. The job reads the configuration, the
+action itself, as `@<sha> # v0.5.0`. The job reads the configuration, the
 repository and the release through the API, with the workflow’s own token:
 it needs no Go and no GoReleaser. It is a job of its own for a reason: when
 publishing fails after the release is out, rerun this job only.
@@ -305,14 +305,14 @@ configuration the model doesn’t read. The skill puts it into the job
       # hub:check:install v1
       - name: Check install
         if: ${{ !cancelled() }}
-        uses: octomation/install-action@v0.4.3
+        uses: octomation/install-action@v0.5.0
         with:
           command: check
       # /hub:check:install
 ```
 
 Locally, the same check is
-`npx -y github:octomation/install-action#v0.4.3 preview --path .`. With
+`npx -y github:octomation/install-action#v0.5.0 preview --path .`. With
 `version-command`, only a local check runs the command, on a snapshot
 build: `goreleaser release --snapshot --clean`, then `preview --path .
 --dist dist`; without one it warns. The publication runs no binary: it
@@ -337,7 +337,7 @@ chore(maintainer): install v0.6.1
 
 Platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 Source: octomation/maintainer@acd39335fdb77d82c4f33dac6fac945d98dfd9fe
-Publisher: octomation/install-action@v0.4.3
+Publisher: octomation/install-action@v0.5.0
 ```
 
 Once octolab/install deploys, a few minutes later, the script installs the
@@ -406,7 +406,7 @@ draft, with every file the installer downloads.
           # write and Variables: read, which the gate needs
       - name: Publish the installer
         if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-        uses: octomation/install-action@v0.4.3
+        uses: octomation/install-action@v0.5.0
         with:
           token: ${{ steps.catalog.outputs.token }}
           catalog-repository: octolab/install

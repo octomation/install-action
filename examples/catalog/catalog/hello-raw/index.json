@@ -11,7 +11,7 @@
   "links": {
     "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
   },
-  "written_by": "octomation/install-action@v0.4.3",
+  "written_by": "octomation/install-action@v0.5.0",
   "project": {
     "name": "hello-raw",
     "title": null,

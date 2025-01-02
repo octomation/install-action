@@ -49,7 +49,7 @@ when there is none), and its warnings. A form error of the topics also
 prints how many of the 20 topic slots are taken. With a snapshot build in
 `dist`, it runs `version-command` and refuses one that does not print the
 snapshot's version. Locally, the same function is
-`npx -y github:octomation/install-action#v0.4.3 preview --path .`.
+`npx -y github:octomation/install-action#v0.5.0 preview --path .`.
 
 **`link`** prints the link the other hubs put into their records about this
 installer, one `#InstallRef`, writes it to `link-file` and sets the output
@@ -287,7 +287,7 @@ there; until then, copy it from the repository at a tag:
 
 ```sh
 skills=~/.claude/skills # the agent's skills directory
-d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.4.3 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action "$skills"/ && rm -rf "$d"
+d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.5.0 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action "$skills"/ && rm -rf "$d"
 node "$skills"/install-action/scripts/connect.mjs --repo . --catalog example/install --dry-run
 ```
 
