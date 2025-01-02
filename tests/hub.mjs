@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { VERSION } from '../scripts/action.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { offlineClients } from '../scripts/offline.mjs'
 import { publish } from '../scripts/publish.mjs'
 import { canonical } from '../scripts/record.mjs'

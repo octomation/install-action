@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 // scripts/action.mjs
-import { appendFileSync as appendFileSync2, readFileSync as readFileSync7, realpathSync, writeFileSync as writeFileSync7 } from "node:fs";
-import { isAbsolute, join as join10, resolve as resolve2 } from "node:path";
+import { appendFileSync as appendFileSync2, readFileSync as readFileSync8, realpathSync, writeFileSync as writeFileSync7 } from "node:fs";
+import { isAbsolute, join as join11, resolve as resolve2 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // scripts/artifacts.mjs
@@ -36,28 +36,28 @@ function platformKey(a) {
 }
 var formatOf = (a) => isUploaded(a) ? "binary" : a.extra?.Format;
 var isUploaded = (a) => a.type === "UploadableBinary" || a.type === "Binary" && a.extra?.Format === "binary";
-function readJSON(file3) {
+function readJSON(file2) {
   let text2;
   try {
-    text2 = readFileSync(file3, "utf8");
+    text2 = readFileSync(file2, "utf8");
   } catch (err) {
-    throw new UsageError(`${file3}: ${err.code === "ENOENT" ? "not found" : err.message}`);
+    throw new UsageError(`${file2}: ${err.code === "ENOENT" ? "not found" : err.message}`);
   }
   try {
     return JSON.parse(text2);
   } catch (err) {
-    refuse(`${file3}: not JSON: ${err.message}`);
+    refuse(`${file2}: not JSON: ${err.message}`);
   }
 }
 function readDist(dir) {
   for (const f of ["metadata.json", "artifacts.json"]) {
     if (!existsSync(join(dir, f))) throw new UsageError(`${join(dir, f)}: not found; is ${dir} the dist directory of a GoReleaser run?`);
   }
-  const file3 = join(dir, "config.yaml");
+  const file2 = join(dir, "config.yaml");
   return {
     metadata: readJSON(join(dir, "metadata.json")),
     artifacts: readJSON(join(dir, "artifacts.json")),
-    config: existsSync(file3) ? { text: readFileSync(file3, "utf8"), file: file3 } : null
+    config: existsSync(file2) ? { text: readFileSync(file2, "utf8"), file: file2 } : null
   };
 }
 function releaseOf(metadata, opts = {}) {
@@ -237,16 +237,17 @@ function collector({ title, log = console.log, warn } = {}) {
   };
 }
 
-// scripts/cli.mjs
-import { execFileSync as execFileSync4 } from "node:child_process";
-import { readFileSync as readFileSync6 } from "node:fs";
+// scripts/check.mjs
+import { existsSync as existsSync4, lstatSync as lstatSync3, readdirSync as readdirSync4, readFileSync as readFileSync5 } from "node:fs";
+import { join as join8 } from "node:path";
 
-// scripts/cue.mjs
+// node_modules/@octolab/hugs/record-core/cue.mjs
 import { execFileSync } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join as join2 } from "node:path";
+import { fileURLToPath } from "node:url";
 var CUE_VERSION = "v0.18.0";
 var CUE_SHA256 = {
   "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
@@ -339,17 +340,30 @@ function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
     return text2 ? text2.split("\n") : [`cue vet exited with ${err.status}`];
   }
 }
+function schemaDirectory(caller = import.meta.url) {
+  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
+  return dirname(fileURLToPath(new URL("core.cue", url)));
+}
+function schemaFiles(directory2) {
+  return readdirSync(directory2).filter((name) => name.endsWith(".cue")).sort().map((name) => join2(directory2, name));
+}
+function vetFiles(cue, definition, schemas, files, options) {
+  if (files.length === 0) return [];
+  const positional = [...schemas, ...files].map((file2) => file2.startsWith("-") ? `./${file2}` : file2);
+  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
+}
 
 // scripts/schema.mjs
-import { mkdtempSync as mkdtempSync2, readdirSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { dirname as dirname2, join as join3 } from "node:path";
-import { fileURLToPath } from "node:url";
-var PACKAGE = dirname2(fileURLToPath(
-  true ? new URL("../schema/hugs/core.cue", import.meta.url) : import.meta.resolve("@octolab/hugs/schema/core.cue")
-));
-var SCHEMAS = readdirSync(PACKAGE).filter((f) => f.endsWith(".cue")).sort().map((f) => join3(PACKAGE, f));
+import { join as join3 } from "node:path";
+
+// node_modules/@octolab/hugs/record-core/contract.mjs
 var CONTRACT = 1;
+
+// scripts/schema.mjs
+var PACKAGE = schemaDirectory(import.meta.url);
+var SCHEMAS = schemaFiles(PACKAGE);
 var RECORD = "#InstallRecord";
 var VERSION = "#InstallVersion";
 var REF = "#InstallRef";
@@ -357,9 +371,9 @@ var NEIGHBOR = "#Neighbor";
 function vet(cue, record, definition = RECORD) {
   const dir = mkdtempSync2(join3(tmpdir2(), "install-record-"));
   try {
-    const file3 = join3(dir, "index.json");
-    writeFileSync2(file3, record);
-    return cueVet(cue, ["-c", "-d", definition, ...SCHEMAS, file3]).map((line2) => line2.replaceAll(dir, ".").replaceAll(PACKAGE, "schema/hugs"));
+    const file2 = join3(dir, "index.json");
+    writeFileSync2(file2, record);
+    return vetFiles(cue, definition, SCHEMAS, [file2]).map((line2) => line2.replaceAll(dir, ".").replaceAll(PACKAGE, "schema/hugs"));
   } finally {
     rmSync2(dir, { recursive: true, force: true });
   }
@@ -1244,7 +1258,7 @@ function client(token, { env = process.env, wait = sleep } = {}) {
 // scripts/offline.mjs
 import { createHash as createHash3 } from "node:crypto";
 import { appendFileSync, cpSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readdirSync as readdirSync3, readFileSync as readFileSync4, rmSync as rmSync4, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname3, join as join7, resolve } from "node:path";
+import { dirname as dirname2, join as join7, resolve } from "node:path";
 
 // scripts/config.mjs
 import { execFileSync as execFileSync2 } from "node:child_process";
@@ -1436,7 +1450,7 @@ function evaluate(text2, fields, where) {
   const fail = (what, source) => {
     throw new Refusal(`${where} ${JSON.stringify(text2)}: ${source ? `${source}: ` : ""}${what}, which the action does not read: the templates of an installer use ${FIELDS.map((f) => `.${f}`).join(" ")} and ${FUNCTIONS.join(" ")}`);
   };
-  const refuse9 = (source, what) => {
+  const refuse8 = (source, what) => {
     throw new Refusal(`${where} ${JSON.stringify(text2)}: ${source}: ${what}`);
   };
   const tree = parse2(text2, fail);
@@ -1444,32 +1458,32 @@ function evaluate(text2, fields, where) {
   const dep = /* @__PURE__ */ new Set();
   const write = (v, source) => {
     if ("b" in v) return out.push(String(v.b));
-    if (!v.dep.length && v.s.includes("$")) refuse9(source, `${JSON.stringify(v.s)} holds $, which an installer cannot write`);
+    if (!v.dep.length && v.s.includes("$")) refuse8(source, `${JSON.stringify(v.s)} holds $, which an installer cannot write`);
     for (const d of v.dep) dep.add(d);
     out.push(v.s);
   };
   const independent = (v, source, role) => {
-    if (v.dep.length) refuse9(source, `${role} ${v.dep.join(", ")}, which differs per release; a release must not decide a name, so ${v.dep.length > 1 ? "they" : "it"} may only be written out`);
+    if (v.dep.length) refuse8(source, `${role} ${v.dep.join(", ")}, which differs per release; a release must not decide a name, so ${v.dep.length > 1 ? "they" : "it"} may only be written out`);
     return v;
   };
   const field = (op, dot, source) => {
     const [name, ...rest] = op.chain;
     if (rest.length) fail(`.${op.chain.join(".")}`, source);
     if (!FIELDS.includes(name)) fail(`.${name}`, source);
-    if (!(name in fields)) refuse9(source, `.${name} is not set in ${where.replace(/\[\d+\]/g, "[]")}`);
+    if (!(name in fields)) refuse8(source, `.${name} is not set in ${where.replace(/\[\d+\]/g, "[]")}`);
     return fields[name];
   };
   const call = (name, args, source) => {
     if (!FUNCTIONS.includes(name)) fail(`the function ${name}`, source);
     for (const a of args) independent(a, source, `${name} takes`);
     const arity = { eq: [2, Infinity], ne: [2, 2], and: [1, Infinity], or: [1, Infinity], not: [1, 1], title: [1, 1], tolower: [1, 1], toupper: [1, 1], trim: [1, 1], replace: [3, 3], trimprefix: [2, 2], trimsuffix: [2, 2] }[name];
-    if (args.length < arity[0] || args.length > arity[1]) refuse9(source, `${name} takes ${arity[0] === arity[1] ? arity[0] : `at least ${arity[0]}`} argument(s), not ${args.length}`);
+    if (args.length < arity[0] || args.length > arity[1]) refuse8(source, `${name} takes ${arity[0] === arity[1] ? arity[0] : `at least ${arity[0]}`} argument(s), not ${args.length}`);
     const strings = () => {
-      for (const a of args) if (!("s" in a)) refuse9(source, `${name} takes strings, not ${show(a)}`);
+      for (const a of args) if (!("s" in a)) refuse8(source, `${name} takes strings, not ${show(a)}`);
       return args.map((a) => a.s);
     };
     const comparable = (a, b) => {
-      if ("b" in a !== "b" in b) refuse9(source, `${name} compares ${show(a)} with ${show(b)}, values of different types`);
+      if ("b" in a !== "b" in b) refuse8(source, `${name} compares ${show(a)} with ${show(b)}, values of different types`);
       return "b" in a ? a.b === b.b : a.s === b.s;
     };
     switch (name) {
@@ -1485,7 +1499,7 @@ function evaluate(text2, fields, where) {
         return { b: !truth(args[0]), dep: [] };
       case "title": {
         const [w] = strings();
-        if (!/^[A-Za-z0-9]+$/.test(w)) refuse9(source, `title takes ${JSON.stringify(w)}; the action title-cases a single word of ASCII letters and digits`);
+        if (!/^[A-Za-z0-9]+$/.test(w)) refuse8(source, `title takes ${JSON.stringify(w)}; the action title-cases a single word of ASCII letters and digits`);
         return str(w.toLowerCase().replace(/[a-z]/, (c) => c.toUpperCase()));
       }
       case "tolower":
@@ -1517,7 +1531,7 @@ function evaluate(text2, fields, where) {
       case "field":
         return field(op, dot, source);
       case "dot":
-        if (!dot) refuse9(source, "the dot outside with names the fields of GoReleaser, not a value");
+        if (!dot) refuse8(source, "the dot outside with names the fields of GoReleaser, not a value");
         return dot;
       case "paren":
         return run2(op.pipe, dot, source);
@@ -1547,11 +1561,11 @@ function evaluate(text2, fields, where) {
     for (const n of nodes) {
       if (n.t === "text") {
         if (emit) out.push(n.v);
-        if (n.v.includes("$")) refuse9(JSON.stringify(n.v), "text with $, which an installer cannot write");
+        if (n.v.includes("$")) refuse8(JSON.stringify(n.v), "text with $, which an installer cannot write");
       } else if (n.t === "action") {
         const v = run2(n.pipe, dot, n.source);
         if (emit) write(v, n.source);
-        else if ("s" in v && !v.dep.length && v.s.includes("$")) refuse9(n.source, `${JSON.stringify(v.s)} holds $, which an installer cannot write`);
+        else if ("s" in v && !v.dep.length && v.s.includes("$")) refuse8(n.source, `${JSON.stringify(v.s)} holds $, which an installer cannot write`);
       } else if (n.t === "if") {
         let taken = false;
         for (const b of n.branches) {
@@ -1609,7 +1623,7 @@ var VARIANTS2 = ["goamd64", "go386", "goarm", "goarm64", "gomips", "goppc64", "g
 var refuse3 = (message) => {
   throw new RefusedError(message);
 };
-function parseConfig(cue, text2, file3) {
+function parseConfig(cue, text2, file2) {
   const dir = mkdtempSync3(join4(tmpdir3(), "install-config-"));
   try {
     const path2 = join4(dir, "config.yaml");
@@ -1619,10 +1633,10 @@ function parseConfig(cue, text2, file3) {
       out = execFileSync2(cue, ["export", "--out", "json", path2], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
     } catch (err) {
       if (err.status === void 0 || err.status === null) throw err;
-      refuse3(`${file3}: not YAML cue reads: ${`${err.stderr || ""}`.replaceAll(dir, ".").trim().split("\n")[0]}`);
+      refuse3(`${file2}: not YAML cue reads: ${`${err.stderr || ""}`.replaceAll(dir, ".").trim().split("\n")[0]}`);
     }
     const cfg = JSON.parse(out);
-    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) refuse3(`${file3}: not a mapping`);
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) refuse3(`${file2}: not a mapping`);
     return cfg;
   } finally {
     rmSync3(dir, { recursive: true, force: true });
@@ -1902,6 +1916,10 @@ async function makeModel({ config, metadata, artifacts, tag: previewTag }, opts)
   witness(model, artifacts, { ids: opts.ids, tag: release.tag, version: release.version, where });
   return { ...release, ...model };
 }
+
+// node_modules/@octolab/hugs/record-core/project.mjs
+import { constants, closeSync, fstatSync, lstatSync as lstatSync2, openSync, readSync } from "node:fs";
+import { join as join5 } from "node:path";
 
 // node_modules/@octolab/hugs/record-core/fields.mjs
 var WS = "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
@@ -2289,8 +2307,15 @@ function readme(text2) {
 // node_modules/@octolab/hugs/record-core/guides.mjs
 var file = ".github/hugs.json";
 var limit = 4096;
+var DeclarationError = class extends Error {
+  constructor(field, message) {
+    super(message);
+    this.name = "DeclarationError";
+    this.field = field;
+  }
+};
 var refuse4 = (reason) => {
-  throw new Error(`${file}: ${reason}`);
+  throw new DeclarationError("project.guides", `${file}: ${reason}`);
 };
 var path = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*\/?$/;
 var plain = (value) => value && typeof value === "object" && !Array.isArray(value);
@@ -2314,11 +2339,15 @@ function additions(project, topics = [], bytes2) {
   const series = (topics ?? []).filter((t) => t.startsWith("series--")).map((t) => t.slice(8));
   if (series.length) {
     if (series.length !== 1 || !AXIS_VALUE.test(series[0]) || !project.family || !AXIS_VALUE.test(project.family))
-      throw new Error("project.series needs one series--<slug> and one family--<slug> topic");
+      throw new DeclarationError("project.series", "project.series needs one series--<slug> and one family--<slug> topic");
     fields.series = series[0];
   }
   if (bytes2 !== void 0) {
-    if (bytes2.length > limit) refuse4("over 4096 bytes");
+    const shared = typeof SharedArrayBuffer !== "undefined" && bytes2 instanceof SharedArrayBuffer;
+    if (!ArrayBuffer.isView(bytes2) && !(bytes2 instanceof ArrayBuffer) && !shared) {
+      throw new TypeError("guideFile must contain bytes");
+    }
+    if (bytes2.byteLength > limit) refuse4("over 4096 bytes");
     let config;
     try {
       config = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes2));
@@ -2332,41 +2361,20 @@ function additions(project, topics = [], bytes2) {
   return fields;
 }
 
-// scripts/project.mjs
-import { constants, closeSync, fstatSync, lstatSync as lstatSync2, openSync, readSync } from "node:fs";
-import { join as join5 } from "node:path";
-var file2 = ".github/hugs.json";
-var limit2 = 4096;
-var refuse5 = (reason) => {
-  throw new Error(`${file2}: ${reason}`);
-};
-function cardFields(project, topics, bytes2, preview2, diagnostics) {
-  if (!preview2) return additions(project, topics, bytes2);
-  try {
-    return additions(project, topics, preview2());
-  } catch (error) {
-    diagnostics.push({
-      field: error.message.startsWith("project.series") ? "project.series" : "project.guides",
-      class: "form-error",
-      code: "invalid-declaration",
-      detail: error.message
-    });
-    return {};
-  }
-}
+// node_modules/@octolab/hugs/record-core/project.mjs
 function workingGuide(root) {
   const parent = join5(root, ".github");
   const stat = lstatSync2(parent, { throwIfNoEntry: false });
   if (!stat) return;
-  if (!stat.isDirectory()) refuse5("expected a regular .github directory");
-  const entry = lstatSync2(join5(root, file2), { throwIfNoEntry: false });
+  if (!stat.isDirectory()) refuse4("expected a regular .github directory");
+  const entry = lstatSync2(join5(root, file), { throwIfNoEntry: false });
   if (!entry) return;
-  if (!entry.isFile() || entry.size > limit2) refuse5("expected a regular file up to 4096 bytes");
-  const fd = openSync(join5(root, file2), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  if (!entry.isFile() || entry.size > limit) refuse4("expected a regular file up to 4096 bytes");
+  const fd = openSync(join5(root, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const actual = fstatSync(fd);
-    if (!actual.isFile() || actual.ino !== entry.ino || actual.dev !== entry.dev) refuse5("file changed");
-    const buf = Buffer.alloc(limit2 + 1);
+    if (!actual.isFile() || actual.ino !== entry.ino || actual.dev !== entry.dev) refuse4("file changed");
+    const buf = Buffer.alloc(limit + 1);
     let n = 0;
     while (n < buf.length) {
       const read2 = readSync(fd, buf, n, buf.length - n);
@@ -2380,25 +2388,25 @@ function workingGuide(root) {
 }
 var oid = /^[a-f0-9]{40}$/;
 async function remoteGuide(rest, repository, commit) {
-  if (!oid.test(commit)) refuse5("expected a commit SHA");
+  if (!oid.test(commit)) refuse4("expected a commit SHA");
   const get = (suffix) => rest("GET", `/repos/${repository}/git/${suffix}`);
   let ref = commit;
-  for (const name of file2.split("/")) {
+  for (const name of file.split("/")) {
     const tree = await get(`trees/${ref}`);
-    if (tree?.truncated !== false || !Array.isArray(tree.tree)) refuse5("cannot verify tree");
+    if (tree?.truncated !== false || !Array.isArray(tree.tree)) refuse4("cannot verify tree");
     const entry = tree.tree.find((e) => e.path === name);
     if (!entry) return;
-    if (!oid.test(entry.sha)) refuse5("missing object ID");
+    if (!oid.test(entry.sha)) refuse4("missing object ID");
     ref = entry.sha;
     if (name === ".github") {
-      if (entry.mode !== "040000" || entry.type !== "tree") refuse5("expected a .github tree");
-    } else if (!/^100(644|755)$/.test(entry.mode) || entry.type !== "blob" || !Number.isInteger(entry.size) || entry.size < 0 || entry.size > limit2) {
-      refuse5("expected a regular file up to 4096 bytes");
+      if (entry.mode !== "040000" || entry.type !== "tree") refuse4("expected a .github tree");
+    } else if (!/^100(644|755)$/.test(entry.mode) || entry.type !== "blob" || !Number.isInteger(entry.size) || entry.size < 0 || entry.size > limit) {
+      refuse4("expected a regular file up to 4096 bytes");
     } else {
       const blob = await get(`blobs/${ref}`);
-      if (blob?.sha !== ref || blob.encoding !== "base64" || typeof blob.content !== "string") refuse5("cannot verify blob");
+      if (blob?.sha !== ref || blob.encoding !== "base64" || typeof blob.content !== "string") refuse4("cannot verify blob");
       const bytes2 = Buffer.from(blob.content, "base64");
-      if (bytes2.length !== entry.size) refuse5("wrong blob size");
+      if (bytes2.length !== entry.size) refuse4("wrong blob size");
       return bytes2;
     }
   }
@@ -2509,13 +2517,13 @@ function sourceOf({ snapshots, witnesses, overlay }) {
     if (rest2 === "/releases") return [e.snap.release && releaseOf2(e, e.snap.release.tag_name)].filter(Boolean);
     if (m = rest2.match(/^\/commits\/(.+)$/)) return e.snap.release?.tag_name === decode(m[1]) ? { sha: e.snap.release.sha } : null;
     if (m = rest2.match(/^\/contents\/(.+)$/)) {
-      const file3 = decode(m[1]);
+      const file2 = decode(m[1]);
       if (url.searchParams.get("ref") !== e.snap.release?.tag_name) return null;
       let bytes2 = null;
-      if (file3 === "README.md") bytes2 = e.snap.readme;
-      else if (file3 === "docs/public/icon.svg") bytes2 = e.snap.icon;
-      else if (CONFIG_NAMES[0] === file3 && e.witness) bytes2 = readFileSync4(join7(e.witness, "config.yaml"));
-      return bytes2 ? { type: "file", encoding: "base64", content: bytes2.toString("base64"), path: file3, size: bytes2.length } : null;
+      if (file2 === "README.md") bytes2 = e.snap.readme;
+      else if (file2 === "docs/public/icon.svg") bytes2 = e.snap.icon;
+      else if (CONFIG_NAMES[0] === file2 && e.witness) bytes2 = readFileSync4(join7(e.witness, "config.yaml"));
+      return bytes2 ? { type: "file", encoding: "base64", content: bytes2.toString("base64"), path: file2, size: bytes2.length } : null;
     }
     return null;
   };
@@ -2523,8 +2531,8 @@ function sourceOf({ snapshots, witnesses, overlay }) {
     const m = path2.match(/\/releases\/assets\/(\d+)$/);
     const a = m && assets.get(Number(m[1]));
     if (!a) return null;
-    const file3 = a.entry.witness && join7(a.entry.witness, a.name);
-    return file3 && existsSync3(file3) ? readFileSync4(file3) : Buffer.from("");
+    const file2 = a.entry.witness && join7(a.entry.witness, a.name);
+    return file2 && existsSync3(file2) ? readFileSync4(file2) : Buffer.from("");
   };
   return { rest, asset, graphql: async () => {
     throw new Error("offline: no GraphQL on the source");
@@ -2540,7 +2548,7 @@ function catalogOf({ catalog, from, out, gate, commits }) {
     rmSync4(join7(out, "history"), { recursive: true, force: true });
     for (const [p, b] of state.files) {
       if (!p.startsWith("catalog/") && !p.startsWith("history/") && p !== "ownership.yml") continue;
-      mkdirSync2(dirname3(join7(out, p)), { recursive: true });
+      mkdirSync2(dirname2(join7(out, p)), { recursive: true });
       writeFileSync4(join7(out, p), b);
     }
   };
@@ -2594,10 +2602,10 @@ function offlineClients(config) {
   return { sourceClient: sourceOf(config), catalogClient: catalogOf(config) };
 }
 function fromEnv(env = process.env) {
-  const file3 = env.INSTALL_ACTION_OFFLINE;
-  if (!file3) return null;
-  const base2 = dirname3(resolve(file3));
-  const c = json2(file3);
+  const file2 = env.INSTALL_ACTION_OFFLINE;
+  if (!file2) return null;
+  const base2 = dirname2(resolve(file2));
+  const c = json2(file2);
   const at = (p) => p ? resolve(base2, p) : p;
   const config = {
     ...c,
@@ -2732,13 +2740,147 @@ async function inspectDirectory({ name, files, vet: vet2, resolveId = null, hist
   return { problems, warnings, record };
 }
 var checkDirectory = async (opts) => (await inspectDirectory(opts)).problems;
+function readTree(dir) {
+  const files = /* @__PURE__ */ new Map();
+  const walk = (rel) => {
+    for (const entry of readdirSync4(join8(dir, rel), { withFileTypes: true })) {
+      const path2 = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(path2);
+      else files.set(path2, entry.isFile() ? readFileSync5(join8(dir, path2)) : null);
+    }
+  };
+  walk("");
+  return files;
+}
+function readCatalogTree(root) {
+  const base2 = join8(root, ROOT);
+  const out = { names: /* @__PURE__ */ new Map(), problems: [] };
+  if (!existsSync4(base2)) return out;
+  if (!lstatSync3(base2).isDirectory()) return { ...out, problems: [`${ROOT}: not a directory`] };
+  for (const entry of readdirSync4(base2, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+    if (!entry.isDirectory()) out.problems.push(`${ROOT}/${entry.name}: not a directory; ${ROOT}/ holds one directory per name`);
+    else out.names.set(entry.name, readTree(join8(base2, entry.name)));
+  }
+  return out;
+}
+function readHistoryTree(root, problems = []) {
+  const base2 = join8(root, HISTORY);
+  const out = /* @__PURE__ */ new Map();
+  if (!existsSync4(base2)) return out;
+  if (!lstatSync3(base2).isDirectory()) {
+    problems.push(`${HISTORY}: not a directory`);
+    return out;
+  }
+  for (const entry of readdirSync4(base2, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+    if (!entry.isDirectory()) problems.push(`${HISTORY}/${entry.name}: not a directory; ${HISTORY}/ holds one directory per name`);
+    else out.set(entry.name, readTree(join8(base2, entry.name)));
+  }
+  return out;
+}
+function idOf2(bytes2) {
+  if (!bytes2) return null;
+  try {
+    const v = JSON.parse(bytes2.toString("utf8"));
+    return Number.isSafeInteger(v?.repository_id) ? v.repository_id : null;
+  } catch {
+    return null;
+  }
+}
+function checkOwnership(root, records) {
+  const path2 = join8(root, FILE);
+  if (!existsSync4(path2) || !lstatSync3(path2).isFile()) return [MISSING];
+  const { names: names2, error } = parse3(readFileSync5(path2, "utf8"));
+  if (error) return [error];
+  const problems = [];
+  for (const [name, { current, history }] of [...records].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    if (!names2.has(name)) {
+      problems.push(recordProblem(names2, name, null));
+      continue;
+    }
+    const files = [[`${recordDir(name)}/${RECORD_FILE}`, current.get(RECORD_FILE)], ...[...history].filter(([f]) => f.endsWith(".json")).sort(([a], [b]) => a < b ? -1 : 1).map(([f, b]) => [`${HISTORY}/${name}/${f}`, b])];
+    for (const [rel, bytes2] of files) {
+      const id = idOf2(bytes2);
+      if (id === null) continue;
+      const wrong = recordProblem(names2, name, id);
+      if (wrong) problems.push(`${rel}: ${wrong}`);
+    }
+  }
+  return problems;
+}
+function resolverFromEnv(env = process.env) {
+  const offline = fromEnv(env);
+  if (offline) return resolverOf(offline.sourceClient.rest);
+  return resolverOf(client(env.GITHUB_TOKEN || env.GH_TOKEN || "", { env }).rest);
+}
+async function checkCatalog({ root = ".", env = process.env, cue = () => ensureCue(), resolveId = resolverFromEnv(env) } = {}) {
+  const problems = [];
+  const warnings = [];
+  const tree = readCatalogTree(root);
+  const histories = readHistoryTree(root, problems);
+  for (const name of histories.keys()) if (!tree.names.has(name)) problems.push(`${HISTORY}/${name}: a history without a record ${recordDir(name)}; revoke removes both`);
+  const held = /* @__PURE__ */ new Map();
+  for (const name of /* @__PURE__ */ new Set([...tree.names.keys(), ...histories.keys()])) held.set(name, { current: tree.names.get(name) || /* @__PURE__ */ new Map(), history: histories.get(name) || /* @__PURE__ */ new Map() });
+  problems.push(...checkOwnership(root, held));
+  if (!existsSync4(join8(root, ROOT))) return { records: 0, problems, warnings };
+  if (!lstatSync3(join8(root, ROOT)).isDirectory()) return { records: 0, problems: [...problems, ...tree.problems], warnings };
+  const bin = await cue();
+  const vetter = async (bytes2) => vet(bin, bytes2);
+  const vetVersion = async (bytes2) => vet(bin, bytes2, VERSION);
+  let records = 0;
+  const all = [...tree.names].map(([name, files]) => ({ name, files }));
+  const stray = tree.problems;
+  const items = [...all.map((x) => ({ key: x.name, x })), ...stray.map((p) => ({ key: p.slice(ROOT.length + 1).split(":")[0], p }))].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  for (const item of items) {
+    if (item.p) {
+      problems.push(item.p);
+      continue;
+    }
+    records++;
+    const r = await inspectDirectory({ name: item.x.name, files: item.x.files, vet: vetter, resolveId, history: histories.get(item.x.name) || /* @__PURE__ */ new Map(), vetVersion });
+    problems.push(...r.problems);
+    warnings.push(...r.warnings);
+  }
+  return { records, problems, warnings };
+}
+
+// scripts/cli.mjs
+import { execFileSync as execFileSync4 } from "node:child_process";
+import { readFileSync as readFileSync7 } from "node:fs";
 
 // scripts/preview.mjs
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { chmodSync, existsSync as existsSync4, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync5, readdirSync as readdirSync4, readFileSync as readFileSync5, rmSync as rmSync6, statSync as statSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { chmodSync, existsSync as existsSync5, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync5, readdirSync as readdirSync5, readFileSync as readFileSync6, rmSync as rmSync6, statSync as statSync3, writeFileSync as writeFileSync6 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 import { gunzipSync } from "node:zlib";
+
+// node_modules/@octolab/hugs/record-core/index.mjs
+function projectCard(repo, { readme: input2, guideFile, previewGuide } = {}) {
+  if (guideFile !== void 0 && previewGuide !== void 0) {
+    throw new TypeError("pass either guideFile or previewGuide");
+  }
+  if (previewGuide !== void 0 && typeof previewGuide !== "function") {
+    throw new TypeError("previewGuide must be a function");
+  }
+  const { diagnostics: topicNotes, ...topics } = axes(repo.topics, Boolean(repo.is_template));
+  const { diagnostics: descriptionNotes, ...description } = describe(repo.description);
+  const { diagnostics: siteNotes, url } = homepage(repo.homepage);
+  const text2 = input2 == null || typeof input2 === "string" ? input2 : decodeReadme(input2);
+  const { diagnostics: readmeNotes, ...document } = readme(text2);
+  const project = { ...topics, ...description, ...document, url, license: licenseId(repo.license) };
+  const diagnostics = [...topicNotes, ...descriptionNotes, ...siteNotes, ...readmeNotes];
+  if (previewGuide) {
+    try {
+      Object.assign(project, additions(project, repo.topics, previewGuide()));
+    } catch (error) {
+      if (!(error instanceof DeclarationError)) throw error;
+      diagnostics.push(formError(error.field, "invalid-declaration", error.message));
+    }
+  } else {
+    Object.assign(project, additions(project, repo.topics, guideFile));
+  }
+  return { project, diagnostics };
+}
 
 // scripts/core.mjs
 function axisLines(project) {
@@ -2767,8 +2909,6 @@ var FIELD_ORDER = [
   "slogan",
   "published_at"
 ];
-var CHANNELS = ["vanity", "skills", "homebrew-tap", "install"];
-var CARRIERS = { thumb: ["vanity", "skills", "homebrew-tap"], icon: ["homebrew-tap", "install"] };
 function ordered(items) {
   const seen = /* @__PURE__ */ new Set();
   const out = [];
@@ -2822,31 +2962,16 @@ function releaseFields2(repository, release) {
   fields.slogan = named.slogan;
   return { ...fields, diagnostics: named.diagnostics };
 }
-function forChannel({ core, diagnostics }, channel) {
-  if (!CHANNELS.includes(channel)) throw new Error(`unknown channel ${channel}`);
-  const absent = Object.keys(CARRIERS).filter((field) => !CARRIERS[field].includes(channel));
-  return {
-    core: Object.fromEntries(Object.entries(core).filter(([key]) => !absent.includes(key))),
-    diagnostics: diagnostics.filter((item) => !absent.includes(item.field))
-  };
-}
-function coreOf(snapshot, { channel = "install" } = {}) {
-  if (!CHANNELS.includes(channel)) throw new Error(`unknown channel ${channel}`);
-  if (CARRIERS.thumb.includes(channel)) throw new Error(`the channel ${channel} carries thumb, which this implementation does not read`);
+function coreOf(snapshot) {
   const repo = snapshot.repo;
-  const found = [];
   const release = releaseFields2(repo.full_name, snapshot.release ?? null);
-  found.push(...release.diagnostics);
-  const described = describe(repo.description);
-  found.push(...described.diagnostics);
-  const site = homepage(repo.homepage);
-  found.push(...site.diagnostics);
-  const axis = axes(repo.topics ?? [], Boolean(repo.is_template));
-  found.push(...axis.diagnostics);
-  const read2 = readme(snapshot.readme === null || snapshot.readme === void 0 ? null : decodeReadme(snapshot.readme));
-  found.push(...read2.diagnostics);
+  const { project, diagnostics } = projectCard(repo, {
+    readme: snapshot.readme == null ? null : decodeReadme(snapshot.readme),
+    guideFile: snapshot.guideFile,
+    previewGuide: snapshot.previewGuide
+  });
+  const { title, about, description, emoji, url, kind, theme, family, status, license, series, guides } = project;
   const pictured = icon(snapshot.icon ?? null);
-  found.push(...pictured.diagnostics);
   const fork = Boolean(repo.fork);
   const core = {
     repository_id: repo.id,
@@ -2857,24 +2982,25 @@ function coreOf(snapshot, { channel = "install" } = {}) {
     slogan: release.slogan,
     links: release.links,
     project: {
-      title: read2.title,
-      about: described.about,
-      description: read2.description,
-      emoji: described.emoji,
-      url: site.url,
-      kind: axis.kind,
-      theme: axis.theme,
-      family: axis.family,
-      status: axis.status,
+      title,
+      about,
+      description,
+      emoji,
+      url,
+      kind,
+      theme,
+      family,
+      status,
       archived: Boolean(repo.archived),
       fork,
       upstream: fork && repo.parent ? repo.parent.full_name : null,
-      license: licenseId(repo.license)
+      license,
+      ...series !== void 0 && { series },
+      ...guides !== void 0 && { guides }
     },
     icon: pictured.icon
   };
-  Object.assign(core.project, cardFields(core.project, repo.topics, snapshot.guideFile, snapshot.previewGuide, found));
-  return forChannel({ core, diagnostics: ordered(found) }, channel);
+  return { core, diagnostics: ordered([...release.diagnostics, ...diagnostics, ...pictured.diagnostics]) };
 }
 
 // scripts/card.mjs
@@ -2884,7 +3010,7 @@ var TOPICS_MAX = 20;
 var NOTICE_MAX = 200;
 var VERSION_COMMAND_MAX = 128;
 var VERSION_COMMAND = /^[A-Za-z0-9._+-]+( [A-Za-z0-9._+=:/@-]+)*$/;
-var refuse6 = (message) => {
+var refuse5 = (message) => {
   throw new RefusedError(message);
 };
 async function sourceFile(rest, repository, path2, ref) {
@@ -2895,7 +3021,7 @@ async function sourceFile(rest, repository, path2, ref) {
 }
 async function tagCommit(rest, repository, tag) {
   const c = await rest("GET", `/repos/${encodePath(repository)}/commits/${encodePath(tag)}`);
-  if (!c || !/^[0-9a-f]{40}$/.test(c.sha || "")) refuse6(`${repository}: the commit of ${tag} not found`);
+  if (!c || !/^[0-9a-f]{40}$/.test(c.sha || "")) refuse5(`${repository}: the commit of ${tag} not found`);
   return c.sha;
 }
 var releaseOfTag = (release, sha) => ({ tag_name: release.tag_name, sha, published_at: release.published_at ?? null, name: release.name ?? null });
@@ -3067,7 +3193,7 @@ async function admitted({ rest, catalog, repository, repositoryId }) {
 // scripts/version.mjs
 import { spawn } from "node:child_process";
 import { mkdirSync as mkdirSync3, mkdtempSync as mkdtempSync4, rmSync as rmSync5, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 var TIMEOUT = 3e4;
 var ARCH = { x64: "amd64", arm64: "arm64", ia32: "386", arm: "armv7", loong64: "loong64" };
 var LIMIT = 1024 * 1024;
@@ -3081,14 +3207,14 @@ function platformFor(model, platform = runnerPlatform()) {
   return order.find((p) => have.has(p)) ?? null;
 }
 var GRACE = 500;
-function run(file3, args, { cwd, env, timeout = TIMEOUT }) {
+function run(file2, args, { cwd, env, timeout = TIMEOUT }) {
   return new Promise((resolve3) => {
     let out = "";
     let timedOut = false;
     let done = false;
     let child;
     try {
-      child = spawn(file3, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn(file2, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     } catch (err) {
       resolve3({ code: -1, timedOut: false, stdout: "", stderr: err.message });
       return;
@@ -3131,19 +3257,20 @@ function run(file3, args, { cwd, env, timeout = TIMEOUT }) {
 }
 async function runCommand(dir, bin, command, opts = {}) {
   const [name, ...args] = command.split(" ");
-  const home = join8(dir, "home");
+  const home = join9(dir, "home");
   mkdirSync3(home, { recursive: true });
   const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, LANG: "C" };
-  const r = await run(join8(bin, name), args, { cwd: dir, env, ...opts });
+  const r = await run(join9(bin, name), args, { cwd: dir, env, ...opts });
   return { code: r.code, timedOut: r.timedOut, output: `${r.stdout}${r.stderr}` };
 }
 
 // scripts/preview.mjs
 var PREVIEW_TAG = "v0.0.0";
-var read = (path2) => existsSync4(path2) && statSync3(path2).isFile() ? readFileSync5(path2) : null;
+var read = (path2) => existsSync5(path2) && statSync3(path2).isFile() ? readFileSync6(path2) : null;
 function checkPreview(snapshot, name) {
-  const previewGuide = () => snapshot.root ? workingGuide(snapshot.root) : snapshot.guideFile;
-  const { core, diagnostics } = coreOf({ ...snapshot, previewGuide, release: null }, { channel: "install" });
+  const { root, guideFile, ...files } = snapshot;
+  const previewGuide = () => root ? workingGuide(root) : guideFile;
+  const { core, diagnostics } = coreOf({ ...files, previewGuide, release: null });
   const preview2 = {
     repository_id: core.repository_id,
     repository: core.repository,
@@ -3154,8 +3281,8 @@ function checkPreview(snapshot, name) {
   return { preview: preview2, diagnostics: diagnostics.filter((d) => !fields.has(d.field)) };
 }
 function findFile(dir, base2, depth = 0) {
-  for (const e of readdirSync4(dir, { withFileTypes: true })) {
-    const p = join9(dir, e.name);
+  for (const e of readdirSync5(dir, { withFileTypes: true })) {
+    const p = join10(dir, e.name);
     if (e.isFile() && e.name === base2) return p;
     if (e.isDirectory() && depth < 4) {
       const found = findFile(p, base2, depth + 1);
@@ -3164,30 +3291,30 @@ function findFile(dir, base2, depth = 0) {
   }
   return null;
 }
-function unpack(file3, format, into, binary) {
-  if (format === "zip") execFileSync3("unzip", ["-q", file3, "-d", into]);
-  else if (format === "binary") writeFileSync6(join9(into, binary), readFileSync5(file3));
-  else if (format === "gz") writeFileSync6(join9(into, binary), gunzipSync(readFileSync5(file3)));
+function unpack(file2, format, into, binary) {
+  if (format === "zip") execFileSync3("unzip", ["-q", file2, "-d", into]);
+  else if (format === "binary") writeFileSync6(join10(into, binary), readFileSync6(file2));
+  else if (format === "gz") writeFileSync6(join10(into, binary), gunzipSync(readFileSync6(file2)));
   else if (format === "tar.zst" || format === "tzst") {
-    execFileSync3("zstd", ["-dq", "-o", join9(into, "..", "archive.tar"), file3]);
-    execFileSync3("tar", ["-xf", join9(into, "..", "archive.tar"), "-C", into]);
-  } else execFileSync3("tar", ["-xf", file3, "-C", into]);
+    execFileSync3("zstd", ["-dq", "-o", join10(into, "..", "archive.tar"), file2]);
+    execFileSync3("tar", ["-xf", join10(into, "..", "archive.tar"), "-C", into]);
+  } else execFileSync3("tar", ["-xf", file2, "-C", into]);
 }
 async function runDistVersion({ model, dist, command, version, platform = runnerPlatform(), timeout }) {
   const picked = platformFor(model, platform);
   const p = picked && model.platforms.find((x) => x.platform === picked);
-  const file3 = p && join9(dist, expand(p.file, model.tag, model.version));
-  if (!p || !existsSync4(file3)) return { status: "no-archive", output: "" };
-  const dir = mkdtempSync5(join9(tmpdir4(), "install-preview-"));
+  const file2 = p && join10(dist, expand(p.file, model.tag, model.version));
+  if (!p || !existsSync5(file2)) return { status: "no-archive", output: "" };
+  const dir = mkdtempSync5(join10(tmpdir4(), "install-preview-"));
   const name = command.split(" ")[0];
   try {
-    const x = join9(dir, "x");
+    const x = join10(dir, "x");
     mkdirSync4(x);
-    unpack(file3, p.format, x, p.format === "gz" || p.format === "binary" ? p.binaries[0].split("/").pop() : name);
+    unpack(file2, p.format, x, p.format === "gz" || p.format === "binary" ? p.binaries[0].split("/").pop() : name);
     const bin = findFile(x, name);
-    if (!bin) return { status: "no-version", output: `no ${name} in ${file3}` };
+    if (!bin) return { status: "no-version", output: `no ${name} in ${file2}` };
     chmodSync(bin, 493);
-    const r = await runCommand(dir, join9(bin, ".."), command, timeout ? { timeout } : {});
+    const r = await runCommand(dir, join10(bin, ".."), command, timeout ? { timeout } : {});
     if (r.code !== 0) return { status: "no-version", output: r.timedOut ? "timed out" : `exit ${r.code}: ${r.output.trim().slice(0, 300)}` };
     return { status: versionIn(r.output, version) ? "ok" : "no-version", output: r.output.trim().slice(0, 300) };
   } finally {
@@ -3212,7 +3339,7 @@ async function preview(opts, deps = {}) {
     warnings.push(m);
     warn(m, o);
   };
-  const { preview: view, diagnostics } = checkPreview({ repo, root: path2, readme: read(join9(path2, "README.md")), icon: read(join9(path2, "docs/public/icon.svg")) }, name);
+  const { preview: view, diagnostics } = checkPreview({ repo, root: path2, readme: read(join10(path2, "README.md")), icon: read(join10(path2, "docs/public/icon.svg")) }, name);
   for (const d of diagnostics) (d.class === "form-error" ? problems : warnings).push(say(d));
   for (const d of diagnostics) if (d.class !== "form-error") warn(say(d));
   for (const line2 of axisLines(view.project)) log(line2);
@@ -3221,10 +3348,10 @@ async function preview(opts, deps = {}) {
   }
   let model = null;
   let cfg = null;
-  const configPath = opts.config ? join9(path2, opts.config) : CONFIG_NAMES.map((n) => join9(path2, n)).find((p) => existsSync4(p));
+  const configPath = opts.config ? join10(path2, opts.config) : CONFIG_NAMES.map((n) => join10(path2, n)).find((p) => existsSync5(p));
   try {
     if (!configPath) throw new RefusedError(`${path2}: no GoReleaser configuration (${CONFIG_NAMES.join(", ")}); set the input config to its path`);
-    cfg = parseConfig(await cue(), readFileSync5(configPath, "utf8"), configPath);
+    cfg = parseConfig(await cue(), readFileSync6(configPath, "utf8"), configPath);
     model = await makeModel({ config: { data: cfg, file: configPath }, tag: PREVIEW_TAG }, { ids: opts.ids || [], allowSnapshot: true, cue });
   } catch (err) {
     if (!(err instanceof RefusedError || err instanceof CueError)) throw err;
@@ -3235,7 +3362,7 @@ async function preview(opts, deps = {}) {
     if (against) problems.push(against);
   }
   let built = null;
-  const hasDist = opts.dist && existsSync4(join9(opts.dist, "metadata.json"));
+  const hasDist = opts.dist && existsSync5(join10(opts.dist, "metadata.json"));
   if (hasDist && model) {
     try {
       const source = readDist(opts.dist);
@@ -3295,7 +3422,7 @@ async function preview(opts, deps = {}) {
 
 // scripts/published.mjs
 import { createHash as createHash4 } from "node:crypto";
-var refuse7 = (message) => {
+var refuse6 = (message) => {
   throw new RefusedError(message);
 };
 function sumOf(text2, name) {
@@ -3311,25 +3438,25 @@ async function verifyPublished({ src, repository, release, model }) {
   const archives = model.platforms.map((p) => expand(p.file, model.tag, model.version));
   const sumsName = expand(model.checksum, model.tag, model.version);
   const missing = [...archives, sumsName].filter((n) => !byName.has(n));
-  if (missing.length) refuse7(`${repository} ${tag}: the release has no ${missing.join(", ")}, which the model of .goreleaser.yml at ${tag} names; the installer would download nothing`);
+  if (missing.length) refuse6(`${repository} ${tag}: the release has no ${missing.join(", ")}, which the model of .goreleaser.yml at ${tag} names; the installer would download nothing`);
   const url = (a) => `/repos/${encodePath(repository)}/releases/assets/${a.id}`;
   const sumsBytes = await src.asset(url(byName.get(sumsName)));
-  if (!sumsBytes) refuse7(`${repository} ${tag}: ${sumsName} could not be downloaded`);
+  if (!sumsBytes) refuse6(`${repository} ${tag}: ${sumsName} could not be downloaded`);
   const sums = sumsBytes.toString("utf8");
   const algorithm = model.algorithm;
   for (const name of archives) {
     const want = sumOf(sums, name);
-    if (!want) refuse7(`${repository} ${tag}: ${sumsName} has no line for ${name}`);
+    if (!want) refuse6(`${repository} ${tag}: ${sumsName} has no line for ${name}`);
     const a = byName.get(name);
     let got = null;
     const digest = /^sha256:([0-9a-f]{64})$/.exec(a.digest || "");
     if (algorithm === "sha256" && digest) got = digest[1];
     else {
       const bytes2 = await src.asset(url(a));
-      if (!bytes2) refuse7(`${repository} ${tag}: ${name} could not be downloaded to check its sum`);
+      if (!bytes2) refuse6(`${repository} ${tag}: ${name} could not be downloaded to check its sum`);
       got = createHash4(algorithm).update(bytes2).digest("hex");
     }
-    if (got !== want) refuse7(`${repository} ${tag}: the ${algorithm} of ${name} is ${got}, but ${sumsName} says ${want}; the installer would refuse the download`);
+    if (got !== want) refuse6(`${repository} ${tag}: the ${algorithm} of ${name} is ${got}, but ${sumsName} says ${want}; the installer would refuse the download`);
   }
   return [...archives, sumsName];
 }
@@ -3337,7 +3464,7 @@ async function verifyPublished({ src, repository, release, model }) {
 // scripts/publish.mjs
 var ATTEMPTS = 5;
 var sleep2 = (ms) => new Promise((resolve3) => setTimeout(resolve3, ms));
-var refuse8 = (message) => {
+var refuse7 = (message) => {
   throw new RefusedError(message);
 };
 var backoff = (attempt) => 1e3 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
@@ -3371,25 +3498,25 @@ function diff(before2, after) {
 }
 async function sourceRelease(rest, repository, tag) {
   const release = await rest("GET", `/repos/${encodePath(repository)}/releases/tags/${encodePath(tag)}`);
-  if (!release) refuse8(`${repository}: no published release ${tag}; run the installer job after GoReleaser has published it`);
-  if (release.draft) refuse8(`${repository} ${tag}: the release is a draft; publish it first`);
+  if (!release) refuse7(`${repository}: no published release ${tag}; run the installer job after GoReleaser has published it`);
+  if (release.draft) refuse7(`${repository} ${tag}: the release is a draft; publish it first`);
   return release;
 }
 async function sourceConfig(rest, repository, tag, path2) {
   for (const name of path2 ? [path2] : CONFIG_NAMES) {
     const res = await rest("GET", `/repos/${encodePath(repository)}/contents/${encodePath(name)}?ref=${encodeURIComponent(tag)}`);
     if (!res) continue;
-    if (Array.isArray(res) || res.type !== "file") refuse8(`${repository} ${tag}: ${name} is not a file`);
-    if (res.encoding !== "base64") refuse8(`${repository} ${tag}: ${name} is too large to read through the API`);
+    if (Array.isArray(res) || res.type !== "file") refuse7(`${repository} ${tag}: ${name} is not a file`);
+    if (res.encoding !== "base64") refuse7(`${repository} ${tag}: ${name} is too large to read through the API`);
     return { text: Buffer.from(res.content, "base64").toString("utf8"), file: name };
   }
-  refuse8(
+  refuse7(
     path2 ? `${repository} ${tag}: no ${path2}; set the input config to the path of the GoReleaser configuration` : `${repository} ${tag}: no GoReleaser configuration (${CONFIG_NAMES.join(", ")}); set the input config to its path`
   );
 }
 async function headOf(rest, catalog) {
   const ref = await rest("GET", `/repos/${encodePath(catalog)}/git/ref/heads/main`);
-  if (!ref) refuse8(`${catalog}: no main branch, or the token can't read it`);
+  if (!ref) refuse7(`${catalog}: no main branch, or the token can't read it`);
   return ref.object.sha;
 }
 async function fileAt(rest, catalog, path2, ref) {
@@ -3402,11 +3529,11 @@ async function readDirectory(rest, catalog, name, ref, { dir = recordDir(name), 
   const walk = async (path2, depth) => {
     const res = await rest("GET", `/repos/${encodePath(catalog)}/contents/${encodePath(path2)}?ref=${encodeURIComponent(ref)}`);
     if (res === null) return;
-    if (!Array.isArray(res)) refuse8(`${catalog}: ${path2} is not a directory; a maintainer has to look at it`);
+    if (!Array.isArray(res)) refuse7(`${catalog}: ${path2} is not a directory; a maintainer has to look at it`);
     for (const e of res) {
-      if (typeof e?.path !== "string" || !e.path.startsWith(`${dir}/`)) refuse8(`${catalog}: GitHub listed ${JSON.stringify(e?.path)} in ${path2}`);
+      if (typeof e?.path !== "string" || !e.path.startsWith(`${dir}/`)) refuse7(`${catalog}: GitHub listed ${JSON.stringify(e?.path)} in ${path2}`);
       if (e.type === "dir") {
-        if (depth >= 8) refuse8(`${catalog}: ${e.path} is nested too deep; a maintainer has to look at it`);
+        if (depth >= 8) refuse7(`${catalog}: ${e.path} is nested too deep; a maintainer has to look at it`);
         await walk(e.path, depth + 1);
       } else {
         files.set(e.path.slice(dir.length + 1), null);
@@ -3452,7 +3579,7 @@ async function releasesOf(rest, repository) {
   const all = [];
   for (let page = 1; page <= 50; page++) {
     const res = await rest("GET", `/repos/${encodePath(repository)}/releases?per_page=100&page=${page}`);
-    if (!Array.isArray(res)) refuse8(`${repository}: the releases are not readable with the github-token`);
+    if (!Array.isArray(res)) refuse7(`${repository}: the releases are not readable with the github-token`);
     all.push(...res);
     if (res.length < 100) break;
   }
@@ -3464,20 +3591,20 @@ async function latestRelease(rest, repository) {
 }
 async function checkClaim({ claim, tag, caller, model, releases }) {
   const stable = await releases();
-  if (!stable.some((r) => r.tag_name === claim)) refuse8(`since ${claim}: ${caller} has no published stable release ${claim}`);
+  if (!stable.some((r) => r.tag_name === claim)) refuse7(`since ${claim}: ${caller} has no published stable release ${claim}`);
   const range = stable.filter((r) => compareVersions(claim, r.tag_name) <= 0 && compareVersions(r.tag_name, tag) < 0);
   for (const r of range.sort((a, b) => compareVersions(a.tag_name, b.tag_name))) {
     const names2 = new Set((r.assets || []).map((a) => a.name));
     const missing = assetsOf({ ...model, tag: r.tag_name, version: r.tag_name.slice(1) }).filter((n) => !names2.has(n));
     if (missing.length) {
-      refuse8(`since ${claim}: ${caller} ${r.tag_name} has no ${missing.join(", ")}, which the installer of ${tag} would ask for; set since to a release after ${r.tag_name}`);
+      refuse7(`since ${claim}: ${caller} ${r.tag_name} has no ${missing.join(", ")}, which the installer of ${tag} would ask for; set since to a release after ${r.tag_name}`);
     }
   }
 }
 async function sinceOf({ claim, tag, layout, kept, prior, releases, dir }) {
   if (claim) {
     if (kept && kept.tag !== tag && kept.layout !== layout && compareVersions(kept.tag, claim) >= 0) {
-      refuse8(`since ${claim}: the installer of ${kept.tag} in ${dir} is of another layout than ${tag}, and ${kept.tag} is not older than ${claim}; set since to a release after ${kept.tag}`);
+      refuse7(`since ${claim}: the installer of ${kept.tag} in ${dir} is of another layout than ${tag}, and ${kept.tag} is not older than ${claim}; set since to a release after ${kept.tag}`);
     }
     return { since: claim };
   }
@@ -3500,7 +3627,7 @@ async function recordOf(fields, cue) {
   const record = installRecord(fields);
   const bytes2 = Buffer.from(canonical(record));
   const problems = vet(await cue(), bytes2, RECORD);
-  if (problems.length) refuse8(`the record of ${fields.name} does not pass ${RECORD} of schema/hugs:
+  if (problems.length) refuse7(`the record of ${fields.name} does not pass ${RECORD} of schema/hugs:
 ${problems.join("\n")}`);
   return bytes2;
 }
@@ -3514,7 +3641,7 @@ async function load(opts, deps = {}) {
   if (!release) {
     const listed = await src.rest("GET", `/repos/${encodePath(caller)}/releases?per_page=100`);
     if (Array.isArray(listed) && listed.some((r) => r.draft && r.tag_name === tag)) return { skip: draft };
-    refuse8(`${caller}: no published release ${tag}; run the installer job after GoReleaser has published it`);
+    refuse7(`${caller}: no published release ${tag}; run the installer job after GoReleaser has published it`);
   }
   if (release.draft) return { skip: draft };
   if (release.prerelease) return { skip: `${caller} ${tag} is a prerelease on GitHub: the installer installs stable releases only` };
@@ -3527,9 +3654,9 @@ async function load(opts, deps = {}) {
 }
 async function sourceRepository(rest, caller, repositoryId) {
   const repo = await rest("GET", `/repos/${encodePath(caller)}`);
-  if (!repo) refuse8(`${caller}: the repository is not readable with the github-token`);
-  if (!Number.isSafeInteger(repo.id) || repo.id <= 0) refuse8(`${caller}: GitHub reports no repository id`);
-  if (repositoryId && Number(repositoryId) !== repo.id) refuse8(`${caller} has id ${repo.id}, but the workflow runs in repository ${repositoryId}`);
+  if (!repo) refuse7(`${caller}: the repository is not readable with the github-token`);
+  if (!Number.isSafeInteger(repo.id) || repo.id <= 0) refuse7(`${caller}: GitHub reports no repository id`);
+  if (repositoryId && Number(repositoryId) !== repo.id) refuse7(`${caller} has id ${repo.id}, but the workflow runs in repository ${repositoryId}`);
   return repo;
 }
 function checkedVersionCommand({ command, binaries, warn, log = () => {
@@ -3562,7 +3689,7 @@ async function publish(opts, deps = {}) {
   const src = deps.sourceClient || client(opts.githubToken);
   if (!tag) {
     tag = await latestRelease(src.rest, caller);
-    if (!tag) refuse8(`${caller} has no stable vX.Y.Z release to publish`);
+    if (!tag) refuse7(`${caller} has no stable vX.Y.Z release to publish`);
     log(`tag: empty input, the latest stable release of ${caller} is ${tag}`);
   }
   const base2 = { name, "script-path": scriptPath(name), version: tag };
@@ -3584,7 +3711,7 @@ async function publish(opts, deps = {}) {
     return done("skip");
   }
   const { model, release, config: cfg } = loaded;
-  if (!release.published_at) refuse8(`${caller} ${tag}: the release has no publication time`);
+  if (!release.published_at) refuse7(`${caller} ${tag}: the release has no publication time`);
   const repo = await sourceRepository(src.rest, caller, opts.repositoryId);
   const layout = layoutOf(model);
   let stable = null;
@@ -3594,8 +3721,7 @@ async function publish(opts, deps = {}) {
   const summary = { platforms: model.platforms.map((p) => p.platform).join(" "), project: model.project };
   const sha = await sourceCommit(src.rest, caller, tag);
   const snapshot = await snapshotAt(src.rest, { repo, release, sha });
-  const { core, diagnostics } = coreOf(snapshot, { channel: "install" });
-  Object.assign(core.project, additions(core.project, repo.topics, await remoteGuide(src.rest, caller, sha)));
+  const { core, diagnostics } = coreOf({ ...snapshot, guideFile: await remoteGuide(src.rest, caller, sha) });
   for (const d of diagnostics) warn(`${caller} ${tag}: ${say(d)}`);
   const against = kindAgainstFact(core.project.kind, serviceOf(cfg));
   if (against) warn(`${caller}: ${against}; the record keeps the declared kind ${core.project.kind}`);
@@ -3639,15 +3765,15 @@ async function publish(opts, deps = {}) {
     lastHead = head;
     attempts = attempt;
     const config = showcaseProblem(catalog, await fileAt(cat.rest, catalog, SHOWCASE, head));
-    if (config) refuse8(config);
+    if (config) refuse7(config);
     const gate = await admitted({ rest: cat.rest, catalog, repository: caller, repositoryId: repo.id });
-    if (gate.status !== "admitted") refuse8(gate.reason);
+    if (gate.status !== "admitted") refuse7(gate.reason);
     log(`${catalog} admits ${caller} (repository ${repo.id})`);
     if (gate.notice && attempt === 1) warn(gate.notice, { title: VARIABLE, command: gate.command });
     const current = await readDirectory(cat.rest, catalog, name, head);
     const history = await readDirectory(cat.rest, catalog, name, head, { dir: historyDir(name), read: "all" });
     const owned = ownershipFor({ bytes: await fileAt(cat.rest, catalog, FILE, head), name, repo, current, history });
-    if (owned.problem) refuse8(owned.problem);
+    if (owned.problem) refuse7(owned.problem);
     const told = () => owned.notice && notice(opts.dryRun ? `dry run: ${owned.notice}` : owned.notice);
     const unchanged = () => done("unchanged", summary);
     const prior = readable(current.get(RECORD_FILE));
@@ -3659,10 +3785,10 @@ async function publish(opts, deps = {}) {
       if (order < 0) {
         const problems2 = await pairProblems({ name, files: current, vet: vetter, resolveId });
         if (problems2.length) {
-          refuse8(`${dir} holds the record of ${prior.tag}, newer than ${tag}, and the pair is not whole: ${problems2.join("; ")}. This run cannot make the installer of ${prior.tag}: rerun the release of ${prior.tag}`);
+          refuse7(`${dir} holds the record of ${prior.tag}, newer than ${tag}, and the pair is not whole: ${problems2.join("; ")}. This run cannot make the installer of ${prior.tag}: rerun the release of ${prior.tag}`);
         }
         if (prior.layout !== layout && compareVersions(tag, prior.since) >= 0) {
-          refuse8(
+          refuse7(
             `${catalog}: the installer of ${prior.tag} says it installs from ${prior.since}, and ${tag} is of another layout: set the input since to ${prior.tag}, or to a release after ${tag} that you vouch for, and publish ${prior.tag} again`
           );
         }
@@ -3685,14 +3811,14 @@ async function publish(opts, deps = {}) {
       }
       const problems = await pairProblems({ name, files: current, vet: vetter, resolveId });
       if (order === 0 && /^[0-9a-f]{40}$/.test(prior.sha || "") && prior.sha !== sha) {
-        refuse8(`${dir}/index.json is of ${tag} at the commit ${prior.sha}, and ${tag} points at ${sha} now: a tag is never moved`);
+        refuse7(`${dir}/index.json is of ${tag} at the commit ${prior.sha}, and ${tag} points at ${sha} now: a tag is never moved`);
       }
       if (order === 0) {
         const list2 = (xs) => [...new Set(xs || [])].sort().join(" ");
         const ours = { platforms: list2(model.platforms.map((p) => p.platform)), binaries: list2(commands(model)), layout };
         const theirs2 = { platforms: list2(prior.platforms), binaries: list2(prior.binaries), layout: /^[0-9a-f]{64}$/.test(prior.layout || "") ? prior.layout : layout };
         const differ = Object.keys(ours).filter((k) => ours[k] !== theirs2[k]);
-        if (differ.length) refuse8(`${dir}/index.json: ${tag} was published with ${differ.map((k) => `${k} ${theirs2[k]}`).join(", ")}, and this run makes ${differ.map((k) => `${k} ${ours[k]}`).join(", ")}: the artifact of a version never changes; publish it with the inputs of its first publication (ids, config)`);
+        if (differ.length) refuse7(`${dir}/index.json: ${tag} was published with ${differ.map((k) => `${k} ${theirs2[k]}`).join(", ")}, and this run makes ${differ.map((k) => `${k} ${ours[k]}`).join(", ")}: the artifact of a version never changes; publish it with the inputs of its first publication (ids, config)`);
       }
       if (!problems.length && order === 0 && mine && theirs && compareVersions(mine, theirs) < 0) {
         const dropped = claim ? `. The input since ${claim} is not applied: publish ${tag} with ${prior.written_by} or a newer version to apply it` : "";
@@ -3716,7 +3842,7 @@ async function publish(opts, deps = {}) {
     ]);
     if (core.icon) files.set(ICON_FILE, snapshot.icon);
     const after = await checkDirectory({ name, files, vet: vetter, resolveId });
-    if (after.length) refuse8(`${dir} would not pass install-action check after this commit:
+    if (after.length) refuse7(`${dir} would not pass install-action check after this commit:
 ${after.join("\n")}`);
     const plan = planHistory({ name, tag, sha, layout, fields: versionFields, current: history, record: { layout, since }, priorScript: kept ? current.get(SCRIPT_FILE) : null, script, now });
     const writes = await stage({ name, head, current, history, plan, files, ownership: owned.change });
@@ -3736,7 +3862,7 @@ ${after.join("\n")}`);
   async function stage({ name: name2, current, history, plan, files, ownership = null }) {
     const record = JSON.parse((files || current).get(RECORD_FILE).toString("utf8"));
     const checked = await inspectHistory({ name: name2, files: plan.files, record, script: (files || current).get(SCRIPT_FILE), vet: async (bytes2) => vet(await cue(), bytes2, VERSION), resolveId });
-    if (checked.problems.length) refuse8(`${historyDir(name2)} would not pass install-action check after this commit:
+    if (checked.problems.length) refuse7(`${historyDir(name2)} would not pass install-action check after this commit:
 ${checked.problems.join("\n")}`);
     const additions2 = [];
     const deletions = [];
@@ -3781,7 +3907,7 @@ ${diff(now2.get(f)?.toString("utf8") || "", set.get(f).toString("utf8"))}`);
       return created;
     } catch (err) {
       if (!isStale(err)) throw err;
-      if (attempts >= ATTEMPTS) refuse8(`main of ${catalog} kept moving; ${ATTEMPTS} attempts failed, run it again`);
+      if (attempts >= ATTEMPTS) refuse7(`main of ${catalog} kept moving; ${ATTEMPTS} attempts failed, run it again`);
       log(`main moved while publishing (attempt ${attempts}); retrying`);
       await wait(backoff(attempts));
       return null;
@@ -3932,7 +4058,7 @@ async function renderCommand(opts, deps = {}) {
   if (preview2) {
     let text2;
     try {
-      text2 = readFileSync6(opts.config, "utf8");
+      text2 = readFileSync7(opts.config, "utf8");
     } catch (err) {
       throw new UsageError(`${opts.config}: ${err.code === "ENOENT" ? "not found" : err.message}`);
     }
@@ -3962,7 +4088,7 @@ async function renderCommand(opts, deps = {}) {
 }
 
 // scripts/action.mjs
-var VERSION2 = JSON.parse(readFileSync7(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION2 = JSON.parse(readFileSync8(new URL("../package.json", import.meta.url), "utf8")).version;
 var input = (name, env = process.env) => (env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] || "").trim();
 var escape = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 var OUTPUTS = ["decision", "changed", "catalog-commit", "name", "script-path", "script-file", "version", "link"];
@@ -4003,6 +4129,15 @@ async function main(env = process.env, deps = {}) {
   const notes = collector({ title: TITLE, log: deps.log || console.log, warn: deps.warn });
   deps = { ...deps, warn: notes.warn };
   try {
+    if (command === "vet") {
+      const result = await checkCatalog({ root: at(input("path", env) || "."), env, ...deps.cue && { cue: deps.cue } });
+      for (const warning2 of result.warnings) notes.warn(warning2);
+      if (result.problems.length) throw new RefusedError(result.problems.join("\n"));
+      writeOutputs({ decision: "pass", changed: false }, env);
+      console.log(`${result.records} record(s): each a whole pair, each name of one repository`);
+      writeAttention(env, notes);
+      return 0;
+    }
     const offline = fromEnv(env);
     if (offline) {
       deps = { sourceClient: offline.sourceClient, catalogClient: offline.catalogClient, fetch: async () => ({ ok: false, status: 503 }), ...deps };
@@ -4039,7 +4174,7 @@ async function main(env = process.env, deps = {}) {
         break;
       }
       case "link": {
-        const file3 = input("link-file", env);
+        const file2 = input("link-file", env);
         const r = await link(
           {
             catalog: input("catalog-repository", env),
@@ -4060,11 +4195,11 @@ async function main(env = process.env, deps = {}) {
         }
         const text2 = JSON.stringify(r.link);
         console.log(JSON.stringify(r.link, null, 2));
-        if (file3) {
+        if (file2) {
           const { mkdirSync: mkdirSync5 } = await import("node:fs");
-          const { dirname: dirname4 } = await import("node:path");
-          mkdirSync5(dirname4(at(file3)), { recursive: true });
-          writeFileSync7(at(file3), `${text2}
+          const { dirname: dirname3 } = await import("node:path");
+          mkdirSync5(dirname3(at(file2)), { recursive: true });
+          writeFileSync7(at(file2), `${text2}
 `);
         }
         writeOutputs({ decision: "link", changed: false, link: text2 }, env);
@@ -4121,16 +4256,16 @@ ${r.problems.join("\n")}`);
           },
           { env: { ...env, GITHUB_TOKEN: input("github-token", env) }, ...deps }
         );
-        const file3 = join10(env.RUNNER_TEMP || workspace, `install-${name}.sh`);
-        writeFileSync7(file3, script, { mode: 493 });
+        const file2 = join11(env.RUNNER_TEMP || workspace, `install-${name}.sh`);
+        writeFileSync7(file2, script, { mode: 493 });
         console.log(`${name}: ${model.project} ${model.tag}${model.snapshot ? ` (snapshot ${model.version})` : ""} from ${since}, ${model.platforms.map((p) => p.platform).join(" ")}`);
-        console.log(`wrote ${file3}`);
+        console.log(`wrote ${file2}`);
         const out = {
           decision: "render",
           changed: false,
           name,
           "script-path": scriptPath(name),
-          "script-file": file3,
+          "script-file": file2,
           version: model.tag,
           platforms: model.platforms.map((p) => p.platform).join(" ")
         };
@@ -4139,11 +4274,12 @@ ${r.problems.join("\n")}`);
         break;
       }
       default:
-        throw new UsageError(`command must be check, publish, link or render, not ${command}${command === "describe" ? ": install-action has no describe since v0.3.1; to update the record without a release, publish the tag again (workflow_dispatch of cd.hub.yml)" : ""}`);
+        throw new UsageError(`command must be check, publish, link, render or vet, not ${command}${command === "describe" ? ": install-action has no describe since v0.3.1; to update the record without a release, publish the tag again (workflow_dispatch of cd.hub.yml)" : ""}`);
     }
     writeAttention(env, notes);
     return 0;
   } catch (err) {
+    if (command === "vet") writeOutputs({ decision: "refuse", changed: false }, env);
     console.log(`::error::${escape(err.message)}`);
     writeAttention(env, notes);
     return err instanceof UsageError ? 2 : 1;

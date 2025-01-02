@@ -12,7 +12,7 @@
     "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
   },
   "notes": null,
-  "written_by": "octomation/install-action@v0.4.2",
+  "written_by": "octomation/install-action@v0.4.3",
   "platforms": [
     "darwin/amd64",
     "darwin/arm64",

@@ -72,7 +72,7 @@ jobs:
       - name: Install the shells and tools the installer supports
         run: sudo apt-get install -qq -y --no-install-recommends busybox dash wget unzip xz-utils zstd >/dev/null
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run check:dist
       - name: Run tests
         run: npm test

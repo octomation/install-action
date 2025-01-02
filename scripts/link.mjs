@@ -23,7 +23,7 @@ import { join } from 'node:path'
 
 import { UsageError } from './artifacts.mjs'
 import { makeModel, parseConfig } from './config.mjs'
-import { ensureCue } from './cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { client, encodePath } from './github.mjs'
 import { checkName, defaultName, NAME, REPOSITORY } from './installer.mjs'
 import { latestRelease, sourceConfig } from './publish.mjs'

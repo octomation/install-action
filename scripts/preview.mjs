@@ -16,7 +16,7 @@
 // public file is read without a token, else through the API with the
 // token the command has, and a file it cannot read is said, never passed.
 
-import { workingGuide } from './project.mjs'
+import { workingGuide } from '@octolab/hugs/project'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -27,7 +27,7 @@ import { expand, layoutOf, readDist, RefusedError, UsageError } from './artifact
 import { isTopicsError, kindAgainstFact, noticeProblem, occupancy, say, serviceOf, versionCommandProblem, versionIn } from './card.mjs'
 import { CONFIG_NAMES, makeModel, parseConfig } from './config.mjs'
 import { axisLines, coreOf } from './core.mjs'
-import { CueError, ensureCue } from './cue.mjs'
+import { CueError, ensureCue } from '@octolab/hugs/cue'
 import { admitted, VARIABLE } from './gate.mjs'
 import { earlyCheck, FILE as OWNERSHIP, readShowcaseFile } from './ownership.mjs'
 import { client, encodePath } from './github.mjs'
@@ -44,8 +44,9 @@ const read = (path) => (existsSync(path) && statSync(path).isFile() ? readFileSy
 // name: { preview, diagnostics }, the pairs of its fields only.
 export function checkPreview(snapshot, name) {
   // A terminal preview uses the checkout. Offline previews supply the file in the snapshot.
-  const previewGuide = () => snapshot.root ? workingGuide(snapshot.root) : snapshot.guideFile
-  const { core, diagnostics } = coreOf({ ...snapshot, previewGuide, release: null }, { channel: 'install' })
+  const { root, guideFile, ...files } = snapshot
+  const previewGuide = () => root ? workingGuide(root) : guideFile
+  const { core, diagnostics } = coreOf({ ...files, previewGuide, release: null })
   const preview = {
     repository_id: core.repository_id,
     repository: core.repository,

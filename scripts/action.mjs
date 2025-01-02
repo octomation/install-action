@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 
 import { RefusedError, UsageError } from './artifacts.mjs'
 import { collector, TITLE } from './attention.mjs'
+import { checkCatalog } from './check.mjs'
 import { renderCommand, splitIds } from './cli.mjs'
 import { client } from './github.mjs'
 import { REPOSITORY } from './installer.mjs'
@@ -82,6 +83,15 @@ export async function main(env = process.env, deps = {}) {
   const notes = collector({ title: TITLE, log: deps.log || console.log, warn: deps.warn })
   deps = { ...deps, warn: notes.warn }
   try {
+    if (command === 'vet') {
+      const result = await checkCatalog({ root: at(input('path', env) || '.'), env, ...(deps.cue && { cue: deps.cue }) })
+      for (const warning of result.warnings) notes.warn(warning)
+      if (result.problems.length) throw new RefusedError(result.problems.join('\n'))
+      writeOutputs({ decision: 'pass', changed: false }, env)
+      console.log(`${result.records} record(s): each a whole pair, each name of one repository`)
+      writeAttention(env, notes)
+      return 0
+    }
     const offline = fromEnv(env)
     if (offline) {
       // no network: the public ownership.yml is not fetched, the catalog client answers it
@@ -219,11 +229,12 @@ export async function main(env = process.env, deps = {}) {
         break
       }
       default:
-        throw new UsageError(`command must be check, publish, link or render, not ${command}${command === 'describe' ? ': install-action has no describe since v0.3.1; to update the record without a release, publish the tag again (workflow_dispatch of cd.hub.yml)' : ''}`)
+        throw new UsageError(`command must be check, publish, link, render or vet, not ${command}${command === 'describe' ? ': install-action has no describe since v0.3.1; to update the record without a release, publish the tag again (workflow_dispatch of cd.hub.yml)' : ''}`)
     }
     writeAttention(env, notes)
     return 0
   } catch (err) {
+    if (command === 'vet') writeOutputs({ decision: 'refuse', changed: false }, env)
     console.log(`::error::${escape(err.message)}`)
     writeAttention(env, notes)
     return err instanceof UsageError ? 2 : 1

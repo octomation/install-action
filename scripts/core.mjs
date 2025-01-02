@@ -1,11 +1,10 @@
 // Hugs owns the project fields. Install adds the release, SVG and diagnostic order.
-import { axes, decodeReadme, describe, DICTIONARIES, homepage, isLine, length, licenseId, readme, trim, warning } from '@octolab/hugs'
+import { decodeReadme, DICTIONARIES, isLine, length, projectCard, trim, warning } from '@octolab/hugs'
 export {
   AXIS_VALUE, DICTIONARIES, FAMILIES, KINDS, STATUSES, THEMES, asciiLower, axes, clean, codePoints,
   collapse, decodeReadme, describe, formError, homepage, isEmoji, isLetterOrDigit, isLine, isUrl,
   isWhiteSpace, length, licenseId, readme, trim, warning,
 } from '@octolab/hugs'
-import { cardFields } from './project.mjs'
 import { icon } from './svg.mjs'
 
 export { icon }
@@ -31,12 +30,6 @@ const FIELD_ORDER = [
   'project.title', 'project.description', 'thumb', 'icon', 'slogan',
   'published_at',
 ]
-
-// Which channels carry the picture and the icon. Only these channels give
-// the pairs about thumb and icon, warnings and form
-// errors alike.
-export const CHANNELS = ['vanity', 'skills', 'homebrew-tap', 'install']
-const CARRIERS = { thumb: ['vanity', 'skills', 'homebrew-tap'], icon: ['homebrew-tap', 'install'] }
 
 // One pair at most for a field and a class, whatever the number of
 // reasons; the first one found stays. Then the order of FIELD_ORDER.
@@ -121,39 +114,21 @@ export function releaseFields(repository, release) {
 
 // The block and its diagnostics as a channel carries them: thumb and icon
 // that the channel does not carry go, with their pairs.
-export function forChannel({ core, diagnostics }, channel) {
-  if (!CHANNELS.includes(channel)) throw new Error(`unknown channel ${channel}`)
-  const absent = Object.keys(CARRIERS).filter((field) => !CARRIERS[field].includes(channel))
-  return {
-    core: Object.fromEntries(Object.entries(core).filter(([key]) => !absent.includes(key))),
-    diagnostics: diagnostics.filter((item) => !absent.includes(item.field)),
-  }
-}
-
 // A snapshot → { core, diagnostics }, as the channel carries them.
 //   snapshot: { repo, release, readme: Buffer | null, icon: Buffer | null }
 //   repo — the answer of GET /repos/{owner}/{repo}; release — null when there
 //   is no version, else tag_name, sha, published_at and name, the last two
 //   null for a tag without a GitHub release.
-// The picture (thumb) is not implemented: only channels that do not
-// carry it are accepted.
-export function coreOf(snapshot, { channel = 'install' } = {}) {
-  if (!CHANNELS.includes(channel)) throw new Error(`unknown channel ${channel}`)
-  if (CARRIERS.thumb.includes(channel)) throw new Error(`the channel ${channel} carries thumb, which this implementation does not read`)
+export function coreOf(snapshot) {
   const repo = snapshot.repo
-  const found = []
   const release = releaseFields(repo.full_name, snapshot.release ?? null)
-  found.push(...release.diagnostics)
-  const described = describe(repo.description)
-  found.push(...described.diagnostics)
-  const site = homepage(repo.homepage)
-  found.push(...site.diagnostics)
-  const axis = axes(repo.topics ?? [], Boolean(repo.is_template))
-  found.push(...axis.diagnostics)
-  const read = readme(snapshot.readme === null || snapshot.readme === undefined ? null : decodeReadme(snapshot.readme))
-  found.push(...read.diagnostics)
+  const { project, diagnostics } = projectCard(repo, {
+    readme: snapshot.readme == null ? null : decodeReadme(snapshot.readme),
+    guideFile: snapshot.guideFile,
+    previewGuide: snapshot.previewGuide,
+  })
+  const { title, about, description, emoji, url, kind, theme, family, status, license, series, guides } = project
   const pictured = icon(snapshot.icon ?? null)
-  found.push(...pictured.diagnostics)
 
   const fork = Boolean(repo.fork)
   const core = {
@@ -165,24 +140,17 @@ export function coreOf(snapshot, { channel = 'install' } = {}) {
     slogan: release.slogan,
     links: release.links,
     project: {
-      title: read.title,
-      about: described.about,
-      description: read.description,
-      emoji: described.emoji,
-      url: site.url,
-      kind: axis.kind,
-      theme: axis.theme,
-      family: axis.family,
-      status: axis.status,
+      title, about, description, emoji, url, kind, theme, family, status,
       archived: Boolean(repo.archived),
       fork,
       upstream: fork && repo.parent ? repo.parent.full_name : null,
-      license: licenseId(repo.license),
+      license,
+      ...(series !== undefined && { series }),
+      ...(guides !== undefined && { guides }),
     },
     icon: pictured.icon,
   }
-  Object.assign(core.project, cardFields(core.project, repo.topics, snapshot.guideFile, snapshot.previewGuide, found))
-  return forChannel({ core, diagnostics: ordered(found) }, channel)
+  return { core, diagnostics: ordered([...release.diagnostics, ...diagnostics, ...pictured.diagnostics]) }
 }
 
 // JSON as the reference blocks are written: two spaces, the keys in the order

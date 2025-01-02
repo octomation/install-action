@@ -30,7 +30,7 @@
 // GoReleaser: every archive of it must be an asset of the release with
 // the sum the release's checksums file gives (scripts/published.mjs).
 
-import { additions, remoteGuide } from './project.mjs'
+import { remoteGuide } from '@octolab/hugs/project'
 import { assetsOf, layoutOf, RefusedError, UsageError } from './artifacts.mjs'
 import { checkDirectory } from './check.mjs'
 import { kindAgainstFact, noticeProblem, say, serviceOf, snapshotAt, tagCommit, versionCommandProblem } from './card.mjs'
@@ -38,7 +38,7 @@ import { CONFIG_NAMES, makeModel, parseConfig } from './config.mjs'
 import { coreOf } from './core.mjs'
 import { HISTORY, historyDir, inspectHistory, neighborsOf, notesOf, planHistory } from './history.mjs'
 import { verifyPublished } from './published.mjs'
-import { ensureCue } from './cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { CONTRACT, NEIGHBOR, RECORD, VERSION, vet } from './schema.mjs'
 import { annotation, TITLE } from './attention.mjs'
 import { admitted, VARIABLE } from './gate.mjs'
@@ -434,8 +434,7 @@ export async function publish(opts, deps = {}) {
   const summary = { platforms: model.platforms.map((p) => p.platform).join(' '), project: model.project }
   const sha = await sourceCommit(src.rest, caller, tag)
   const snapshot = await snapshotAt(src.rest, { repo, release, sha })
-  const { core, diagnostics } = coreOf(snapshot, { channel: 'install' })
-  Object.assign(core.project, additions(core.project, repo.topics, await remoteGuide(src.rest, caller, sha)))
+  const { core, diagnostics } = coreOf({ ...snapshot, guideFile: await remoteGuide(src.rest, caller, sha) })
   for (const d of diagnostics) warn(`${caller} ${tag}: ${say(d)}`)
   const against = kindAgainstFact(core.project.kind, serviceOf(cfg))
   if (against) warn(`${caller}: ${against}; the record keeps the declared kind ${core.project.kind}`)

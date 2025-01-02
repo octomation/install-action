@@ -1,12 +1,12 @@
 ---
 title: Inputs and outputs
-description: Every input and output of the action, the commands check, link, publish and render, the decisions, the step summary, the exit codes, the catalog's directories, names and gate, the commit a publication writes, the showcase and its hugs.json, the record and its schema, the neighbors, the version files of the history, the link, install-action check, the example catalog, and how the versions of writers and catalogs move together.
+description: Every input and output of the action, the commands check, link, publish, render and vet, the decisions, the step summary, the exit codes, the catalog's directories, names and gate, the commit a publication writes, the showcase and its hugs.json, the record and its schema, the neighbors, the version files of the history, the link, install-action check, the example catalog, and how the versions of writers and catalogs move together.
 ---
 
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/install-action@v0.4.2
+- uses: octomation/install-action@v0.4.3
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: example/install
@@ -17,6 +17,7 @@ description: Every input and output of the action, the commands check, link, pub
 | `command` | What it does |
 |:--|:--|
 | `check` | before the tag, on the working copy: prints the record the catalog would get, without the release fields, the axes and its warnings; with `catalog-repository`, says where the name stands in the catalog's `ownership.yml`; refuses what would be wrong at the release |
+| `vet` | validates the records under `path` without publishing |
 | `publish`, the default | publishes the installer of the release of the tag, its record, the project's icon and the file of the version to the catalog; an older tag only lists its version in the history |
 | `link` | prints the link the other hubs put into their records about this installer, one `#InstallRef`, and writes it to `link-file`; no link for a private repository or a tag the catalog does not install |
 | `render` | writes the installer to a file on the runner, and publishes nothing |
@@ -60,7 +61,8 @@ has an example.
 
 | Input | Default | |
 |:------|:--------|:--|
-| `command` | `publish` | `check`, `publish`, `link`, or `render` to write the installer to a file on the runner |
+| `command` | `publish` | `check`, `publish`, `link`, or `render` to write the installer to a file on the runner. Use `vet` to check a showcase checkout |
+| `path` | `.` | `vet` only. The root of the showcase to check. The check reads local records and writes nothing |
 | `token` | | publish: a token with contents write access to the catalog; it also reads `PUB_INSTALL`, the variable that admits publishers to it by their repository id (Variables: read). check: when given with `catalog-repository`, only to read `PUB_INSTALL`, and `ownership.yml` when the public file is not readable |
 | `name` | repository name | the installer’s name, its directory `catalog/<name>/`: kebab-case, at most 64 characters |
 | `config` | | the path of the GoReleaser configuration in the repository, when it is not `.goreleaser.yml`, `.goreleaser.yaml`, `goreleaser.yml` or `goreleaser.yaml` |
@@ -112,7 +114,7 @@ Use the outputs in a later step:
 ```yaml
 - name: Publish the installer
   id: install
-  uses: octomation/install-action@v0.4.2
+  uses: octomation/install-action@v0.4.3
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: example/install
@@ -464,7 +466,7 @@ pins the release it follows as a dev dependency:
 ```json
 {
   "devDependencies": {
-    "octomation-install-action": "github:octomation/install-action#v0.4.2"
+    "octomation-install-action": "github:octomation/install-action#v0.4.3"
   }
 }
 ```

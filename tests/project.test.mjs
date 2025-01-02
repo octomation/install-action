@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { DeclarationError } from '@octolab/hugs'
 import * as publisher from '../scripts/core.mjs'
+import { checkPreview } from '../scripts/preview.mjs'
 
 const build = publisher.coreOf ?? publisher.buildCore
 const fields = (repo, guideFile) => {
@@ -24,4 +26,23 @@ test('the same optional card fields before and after activation', () => {
     assert.throws(() => fields({ ...repo, topics: axes }), /series/)
   }
   assert.throws(() => fields({ ...repo, homepage: null }, declaration), /project.url/)
+})
+
+test('preview validates guide bytes from an offline snapshot', () => {
+  const repo = { id: 1, full_name: 'example/starter', homepage: 'https://example.org/', is_template: true }
+  const guides = { human: 'docs/' }
+  const valid = checkPreview({ repo, guideFile: Buffer.from(JSON.stringify({ guides })) }, 'starter')
+  assert.deepEqual(valid.preview.project.guides, guides)
+
+  const malformed = Buffer.from('{')
+  const invalid = checkPreview({ repo, guideFile: malformed }, 'starter')
+  assert.equal(invalid.preview.project.guides, undefined)
+  assert.deepEqual(invalid.diagnostics.filter((d) => d.class === 'form-error'), [{
+    field: 'project.guides',
+    class: 'form-error',
+    code: 'invalid-declaration',
+    detail: '.github/hugs.json: invalid UTF-8 JSON',
+  }])
+  assert.throws(() => fields(repo, malformed), (error) => error instanceof DeclarationError && error.field === 'project.guides')
+  assert.throws(() => checkPreview({ repo, guideFile: 'not bytes' }, 'starter'), TypeError)
 })

@@ -10,7 +10,7 @@
 // and icon.svg when they exist at the ref. A project declaration keeps
 // its repository path, .github/hugs.json.
 
-import { workingGuide } from './project.mjs'
+import { workingGuide } from '@octolab/hugs/project'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 

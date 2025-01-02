@@ -36,7 +36,7 @@ if (items.length === 0) {
 }
 mkdirSync(out, { recursive: true })
 for (const { name, directory } of items) {
-  const { core, diagnostics } = coreOf(readSnapshot(directory), { channel: 'install' })
+  const { core, diagnostics } = coreOf(readSnapshot(directory))
   writeFileSync(join(out, `${name}.json`), dump(core))
   for (const d of diagnostics) process.stderr.write(`${name}: ${d.field} ${d.class} ${d.code}${d.detail === undefined ? '' : ` (${d.detail})`}\n`)
 }

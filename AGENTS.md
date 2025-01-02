@@ -40,14 +40,12 @@ scripts/preview.mjs       command: check and install-action preview: the preview
 scripts/card.mjs          the snapshot from the API, the service block of brews, version-command and notice
 scripts/version.mjs       the run of version-command: install with the installer, a clean environment
 scripts/offline.mjs       the mode without the network: the API from directories, the commit to one (INSTALL_ACTION_OFFLINE)
-scripts/project.mjs       optional series and guides from the same Hugs revision as dist/schema/hugs/
 scripts/core.mjs          the core of a record, with scripts/svg.mjs and scripts/snapshot.mjs
 scripts/core-out.mjs      the block of the core of every snapshot, to compare with other implementations
 skills/install-action/    the skill: SKILL.md, the AGENTS.md blocks, templates of cd.hub.yml, the channel areas, the hub job and hub-check, connect.mjs, revoke.mjs
 scripts/gate.mjs          the gate: PUB_INSTALL, a JSON object of repository id to owner/repo; it admits publishers
 scripts/record.mjs        the card catalog/<name>/index.json (#InstallRecord), its canonical bytes, the directory
 scripts/check.mjs         install-action check: what a catalog runs and publish runs before its commit
-scripts/cue.mjs           cue v0.18.0, downloaded and checked by sha256; the same file in every hub action
 scripts/schema.mjs        the definitions of dist/schema/hugs/ the action vets with, and the vet
 dist/schema/hugs/              the schema package of the Hugs contract, copied unchanged: #InstallRecord, #InstallVersion, #InstallRef, #Neighbor, #Showcase
 examples/catalog/         a catalog that passes the check, written by the tests
@@ -72,7 +70,7 @@ The runner executes committed `dist/` on Node.js 24 without installing dependenc
 Run `npm ci` for development. After changing sources, version or the pinned
 Hugs package, run `npm run build` and commit the entire output. CI checks
 the bundle, installer template and schema with `npm run check:dist`. The one tool it runs is
-`cue`, of the version and sha256 in `scripts/cue.mjs`, downloaded when the
+`cue`, of the version and sha256 in `@octolab/hugs/cue`, downloaded when the
 runner has no such `cue` on `PATH`; `CUE_BIN` names another binary. The site in `docs/` has dependencies of
 its own, in `docs/package.json`; the action never loads them. Node 22 or
 later locally.
@@ -545,3 +543,7 @@ hand.
 
 Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix
 the cause and dispatch it again, or delete the tag before anyone pins it.
+
+## Updating Hugs
+
+The [shared update procedure](https://github.com/octolab/hugs/blob/main/hub/README.md#updating-a-publisher) uses the one Hugs pin in `.github/actions/hugs/action.yml`. Check uncommitted bundles with `npm run check:dist -- --working-tree`. CI also compares the committed tree.

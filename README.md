@@ -80,7 +80,7 @@ tag; and the job `hub-check` in CI. The job `install`, shortened:
           # no permission-* inputs: the token inherits the App's Contents:
           # write and Variables: read, which the gate needs
       - name: Publish the installer
-        uses: octomation/install-action@v0.4.2
+        uses: octomation/install-action@v0.4.3
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}
@@ -106,7 +106,8 @@ in the history.
 
 | Input | Default | |
 |:------|:--------|:--|
-| `command` | `publish` | `check`, `publish`, `link`, or `render` to write the installer to a file on the runner |
+| `command` | `publish` | `check`, `publish`, `link`, or `render` to write the installer to a file on the runner. Use `vet` to check a showcase checkout |
+| `path` | `.` | `vet` only. The root of the showcase to check. The check reads local records and writes nothing |
 | `token` | | token with contents write access to the catalog; it reads `PUB_INSTALL`, the gate, too |
 | `name` | repository name | the installer's name, its directory `catalog/<name>/`: kebab-case, at most 64 characters |
 | `config` | | the path of the configuration, when it is not one of the names GoReleaser looks for |
@@ -227,7 +228,7 @@ stops publication before the catalog changes.
   "links": {
     "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2"
   },
-  "written_by": "octomation/install-action@v0.4.2",
+  "written_by": "octomation/install-action@v0.4.3",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",
@@ -341,7 +342,7 @@ the record and serves the installer and the icon as opaque files.
   maintainer can reserve it now`, or the refusal `<name>: held by
   <owner/repo> (repository <id>)`; no file and a file it cannot read are
   warnings titled `ownership.yml`, never a silent pass; locally:
-  `npx -y github:octomation/install-action#v0.4.2 preview --path .
+  `npx -y github:octomation/install-action#v0.4.3 preview --path .
   --catalog-repository <owner/name>`.
 - `command: link`, the step `Link install` of `cd.hub.yml`, writes the
   link the other channels put into their records about the installer, one
@@ -366,7 +367,7 @@ the record and serves the installer and the icon as opaque files.
   copy it:
 
   ```bash
-  d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.4.2 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+  d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.4.3 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
   ```
 
 [The hubs](https://install-action.octolab.org/hubs/) has the details and the
@@ -469,7 +470,7 @@ previous one in `history/<name>/` for the releases of its layout.
 ## 🧑‍🔧 Render an installer
 
 ```bash
-npx --yes github:octomation/install-action#v0.4.2 render \
+npx --yes github:octomation/install-action#v0.4.3 render \
   [--dist DIR | --release TAG [--config PATH] | --config FILE --tag TAG] \
   [--repository OWNER/NAME] [--name NAME] [--ids ID,...] [--since TAG] [--output FILE]
 ```

@@ -1,7 +1,7 @@
 {
   "name": "octomation-install-action",
   "private": true,
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Publishes the curl installer of a release",
   "files": [
     "dist/",
@@ -22,7 +22,12 @@
     "check:dist": "node scripts/bundle.mjs --check"
   },
   "devDependencies": {
-    "@octolab/hugs": "git+https://github.com/octolab/hugs.git#3773b211dc76664b6414a56633b4854c9b93d4bc",
+    "@octolab/hugs": "git+https://github.com/octolab/hugs.git#94105dbfd6cc8d94e4054fbc55a8df307489ace1",
     "esbuild": "0.28.2"
+  },
+  "hugsBundle": {
+    "assets": [
+      "scripts/installer.sh"
+    ]
   }
 }

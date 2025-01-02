@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
 import { layoutOf } from '../scripts/artifacts.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { basename } from 'node:path'
 import { SCHEMAS, vet } from '../scripts/schema.mjs'
 import { decide, gateOf, registration, removal, sharing, VARIABLE } from '../scripts/gate.mjs'

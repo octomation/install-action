@@ -29,7 +29,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { ensureCue } from './cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { VERSION, vet } from './schema.mjs'
 import { HISTORY, inspectHistory } from './history.mjs'
 import { client } from './github.mjs'

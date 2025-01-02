@@ -28,7 +28,8 @@ inputs:
       about this installer, one #InstallRef written to link-file and the
       output link; none for a private repository or a tag the catalog does
       not install), or render
-      (write the installer to a file and print where). publish of a tag
+      (write the installer to a file and print where). vet checks an installer
+      catalog checkout. publish of a tag
       older than the catalog's record writes the file of its version in the
       history only; of the record's tag again, the record and the file
       anew. check reads PUB_INSTALL with token when token and
@@ -38,6 +39,10 @@ inputs:
       a refusal.
     required: false
     default: publish
+  path:
+    description: vet. Path to the showcase checkout, relative to the workspace or absolute.
+    required: false
+    default: .
   token:
     description: >-
       publish. Token with contents write access to the catalog repository; it also reads PUB_INSTALL, the
@@ -139,7 +144,7 @@ inputs:
 outputs:
   decision:
     description: >-
-      What the run decided. check: pass, or refuse (the step fails). link:
+      What the run decided. check and vet: pass, or refuse (the step fails). link:
       link, or none (no link: a private repository, a tag that is no
       stable vX.Y.Z, a release that is missing, a draft or a prerelease).
       publish: publish (wrote the installer, its record and the file of

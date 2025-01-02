@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { guideResponse } from '../scripts/offline.mjs'
 import { readDist } from '../scripts/artifacts.mjs'
 import { makeModel } from '../scripts/config.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { client } from '../scripts/github.mjs'
 
 // SCRATCH holds everything a test process writes, the Go caches of the

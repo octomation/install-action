@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, afterEach, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -84,6 +84,20 @@ async function action(inputs, env = {}) {
 // the links of the other channels, as the job links of cd.hub.yml passes them
 const LINKS = JSON.stringify([{ type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: TAG, notes: 'https://hello.example.org/changelog/v1.2.3/', slogan: 'Says hello' }])
 
+test('vet checks an installer catalog relative to the workspace, without a publisher token', async () => {
+  const catalog = scratch('vet catalog-')
+  cpSync(new URL('../examples/catalog', import.meta.url), catalog, { recursive: true })
+  const env = { GITHUB_WORKSPACE: catalog, CUE_BIN: process.env.CUE_BIN }
+  const valid = await action({ command: 'vet', path: '.' }, env)
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr)
+  assert.deepEqual(valid.outputs, { decision: 'pass', changed: 'false' })
+
+  writeFileSync(join(catalog, 'catalog/hello/index.json'), '{')
+  const invalid = await action({ command: 'vet', path: catalog }, env)
+  assert.equal(invalid.status, 1, invalid.stdout + invalid.stderr)
+  assert.deepEqual(invalid.outputs, { decision: 'refuse', changed: 'false' })
+})
+
 test('publish writes the outputs and the step summary', async () => {
   const r = await action({ token: 'catalog-token', ids: 'hello', links: LINKS })
   assert.equal(r.status, 0, r.stdout + r.stderr)
@@ -144,7 +158,7 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   assert.equal(r.status, 2)
   r = await action({ command: 'nope' })
   assert.equal(r.status, 2)
-  assert.match(r.stdout, /command must be check, publish, link or render, not nope/)
+  assert.match(r.stdout, /command must be check, publish, link, render or vet, not nope/)
   assert.equal(escape('a%b\nc'), 'a%25b%0Ac')
 })
 

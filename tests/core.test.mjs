@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { axes, coreOf, decodeReadme, describe, forChannel, homepage, icon, licenseId, readme, releaseFields, slogan } from '../scripts/core.mjs'
+import { axes, coreOf, decodeReadme, describe, homepage, icon, licenseId, readme, releaseFields, slogan } from '../scripts/core.mjs'
 import { checkPreview } from '../scripts/preview.mjs'
 import { listSnapshots, readSnapshot } from '../scripts/snapshot.mjs'
 
@@ -57,7 +57,6 @@ const RUNNERS = {
   'core.release_fields(repository, release)': (c) => releaseFields(c.input.repository, c.input.release),
   'core.homepage(value)': (c) => homepage(c.input.homepage),
   'core.license_id(license)': (c) => ({ license: licenseId(c.input.license) }),
-  'core.for_channel({core, diagnostics}, channel)': (c) => forChannel({ core: c.input.core, diagnostics: c.input.diagnostics }, c.input.channel),
   // the preview of check (scripts/preview.mjs, the function behind command:
   // check and install-action preview)
   'core.check_preview(snapshot, channel, name)': (c) => checkPreview(readSnapshot(join(SNAPSHOTS, c.input.snapshot)), c.input.name),
@@ -69,6 +68,7 @@ const CHANNEL_OF = {
 }
 // Sets this action does not run, and why.
 const NOT_OURS = {
+  'core.for_channel({core, diagnostics}, channel)': 'the media matrix is checked in octolab/hugs',
   'conformance.display(record)': 'the display rules belong to a catalog',
   'core.record_transitions(entities, package)': 'install-action has no describe since v0.3.1: no derived records in the channel',
 }
@@ -141,11 +141,12 @@ test('snapshots: expected.json', () => {
   assert.ok(items.length > 0, `no snapshots in ${SNAPSHOTS}`)
   const cases = items.map(({ name, directory }) => {
     const { core, diagnostics } = load(join(directory, 'expected.json'))
-    return { name, directory, expected: forChannel({ core, diagnostics }, CHANNEL) }
+    const { thumb, ...install } = core
+    return { name, directory, expected: { core: install, diagnostics: diagnostics.filter(({ field }) => field !== 'thumb') } }
   })
-  run('snapshot expected', cases, (c) => coreOf(readSnapshot(c.directory), { channel: CHANNEL }))
+  run('snapshot expected', cases, (c) => coreOf(readSnapshot(c.directory)))
   // the order of the keys is the order of the specification
-  for (const c of cases) assert.deepStrictEqual(Object.keys(coreOf(readSnapshot(c.directory), { channel: CHANNEL }).core), Object.keys(c.expected.core), c.name)
+  for (const c of cases) assert.deepStrictEqual(Object.keys(coreOf(readSnapshot(c.directory)).core), Object.keys(c.expected.core), c.name)
 })
 
 after(() => {

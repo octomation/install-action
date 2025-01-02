@@ -16,7 +16,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { checkCatalog } from '../scripts/check.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { RECORD, SCHEMAS } from '../scripts/schema.mjs'
 import { CATALOG, EXAMPLES, GATE, HUGS, NOW, OVERLAY, PROJECTS, publishAll, PUBLISHER, SNAPSHOTS, statePrevious, WITNESSES } from './hub.mjs'
 import { scratch } from './fake.mjs'
@@ -353,7 +353,7 @@ test('the action without the network: publish, link, check and link --hub from i
   // describe is gone
   r = run({ command: 'describe', token: 't', 'catalog-repository': CATALOG }, { GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
   assert.equal(r.status, 2)
-  assert.match(r.stdout, /::error::command must be check, publish, link or render, not describe: install-action has no describe since v0\.3\.1/)
+  assert.match(r.stdout, /::error::command must be check, publish, link, render or vet, not describe: install-action has no describe since v0\.3\.1/)
   // link: the file and the output; no link, no file
   const linkFile = join(d, '.hub-links/install.json')
   const outputs = join(d, 'outputs')
