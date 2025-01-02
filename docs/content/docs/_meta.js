@@ -1,0 +1,15 @@
+export default {
+  '-- start': { type: 'separator', title: 'Onboarding' },
+  index: 'Get started',
+  publish: 'What the action does',
+  installer: 'What the installer does',
+  model: 'The release model',
+  hubs: 'The hubs',
+  tauri: 'Beyond GoReleaser: Tauri apps',
+  '-- reference': { type: 'separator', title: 'Contract & CLI' },
+  reference: 'Inputs and outputs',
+  'render-command': 'Render an installer',
+  decisions: 'Why it works this way',
+  troubleshooting: 'Troubleshooting',
+  agents: 'For coding agents',
+}

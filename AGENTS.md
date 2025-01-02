@@ -330,7 +330,7 @@ read never overwrites the gate, and its `jq` fails unless the value is
 already of the form (every key an id, every value a string), so it never
 makes a gate of both forms. The read-back does not make two concurrent
 edits safe: one owner edits the gate at a time (the procedure is in
-docs/content/reference.md, "Administering the gate"). When the catalog has no `PUB_INSTALL` shared
+docs/content/docs/reference.md, "Administering the gate"). When the catalog has no `PUB_INSTALL` shared
 with it, the message offers two commands: share the organization's
 `PUB_INSTALL` with the catalog too, or, when there is none, create it with
 the first pair, shared with the catalog alone (`POST`, which GitHub refuses
@@ -469,15 +469,13 @@ hand.
    the text of the announcement. `cd` checks the note with
    octomation/changelog-action's own command, `command: check`: the heading
    is the release title, the rest the release body, which Dependabot quotes
-   in its pull requests. Bring the site along: the note's
-   label in `docs/content/changelog/_meta.js`, a card on top of
-   `docs/content/changelog/index.mdx` (the previous one becomes `STABLE`), the
+   in its pull requests. Bring the site along: the
    label of `docs/public/thumb.png` (see `docs/README.md`), `version` in
    `package.json` unless a commit before set it, and every pin of the
-   previous version; only old notes and changelog cards may keep it:
+   previous version; only old notes may keep it:
 
    ```sh
-   grep -rn 'vX\.Y\.W' README.md docs/README.md docs/content docs/components docs/scripts
+   grep -rn 'vX\.Y\.W' README.md docs/README.md docs/site.config.mjs docs/content/docs docs/landing docs/scripts
    ```
 
    Pages that describe a changed input, output, decision or message change

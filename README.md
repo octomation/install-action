@@ -354,7 +354,7 @@ the record and serves the installer and the icon as opaque files.
   OWNER/NAME` gives the refs of every record of a catalog.
 - The catalog does not follow the repositories: a new description or new
   topics reach it when the project publishes again, a new release or the
-  same tag by hand. [The hubs](https://install-action.octolab.org/hubs/#promises-and-trade-offs)
+  same tag by hand. [The hubs](https://install-action.octolab.org/docs/hubs/#promises-and-trade-offs)
   lists what the hub promises and what it doesn't.
 - [`skills/install-action/`](skills/install-action/) connects a project:
   the hub blocks of `AGENTS.md`, `cd.hub.yml`, the job `hub`, `hub-check`,
@@ -370,7 +370,7 @@ the record and serves the installer and the icon as opaque files.
   d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.4.3 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
   ```
 
-[The hubs](https://install-action.octolab.org/hubs/) has the details and the
+[The hubs](https://install-action.octolab.org/docs/hubs/) has the details and the
 move from v0.3.0.
 
 ## 🚫 The catalog refused the publication

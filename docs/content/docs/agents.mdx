@@ -1,0 +1,47 @@
+---
+title: For coding agents
+description: How a coding agent connects a repository to install-action, runs read-only preflight checks and knows when to stop and ask a human.
+stop_if:
+  - condition: "The showcase refuses publication because `PUB_INSTALL` has no key for the repository ID."
+    action: "Stop and hand the printed `gh api` admission command to an organization owner; never try to bypass or guess organization variables."
+  - condition: "`ownership.yml` in the target showcase assigns the tool name to another repository ID."
+    action: "Stop and ask the user whether to set a distinct `name` input or have a showcase maintainer move the ownership line."
+  - condition: "A workflow pin uses a mutable branch or floating tag instead of a 40-char commit SHA with `# vX.Y.Z`."
+    action: "Resolve the peeled commit SHA of the signed release tag and pin `octomation/install-action@<sha> # vX.Y.Z`."
+  - condition: "A hub marker in `AGENTS.md` or `.github/workflows/` would be raised above `v1`."
+    action: "Stop immediately; hub skill markers stay at `v1` permanently unless the maintainer explicitly instructs otherwise in words."
+---
+
+Read <RepoFile path="AGENTS.md" /> and <RepoFile path="skills/install-action/SKILL.md" /> before editing workflows in any consumer repository. Every page of this documentation site also publishes its plain Markdown twin (`index.md`) and JSON record (`index.json`) next to its HTML address, indexed by `/llms.txt`.
+
+## Connect a repository
+
+The bundled skill wires `.github/workflows/cd.hub.yml`, the `hub-check` job in CI and the `<!-- hub:install v1 -->` section of `AGENTS.md` without hand-editing YAML:
+
+<Pinned>
+
+```sh
+npx --yes github:octomation/install-action#vX.Y.Z preview --path .
+```
+
+</Pinned>
+
+To render the POSIX shell installer of a GoReleaser configuration locally without touching any showcase or GitHub release:
+
+<Pinned>
+
+```sh
+npx --yes github:octomation/install-action#vX.Y.Z render --config .goreleaser.yml --tag v1.0.0
+```
+
+</Pinned>
+
+## Invariants to preserve
+
+- **Pin by commit SHA.** Every `uses: octomation/install-action@<sha> # vX.Y.Z` in `.github/workflows/` pins a full 40-character commit SHA with the version in a trailing comment.
+- **Markers stay `v1`.** Keep `<!-- hub:presentation v1 -->`, `<!-- hub:install v1 -->` and `# hub:install v1` at `v1`.
+- **Consent before running an installer.** When presenting a `curl -sSf ... | sh` command to a person, state what directory `-b` writes to and advise inspecting the script first.
+
+## When to stop and ask
+
+<StopIf rules={metadata.stop_if} />
