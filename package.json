@@ -16,6 +16,7 @@
     "install-action": "dist/bin/install-action.mjs"
   },
   "scripts": {
+    "fixtures:update": "node tests/update-fixtures.mjs",
     "test": "node --test tests/*.test.mjs",
     "dry-run": "node tests/hub.mjs",
     "build": "node scripts/bundle.mjs",

@@ -65,13 +65,10 @@ Read this first.
 Text.
 `
 
-test('the common block is the canonical text, word for word', (t) => {
-  const canonical = process.env.PRESENTATION_BLOCK
-  if (!canonical) return t.skip('PRESENTATION_BLOCK names no file with the canonical common block')
-  assert.ok(existsSync(canonical), `PRESENTATION_BLOCK=${canonical}: no such file`)
-  const md = readFileSync(canonical, 'utf8')
-  const fenced = md.split('````markdown\n')[1].split('\n````')[0]
-  assert.equal(common.lines.join('\n'), fenced)
+test('the common block is the canonical text, word for word', () => {
+  const canonical = new URL(import.meta.resolve('@octolab/hugs/presentation.md'))
+  const copy = new URL('../skills/install-action/blocks/presentation.md', import.meta.url)
+  assert.deepEqual(readFileSync(copy), readFileSync(canonical))
 })
 
 test('an empty file gets the section "## Before a release" and both blocks', () => {

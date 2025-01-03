@@ -48,7 +48,7 @@ scripts/record.mjs        the card catalog/<name>/index.json (#InstallRecord), i
 scripts/check.mjs         install-action check: what a catalog runs and publish runs before its commit
 scripts/schema.mjs        the definitions of dist/schema/hugs/ the action vets with, and the vet
 dist/schema/hugs/              the schema package of the Hugs contract, copied unchanged: #InstallRecord, #InstallVersion, #InstallRef, #Neighbor, #Showcase
-examples/catalog/         a catalog that passes the check, written by the tests
+examples/catalog/         a catalog that passes the check, refreshed by npm run fixtures:update
 tests/                    unit tests, the installer end to end, the action on a fake GitHub
 tests/fixtures/project/   a Go project whose .goreleaser.yml exercises every archive feature
 tests/fixtures/dist/      GoReleaser's config.yaml, metadata.json and artifacts.json of that project
