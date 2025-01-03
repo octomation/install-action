@@ -1,5 +1,5 @@
 ---
-code: null
+code: INSA-1
 id: I_kwDOV9uqM88AAAABj3rAGA
 databaseId: 6702153752
 number: 2
@@ -21,8 +21,8 @@ state: CLOSED
 stateReason: COMPLETED
 duplicateOf: null
 createdAt: 2026-11-30T17:24:32Z
-updatedAt: 2026-12-04T19:16:33Z
-lastEditedAt: 2026-12-01T12:47:21Z
+updatedAt: 2026-12-25T11:03:54Z
+lastEditedAt: 2026-12-25T11:03:54Z
 closedAt: 2026-12-04T19:16:33Z
 ---
 
@@ -55,13 +55,13 @@ With this `.github/card.json` at the release tag and `PUB_REMINDERS` = `reminder
 
 ## Acceptance criteria
 
-- [ ] Before anything is written, the action reads the organization variables shared with the catalog with the catalog token; a repository not admitted under the name fails the run with the variable and both commands, a token that may not read the variables (401, 403) fails with the fix, and any other API failure (404, rate limit, network) is a warning, never a refusal.
-- [ ] A publication writes `catalog/<name>/index.json` in hub-kit's canonical form from `.github/card.json` at the release tag (`hubs.install`: `check`, `notice`, `upstream`), with `icon.svg` and `og.png` when they pass their checks, in the same commit as `dist/<name>`; a file that fails is left out with a warning, and no card or an invalid one is a warning and no record.
-- [ ] The commit carries `Source: <owner>/<repo>@<sha>` and `Publisher: octomation/install-action@vX.Y.Z`, the version of the action itself whatever ref a workflow pins.
-- [ ] The verified publication commit is tagged `<name>--vX.Y.Z`; a re-render of the same version never moves the tag, and a rerun that finds the installer without its tag puts it back.
-- [ ] The existing ownership check by the installer's `# source:` header stays.
-- [ ] The action's inputs don't change; the catalog token needs the App's Variables: read besides Contents: write, and the project's mint step drops `permission-*` inputs so that the token inherits both.
-- [ ] README, AGENTS.md (with "A hub refused the publication") and install-action.octolab.org describe the gate, the card, the record and the tag.
+- [x] Before anything is written, the action reads the organization variables shared with the catalog with the catalog token; a repository not admitted under the name fails the run with the variable and both commands, a token that may not read the variables (401, 403) fails with the fix, and any other API failure (404, rate limit, network) is a warning, never a refusal.
+- [x] A publication writes `catalog/<name>/index.json` in hub-kit's canonical form from `.github/card.json` at the release tag (`hubs.install`: `check`, `notice`, `upstream`), with `icon.svg` and `og.png` when they pass their checks, in the same commit as `dist/<name>`; a file that fails is left out with a warning, and no card or an invalid one is a warning and no record.
+- [x] The commit carries `Source: <owner>/<repo>@<sha>` and `Publisher: octomation/install-action@vX.Y.Z`, the version of the action itself whatever ref a workflow pins.
+- [x] The verified publication commit is tagged `<name>--vX.Y.Z`; a re-render of the same version never moves the tag, and a rerun that finds the installer without its tag puts it back.
+- [x] The existing ownership check by the installer's `# source:` header stays.
+- [x] The action's inputs don't change; the catalog token needs the App's Variables: read besides Contents: write, and the project's mint step drops `permission-*` inputs so that the token inherits both.
+- [x] README, AGENTS.md (with "A hub refused the publication") and install-action.octolab.org describe the gate, the card, the record and the tag.
 
 ## Out of scope
 

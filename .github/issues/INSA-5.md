@@ -1,5 +1,5 @@
 ---
-code: null
+code: INSA-5
 id: I_kwDOV9uqM88AAAABmt-eiQ
 databaseId: 6893313673
 number: 11
@@ -21,8 +21,8 @@ state: OPEN
 stateReason: null
 duplicateOf: null
 createdAt: 2026-12-09T10:40:50Z
-updatedAt: 2026-12-09T13:28:18Z
-lastEditedAt: 2026-12-09T13:28:18Z
+updatedAt: 2026-12-25T11:03:52Z
+lastEditedAt: 2026-12-25T11:03:51Z
 closedAt: null
 ---
 
@@ -48,16 +48,16 @@ $ npx -y github:octomation/install-action#<release> check --root . --gate requir
 
 ## Acceptance criteria
 
-- [ ] `publish` writes the card as `schema: 1` with the fields of today's `schema: 2`; `schema/install.cue` names one form of the card, and the documentation, the skill and the release note say so.
-- [ ] The form of v0.1.0 to v0.3.0 is gone from the action: no reader, no schema definition, no fixture of it. A record of that form, if a catalog still holds one, is either removed or rewritten in the new form, and the release note says which.
-- [ ] `check` accepts a card of `schema: 1` and refuses a card of `schema: 2` with a message that names the fix: publish again, or the one command that rewrites the card. The troubleshooting page holds that refusal.
-- [ ] The four cards of octolab/install move to `schema: 1` in one commit, and the catalog site of that repository (`hub/read.mjs`, its stubs and scenarios) reads them; its check in CI passes with the new release pinned.
-- [ ] The build of octolab/hugs expects `schema: 1` for the install records, and its copy of the records is taken again after the move.
-- [ ] The installers stay the same byte for byte; only `index.json` and the files of `history/` change.
+- [x] `publish` writes the card as `schema: 1` with the fields of today's `schema: 2`; `schema/install.cue` names one form of the card, and the documentation, the skill and the release note say so.
+- [x] The form of v0.1.0 to v0.3.0 is gone from the action: no reader, no schema definition, no fixture of it. A record of that form, if a catalog still holds one, is either removed or rewritten in the new form, and the release note says which.
+- [x] `check` accepts a card of `schema: 1` and refuses a card of `schema: 2` with a message that names the fix: publish again, or the one command that rewrites the card. The troubleshooting page holds that refusal.
+- [x] The four cards of octolab/install move to `schema: 1` in one commit, and the catalog site of that repository (`hub/read.mjs`, its stubs and scenarios) reads them; its check in CI passes with the new release pinned.
+- [x] The build of octolab/hugs expects `schema: 1` for the install records, and its copy of the records is taken again after the move.
+- [x] The installers stay the same byte for byte; only `index.json` and the files of `history/` change.
 - [ ] The move lands together with the same move in vanity-action (https://github.com/octomation/vanity-action/issues/9), brew-action (https://github.com/octomation/brew-action/issues/9) and skills-action (https://github.com/octomation/skills-action/issues/11), so that no catalog site reads two meanings of one number.
-- [ ] The card carries its own link in the form `link` prints for the neighbours: `url` of the page and `install` with two ways, `curl` and `wget`, each a whole command that installs the current version.
-- [ ] `history/<name>/<tag>.json` carries the command that installs that version, from the installer of its layout.
-- [ ] `check` refuses a card whose link differs from what the rule of addresses gives for it, and names the fix.
+- [x] The card carries its own link in the form `link` prints for the neighbours: `url` of the page and `install` with two ways, `curl` and `wget`, each a whole command that installs the current version.
+- [x] `history/<name>/<tag>.json` carries the command that installs that version, from the installer of its layout.
+- [x] `check` refuses a card whose link differs from what the rule of addresses gives for it, and names the fix.
 
 ## Out of scope
 
