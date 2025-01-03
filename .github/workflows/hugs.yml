@@ -26,7 +26,6 @@ jobs:
       contains(github.event.workflow_run.head_branch, 'hugs')
     runs-on: ubuntu-24.04
     outputs:
-      target: ${{ steps.inspect.outputs.target }}
       changed: ${{ steps.inspect.outputs.changed }}
       artifact: ${{ steps.plan.outputs.artifact-id }}
     steps:
@@ -136,7 +135,6 @@ jobs:
     needs: [ prepare, sign, verify ]
     if: >-
       needs.prepare.outputs.changed == 'true' &&
-      needs.prepare.outputs.target == '28660e7fd865a05106e03fec12ebbf97bebb7f96' &&
       needs.sign.outputs.candidate != '' &&
       needs.verify.result == 'success'
     runs-on: ubuntu-24.04
