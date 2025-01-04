@@ -4,13 +4,16 @@
 // .Version and .Tag do, and so does what is made of them. Such a value may
 // only be written out, where it becomes ${VERSION} or ${TAG} of the
 // installer; a condition, a comparison or a function that takes one is
-// refused. Every branch is checked, taken or not. See docs/content/model.md.
+// refused. Every branch is checked, taken or not. See docs/content/docs/model.md.
 
 import { RefusedError } from './artifacts.mjs'
 
 // FIELDS an installer reproduces, by their GoReleaser names. A site offers
 // a subset of them, the ones GoReleaser sets there.
 export const FIELDS = ['ProjectName', 'Binary', 'Os', 'Arch', 'Arm', 'Arm64', 'Amd64', 'I386', 'Mips', 'Ppc64', 'Riscv64', 'Version', 'Tag']
+// RUST_FIELDS are the fields GoReleaser offers the names of a Rust build
+// only: an installer reproduces none of them.
+const RUST_FIELDS = ['Vendor', 'Libc']
 export const FUNCTIONS = ['eq', 'ne', 'and', 'or', 'not', 'title', 'tolower', 'toupper', 'replace', 'trimprefix', 'trimsuffix', 'trim']
 
 // the placeholders of the installer, by the field that makes them
@@ -238,7 +241,7 @@ export function evaluate(text, fields, where) {
   const field = (op, dot, source) => {
     const [name, ...rest] = op.chain
     if (rest.length) fail(`.${op.chain.join('.')}`, source)
-    if (!FIELDS.includes(name)) fail(`.${name}`, source)
+    if (!FIELDS.includes(name)) fail(RUST_FIELDS.includes(name) ? `.${name}, a field of the builds of Rust` : `.${name}`, source)
     if (!(name in fields)) refuse(source, `.${name} is not set in ${where.replace(/\[\d+\]/g, '[]')}`)
     return fields[name]
   }

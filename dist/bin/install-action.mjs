@@ -57,7 +57,7 @@ function readDist(dir) {
   return {
     metadata: readJSON(join(dir, "metadata.json")),
     artifacts: readJSON(join(dir, "artifacts.json")),
-    config: existsSync(file2) ? { text: readFileSync(file2, "utf8"), file: file2 } : null
+    config: existsSync(file2) ? { text: readFileSync(file2, "utf8"), file: file2, resolved: true } : null
   };
 }
 function releaseOf(metadata, opts = {}) {
@@ -1044,10 +1044,11 @@ import { dirname as dirname2, join as join7, resolve } from "node:path";
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { mkdtempSync as mkdtempSync3, rmSync as rmSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { join as join4 } from "node:path";
+import { join as join4, posix } from "node:path";
 
 // scripts/template.mjs
 var FIELDS = ["ProjectName", "Binary", "Os", "Arch", "Arm", "Arm64", "Amd64", "I386", "Mips", "Ppc64", "Riscv64", "Version", "Tag"];
+var RUST_FIELDS = ["Vendor", "Libc"];
 var FUNCTIONS = ["eq", "ne", "and", "or", "not", "title", "tolower", "toupper", "replace", "trimprefix", "trimsuffix", "trim"];
 var PLACEHOLDER = { Version: "${VERSION}", Tag: "${TAG}" };
 var SPACE2 = /[ \t\r\n]/;
@@ -1249,7 +1250,7 @@ function evaluate(text, fields, where) {
   const field = (op, dot, source) => {
     const [name, ...rest] = op.chain;
     if (rest.length) fail(`.${op.chain.join(".")}`, source);
-    if (!FIELDS.includes(name)) fail(`.${name}`, source);
+    if (!FIELDS.includes(name)) fail(RUST_FIELDS.includes(name) ? `.${name}, a field of the builds of Rust` : `.${name}`, source);
     if (!(name in fields)) refuse6(source, `.${name} is not set in ${where.replace(/\[\d+\]/g, "[]")}`);
     return fields[name];
   };
@@ -1400,6 +1401,41 @@ var VALID = new Set(
 );
 var VARIANT = { amd64: "goamd64", 386: "go386", arm: "goarm", arm64: "goarm64", mips: "gomips", mipsle: "gomips", mips64: "gomips", mips64le: "gomips", ppc64: "goppc64", ppc64le: "goppc64", riscv64: "goriscv64" };
 var VARIANTS2 = ["goamd64", "go386", "goarm", "goarm64", "gomips", "goppc64", "goriscv64"];
+var RUST_TARGETS = [
+  "aarch64-apple-darwin",
+  "aarch64-pc-windows-gnullvm",
+  "aarch64-pc-windows-msvc",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-unknown-linux-musl",
+  "arm-unknown-linux-gnueabi",
+  "arm-unknown-linux-gnueabihf",
+  "armv7-unknown-linux-gnueabihf",
+  "arm-unknown-linux-musleabihf",
+  "armv7-unknown-linux-musleabihf",
+  "i686-pc-windows-gnu",
+  "i686-pc-windows-msvc",
+  "i686-unknown-linux-gnu",
+  "loongarch64-unknown-linux-gnu",
+  "loongarch64-unknown-linux-musl",
+  "powerpc-unknown-linux-gnu",
+  "powerpc64-unknown-linux-gnu",
+  "powerpc64le-unknown-linux-gnu",
+  "riscv64gc-unknown-linux-gnu",
+  "riscv64gc-unknown-linux-musl",
+  "s390x-unknown-linux-gnu",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-gnu",
+  "x86_64-pc-windows-msvc",
+  "x86_64-unknown-freebsd",
+  "x86_64-unknown-illumos",
+  "x86_64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+  "x86_64-unknown-netbsd"
+];
+var RUST_DEFAULT_TARGETS = ["x86_64-unknown-linux-gnu", "x86_64-apple-darwin", "x86_64-pc-windows-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin"];
+var RUST_ARCH = { aarch64: "arm64", x86_64: "amd64", i386: "386", i586: "386", i686: "386", x86: "386", loongarch64: "loong64", powerpc: "ppc", powerpc64: "ppc64", powerpc64le: "ppc64le", riscv64: "riscv64", riscv64gc: "riscv64", s390x: "s390x", arm: "arm", armv7: "arm", wasm32: "wasm" };
+var RUST_ARM = { arm: "6", armv5te: "5", armv7: "7", armv7a: "7", armv7r: "7" };
+var RUST_REFUSED = ["ldflags", "goos", "goarch", "goamd64", "go386", "goarm", "goarm64", "gomips", "goppc64", "goriscv64", "ignore", "buildmode", "tags", "asmflags", "overrides", "main"];
 var refuse2 = (message) => {
   throw new RefusedError(message);
 };
@@ -1507,6 +1543,97 @@ function targetsOf(build, key) {
   }
   return targets;
 }
+function stripGlibc(t) {
+  const dot = t.indexOf(".");
+  if (dot < 0) return t;
+  const prefix = t.slice(0, dot);
+  const dash = prefix.lastIndexOf("-");
+  if (dash < 0) return t;
+  const abi = prefix.slice(dash + 1);
+  return abi.startsWith("gnu") && abi !== "gnullvm" ? prefix : t;
+}
+function parseRustTarget(t, key) {
+  if (!/^[A-Za-z0-9_.-]+$/.test(t) || !RUST_TARGETS.includes(stripGlibc(t))) refuse2(`${key}: ${t} is not a Rust target GoReleaser ${GORELEASER} builds`);
+  const [arch, , os, abi = ""] = t.split("-");
+  const a = { goos: os, goarch: RUST_ARCH[arch] || arch };
+  if (RUST_ARM[arch]) a.goarm = RUST_ARM[arch];
+  return { ...a, builder: "rust", rustAbi: abi.split(".")[0], target: t };
+}
+var present = (v, k) => {
+  if (v === void 0 || v === null) return false;
+  if (typeof v === "string") {
+    if (k === "tags") return v.trim() !== "";
+    if (k === "buildmode" || k === "main") return v !== "";
+    return true;
+  }
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.keys(v).length > 0;
+  return true;
+};
+function rustTargetsOf(build, key, resolved) {
+  for (const k of RUST_REFUSED) {
+    const v = build[k];
+    if (!present(v, k) || k === "main" && resolved && v === ".") continue;
+    if (k === "main") refuse2(`${key}.main: GoReleaser refuses main for builder rust; a Rust build reads Cargo.toml in dir`);
+    if (k === "ignore") refuse2(`${key}.ignore: GoReleaser refuses it for builder rust; list the targets to build in targets`);
+    if (k.startsWith("go")) refuse2(`${key}.${k}: GoReleaser refuses the go* keys for builder rust; list the targets to build in targets`);
+    refuse2(`${key}.${k}: GoReleaser refuses it for builder rust`);
+  }
+  const explicit = list(build.targets, `${key}.targets`);
+  const targets = explicit.length ? explicit : RUST_DEFAULT_TARGETS;
+  return targets.map((t, i) => parseRustTarget(t, explicit.length ? `${key}.targets[${i}]` : `${key}.targets (the default ${t})`));
+}
+var GROUP_KEYS = ["abi", "goarm", "gomips", "goamd64", "go386", "goarm64", "goppc64", "goriscv64"];
+var groupValue = (a, k) => (k === "abi" ? a.builder ? a.rustAbi : a.abi : a[k]) || "";
+function rustGroups(binaries) {
+  const full = GROUP_KEYS.some((k) => new Set(binaries.map((a) => groupValue(a, k)).filter(Boolean)).size > 1);
+  const groups = /* @__PURE__ */ new Map();
+  for (const a of binaries) {
+    const k = [a.goos, a.goarch, ...full ? GROUP_KEYS.map((x) => groupValue(a, x)) : []].join("|");
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(a);
+  }
+  return groups;
+}
+function rustMixed(key, binaries) {
+  if (!binaries.some((a) => a.builder) || !binaries.some((a) => !a.builder || a.builder === "mixed")) return null;
+  return `${key} takes builds of Go and of Rust; the action models one builder per archive: give the builds of each their own archive (ids)`;
+}
+var clashRefusal = (clash) => clash.unknown ? `${clash.key}.no_unique_dist_dir is a template the action does not read, and ${clash.of.join(" and ")} would then share dist/${clash.path} with a Rust build: write it as true or false` : `${clash.key}: GoReleaser writes ${clash.of.join(" and ")} to one path, dist/${clash.path}, and copies one over the other: give the binary of ${clash.key} another path`;
+function rustRefusal(key, groups, strip, tag, version) {
+  const at = (a) => a.target || a.universal;
+  for (const group of groups) {
+    for (const a of group) {
+      if (a.clash) return clashRefusal(a.clash);
+      if (a.type !== "UniversalBinary") continue;
+      const twice = a.slices.find((x, n) => a.slices.indexOf(x) !== n);
+      if (twice) return `${key}: the universal binary of ${a.universal} takes two darwin/${twice} slices; the installer cannot tell them apart: build the target once`;
+      if (!(a.slices.includes("amd64") && a.slices.includes("arm64"))) {
+        return `${key}: the universal binary of ${a.universal} holds darwin/${a.slices.join(", darwin/")} only, and the installer would install it on every Mac: build both aarch64-apple-darwin and x86_64-apple-darwin`;
+      }
+    }
+  }
+  const byPlatform = /* @__PURE__ */ new Map();
+  for (const group of groups) {
+    const seen = /* @__PURE__ */ new Map();
+    for (const a of group) {
+      const path2 = base(expand(strip ? base(a.name) : a.name, tag, version));
+      const was = seen.get(path2);
+      if (was && was.target && was.target === a.target && was.extra.ID !== a.extra.ID) {
+        return `${key}: the builds ${was.extra.ID} and ${a.extra.ID} both install ${path2} for ${a.target}; the installer cannot tell them apart: give the builds different binary names`;
+      }
+      if (was && was.universal && a.universal) return `${key}: the universal binaries of ${was.universal} and ${a.universal} both install as ${path2}; the installer cannot tell them apart: give them different name_template`;
+      if (was) return `${key}: the targets ${at(was)} and ${at(a)} both install as ${path2}; the installer cannot tell them apart: build one of them`;
+      seen.set(path2, a);
+    }
+    const p = platformKey(group[0]);
+    if (byPlatform.has(p)) {
+      return `${key}: the targets ${at(byPlatform.get(p))} and ${at(group[0])} both install on ${p}; the installer installs one: put each in a build and an archive of its own, with distinct names, and name the one it installs with the ids input`;
+    }
+    byPlatform.set(p, group[0]);
+  }
+  return null;
+}
 var targetFields = (a) => ({
   Os: str(a.goos),
   Arch: str(a.goarch),
@@ -1522,16 +1649,39 @@ var extOf = (a) => a.goarch === "wasm" ? ".wasm" : a.goos === "windows" ? ".exe"
 var base = (p) => p.split("/").pop();
 var variantsOf = (a) => Object.fromEntries([...VARIANTS2, "abi"].filter((k) => a[k]).map((k) => [k, a[k]]));
 var fullPlatform = (a) => [a.goos, a.goarch, a.abi, ...VARIANTS2.map((k) => a[k])].map((x) => x || "").join("|");
-function artifactsOf(cfg, { project, where }) {
+function artifactsOf(cfg, { project, where, resolved = false, tag = "", version = "" }) {
   const rel = releaseFields(project);
   const builds = Array.isArray(cfg.builds) && cfg.builds.length ? cfg.builds : [{}];
   let binaries = [];
   builds.forEach((b, i) => {
     const key = `builds[${i}]`;
     if (!b || typeof b !== "object") refuse2(`${key} is not a mapping`);
+    const rustTargets = b.builder === "rust" ? rustTargetsOf(b, key, resolved) : null;
     if (flag(b.skip, `${key}.skip`)) return;
     const builder = scalar(b.builder, `${key}.builder`) || DEFAULTS.builder;
-    if (builder !== "go") refuse2(`${key}.builder: ${builder}; the action reads the builds of Go`);
+    if (builder !== "go" && builder !== "rust") refuse2(`${key}.builder: ${builder}; the action reads the builds of Go and Rust`);
+    if (builder === "rust") {
+      const targets = rustTargets;
+      const id2 = scalar(b.id, `${key}.id`) || project;
+      const tpl2 = template(b.binary, `${key}.binary`, project);
+      const unique = b.no_unique_dist_dir;
+      if (!(unique === void 0 || unique === null || unique === false || typeof unique === "string" && ["", "false"].includes(unique.trim().toLowerCase()))) {
+        refuse2(`${key}.no_unique_dist_dir: the action reads a Rust build in a directory per target, as GoReleaser writes it by default: drop no_unique_dist_dir`);
+      }
+      for (const t of targets) {
+        const bin = evaluate(tpl2, { ...rel, ...targetFields(t) }, `${key}.binary`);
+        const ext = extOf(t);
+        if (/[/\\]$/.test(bin.s)) refuse2(`${key}.binary: ${bin.s} ends with a directory; the action reads a Rust binary by its own name: name it without a trailing /`);
+        const at = posix.normalize(expand(bin.s + ext, tag, version));
+        if (at.startsWith("/") || at === ".." || at.startsWith("../")) {
+          refuse2(`${key}.binary: ${bin.s + ext} leaves the directory of its target in dist; the action reads a Rust binary inside it: name it without .. or a leading /`);
+        }
+        const a = { type: "Binary", ...t, name: bin.s + ext, extra: { ID: id2, Binary: base(bin.s), Ext: ext }, binDep: bin.dep, binKey: `${key}.binary` };
+        Object.defineProperty(a, "dist", { value: { key, dirs: [`${id2}_${t.target}`] } });
+        binaries.push(a);
+      }
+      return;
+    }
     const mode = scalar(b.buildmode, `${key}.buildmode`);
     if (["c-shared", "c-archive"].includes(mode)) refuse2(`${key}.buildmode: ${mode} builds a library, not a program an installer installs`);
     const id = scalar(b.id, `${key}.id`) || project;
@@ -1539,26 +1689,89 @@ function artifactsOf(cfg, { project, where }) {
     for (const t of targetsOf(b, key)) {
       const bin = evaluate(tpl, { ...rel, ...targetFields(t) }, `${key}.binary`);
       const ext = extOf(t);
-      binaries.push({ type: "Binary", ...t, name: bin.s + ext, extra: { ID: id, Binary: base(bin.s), Ext: ext }, binDep: bin.dep, binKey: `${key}.binary` });
+      const a = { type: "Binary", ...t, name: bin.s + ext, extra: { ID: id, Binary: base(bin.s), Ext: ext }, binDep: bin.dep, binKey: `${key}.binary` };
+      const v = b.no_unique_dist_dir;
+      const unknown = typeof v === "string" && v.includes("{{");
+      const shared = v === true || typeof v === "string" && v.trim().toLowerCase() === "true";
+      const own = `${id}_${t.goos}_${t.goarch}`;
+      Object.defineProperty(a, "dist", { value: { key, unknown, dirs: unknown ? ["", own] : [shared ? "" : own] } });
+      binaries.push(a);
     }
   });
   const universal = Array.isArray(cfg.universal_binaries) ? cfg.universal_binaries : [];
   const made = [];
+  const built = [...binaries];
+  const takes = [];
   universal.forEach((u, i) => {
     const key = `universal_binaries[${i}]`;
     const id = scalar(u?.id, `${key}.id`) || project;
     const ids = list(u?.ids, `${key}.ids`);
     const of = ids.length ? ids : [id];
     const replace = flag(u?.replace, `${key}.replace`);
+    takes.push({ key, replace, slices: built.filter((a) => a.goos === "darwin" && of.includes(a.extra.ID)) });
     const darwin = binaries.filter((a) => a.goos === "darwin" && of.includes(a.extra.ID));
     if (!darwin.length) return;
     const name = evaluate(template(u?.name_template, `${key}.name_template`, DEFAULTS.universalName), rel, `${key}.name_template`);
+    if (/[/\\]$/.test(name.s) && darwin.some((a) => a.builder)) refuse2(`${key}.name_template: ${name.s} ends with a directory; the action reads a universal binary of Rust slices by its own name: name it without a trailing /`);
     const names2 = new Set(darwin.map((a) => a.extra.Binary));
     const binary = names2.size === 1 ? darwin[0].extra.Binary : null;
-    made.push({ type: "UniversalBinary", goos: "darwin", goarch: "all", name: name.s, extra: { ID: id, Binary: binary, Ext: "" }, binDep: darwin[0].binDep, binKey: darwin[0].binKey, universal: key });
+    const rust = darwin.filter((a) => a.builder === "rust");
+    const mark = rust.length ? { builder: rust.length === darwin.length ? "rust" : "mixed", slices: darwin.map((a) => a.goarch).sort() } : {};
+    const ub = { type: "UniversalBinary", goos: "darwin", goarch: "all", ...mark, name: name.s, extra: { ID: id, Binary: binary, Ext: "" }, binDep: darwin[0].binDep, binKey: darwin[0].binKey, universal: key };
+    Object.defineProperty(ub, "dist", { value: { key, dirs: [`${id}_darwin_all`] } });
+    Object.defineProperty(ub, "parts", { value: darwin });
+    made.push(ub);
     if (replace) binaries = binaries.filter((a) => !darwin.includes(a));
   });
   binaries.push(...made);
+  for (const [n, x] of takes.entries()) {
+    for (const y of takes.slice(n + 1)) {
+      const both = x.slices.filter((a) => y.slices.includes(a));
+      if (both.some((a) => a.builder) && (x.replace || y.replace)) {
+        refuse2(`${(x.replace ? x : y).key}: replaces the slices ${both.map((a) => a.target || `${a.goos}/${a.goarch}`).join(", ")} that ${(x.replace ? y : x).key} takes too, and GoReleaser makes both at once: which one gets them depends on the run; give each universal binary its own builds, or drop replace`);
+      }
+    }
+  }
+  const escapes = (name) => {
+    const at = posix.normalize(expand(name, tag, version));
+    return at.startsWith("/") || at === ".." || at.startsWith("../");
+  };
+  if (built.some((a) => a.builder)) {
+    for (const a of [...built, ...made]) {
+      if (/[/\\]/.test(a.extra.ID)) {
+        refuse2(`${a.dist.key}.id: ${a.extra.ID} makes a directory in dist, next to the builds of Rust: name it without / or \\`);
+      }
+    }
+    for (const a of [...built, ...made]) {
+      if (!a.builder && a.type === "Binary" && escapes(a.name)) {
+        refuse2(`${a.dist.key}.binary: ${a.name} leaves the directory of its target in dist, next to the builds of Rust: name it without .. or a leading /`);
+      }
+      if (a.type === "UniversalBinary" && escapes(a.name)) {
+        refuse2(`${a.universal}.name_template: ${a.name} leaves the directory of the universal binary in dist, next to the builds of Rust: name it without .. or a leading /`);
+      }
+    }
+  }
+  const byPath = /* @__PURE__ */ new Map();
+  for (const a of [...built, ...made]) {
+    for (const dir of a.dist.dirs) {
+      const path2 = posix.normalize(posix.join(dir, expand(a.name, tag, version))).replace(/\/+$/, "");
+      if (!byPath.has(path2)) byPath.set(path2, /* @__PURE__ */ new Set());
+      byPath.get(path2).add(a);
+    }
+  }
+  for (const [path2, set] of byPath) {
+    const all = [...set];
+    const twice = all.every((a) => a.type === "Binary" && a.dist.key === all[0].dist.key && a.target === all[0].target);
+    if (all.length < 2 || !all.some((a) => a.builder) || twice) continue;
+    const unknown = all.filter((a) => !a.dist.unknown).length < 2 && all.find((a) => a.dist.unknown);
+    const by = unknown || all.find((a) => !a.builder) || all[0];
+    const clash = { key: by.dist.key, path: path2, unknown: !!unknown, of: all.map((a) => a.universal ? `the universal binary of ${a.universal}` : `${a.target || `${a.goos}/${a.goarch}`} of ${a.dist.key}`) };
+    for (const a of all) if (!a.clash) Object.defineProperty(a, "clash", { value: clash });
+  }
+  for (const u of made) {
+    const c = u.parts.find((a) => a.clash)?.clash;
+    if (c && !u.clash) Object.defineProperty(u, "clash", { value: c });
+  }
   const out = [];
   const archives = Array.isArray(cfg.archives) && cfg.archives.length ? cfg.archives : [{}];
   archives.forEach((ar, i) => {
@@ -1582,13 +1795,31 @@ function artifactsOf(cfg, { project, where }) {
       formats: [...list(o?.formats, `${key}.format_overrides[${j}].formats`), ...o?.format ? [scalar(o.format, `${key}.format_overrides[${j}].format`)] : []]
     }));
     const taken = binaries.filter((a) => !ids.length || ids.includes(a.extra.ID));
-    const groups = /* @__PURE__ */ new Map();
-    for (const a of taken) {
-      const k = fullPlatform(a);
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(a);
+    const over = (a) => overrides.find((o) => o.goos && o.formats.length && a.goos.startsWith(o.goos));
+    const makes = (g) => (over(g[0]) || { formats }).formats.some((f) => f !== "none");
+    let groups = /* @__PURE__ */ new Map();
+    let refusal = null;
+    if (taken.some((a) => a.builder && makes([a]))) {
+      groups = rustGroups(taken);
+      const made2 = [...groups.values()].filter(makes);
+      const mixed = rustMixed(key, made2.flat());
+      if (mixed) {
+        out.push({ type: "Refused", refusal: mixed, name: key, extra: { ID: id } });
+        return;
+      }
+      refusal = rustRefusal(key, made2, strip, tag, version);
+    } else {
+      for (const a of taken) {
+        const k = fullPlatform(a);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(a);
+      }
+      const hit = [...groups.values()].filter(makes).flat().find((a) => a.clash);
+      if (hit) refusal = clashRefusal(hit.clash);
     }
-    if (!formats.includes("binary") && !allowDifferent && new Set([...groups.values()].map((g) => g.length)).size > 1) {
+    const marked = refusal ? { refusal } : {};
+    const counted = taken.some((a) => a.builder) ? rustGroups(taken) : groups;
+    if (!formats.includes("binary") && !allowDifferent && new Set([...counted.values()].map((g) => g.length)).size > 1) {
       refuse2(`${key}: its platforms hold different numbers of binaries, which GoReleaser refuses without allow_different_binary_count`);
     }
     for (const group of groups.values()) {
@@ -1610,13 +1841,13 @@ function artifactsOf(cfg, { project, where }) {
         if (new Set(all.map((v) => v.s)).size > 1) refuse2(`${k}: ${JSON.stringify(tpl)} gives ${[...new Set(all.map((v) => v.s))].join(" and ")} for one archive of ${group.length} binaries; GoReleaser takes .Binary of one of them, in no fixed order`);
         return all[0];
       };
-      const over = overrides.find((o) => o.goos && o.formats.length && first.goos.startsWith(o.goos));
-      for (const format of over ? over.formats : formats) {
+      const override = over(first);
+      for (const format of override ? override.formats : formats) {
         if (format === "none") continue;
         if (format === "binary") {
           for (const a of group) {
             const name2 = named(nameT, `${key}.name_template`, a);
-            out.push({ type: "UploadableBinary", goos: a.goos, goarch: a.goarch, ...variantsOf(a), name: name2.s + a.extra.Ext, extra: { ID: id, Format: "binary", Binary: base(a.name) } });
+            out.push({ type: "UploadableBinary", goos: a.goos, goarch: a.goarch, ...variantsOf(a), ...marked, name: name2.s + a.extra.Ext, extra: { ID: id, Format: "binary", Binary: base(a.name) } });
           }
           continue;
         }
@@ -1627,6 +1858,7 @@ function artifactsOf(cfg, { project, where }) {
           goos: first.goos,
           goarch: first.goarch,
           ...variantsOf(first),
+          ...marked,
           name: `${name.s}.${format}`,
           extra: { ID: id, Format: format, WrappedIn: wrap.s, Binaries: group.map((a) => strip ? base(a.name) : a.name) }
         });
@@ -1643,7 +1875,7 @@ function artifactsOf(cfg, { project, where }) {
   out.push({ type: "Checksum", name: checksum.s });
   return out;
 }
-function configModel(cfg, { tag, version, ids, where, projectName }) {
+function configModel(cfg, { tag, version, ids, where, projectName, resolved = false }) {
   if (!cfg || typeof cfg !== "object") refuse2(`${where}: not a mapping`);
   if (cfg.version !== 2) refuse2(`${where}: version ${JSON.stringify(cfg.version ?? null)}; the action reads GoReleaser configurations of version: 2`);
   const project = scalar(cfg.project_name, "project_name") || projectName;
@@ -1652,7 +1884,10 @@ function configModel(cfg, { tag, version, ids, where, projectName }) {
   const at = { src: where, tag, version };
   let artifacts;
   try {
-    artifacts = artifactsOf(cfg, { project, where });
+    artifacts = artifactsOf(cfg, { project, where, resolved, tag, version });
+    const wanted = ids?.length ? new Set(ids) : null;
+    const marked = artifacts.find((a) => a.refusal && (!wanted || wanted.has(a.extra?.ID)));
+    if (marked) refuse2(marked.refusal);
   } catch (err) {
     if (err instanceof RefusedError && !err.message.startsWith(`${where}: `)) err.message = `${where}: ${err.message}`;
     throw err;
@@ -1688,11 +1923,11 @@ async function makeModel({ config, metadata, artifacts, tag: previewTag }, opts)
   if (!metadata) {
     if (!previewTag) throw new Error("makeModel: a tag or the witness");
     const version = previewTag.replace(/^v/, "");
-    const model2 = configModel(cfg, { tag: previewTag, version, ids: opts.ids, where });
+    const model2 = configModel(cfg, { tag: previewTag, version, ids: opts.ids, where, resolved: !!config.resolved });
     return { ...model2, tag: previewTag, version, snapshot: false, commit: "", preview: true };
   }
   const release = releaseOf(metadata, opts);
-  const model = configModel(cfg, { tag: release.tag, version: release.version, ids: opts.ids, where, projectName: metadata.project_name });
+  const model = configModel(cfg, { tag: release.tag, version: release.version, ids: opts.ids, where, projectName: metadata.project_name, resolved: !!config.resolved });
   witness(model, artifacts, { ids: opts.ids, tag: release.tag, version: release.version, where });
   return { ...release, ...model };
 }

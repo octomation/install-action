@@ -239,7 +239,7 @@ test('a release decides nothing outside the names: templates in the other keys a
   await refused(preview(`${CONFIG}\nuniversal_binaries:\n  - ids: [ hello ]\n    replace: '{{ true }}'\n`), /universal_binaries\[0\]\.replace: .* is a template/)
   await refused(preview(CONFIG.replace('checksum:\n', 'checksum:\n  split: true\n')), /checksum\.split: split checksum files/)
   await refused(preview(CONFIG.replace('checksum:\n', 'checksum:\n  disable: true\n')), /checksum\.disable: the installer verifies every download/)
-  await refused(preview(CONFIG.replace('    binary: hello\n', '    binary: hello\n    builder: rust\n')), /^\.goreleaser\.yml: builds\[0\]\.builder: rust; the action reads the builds of Go/)
+  await refused(preview(CONFIG.replace('    binary: hello\n', '    binary: hello\n    builder: zig\n')), /^\.goreleaser\.yml: builds\[0\]\.builder: zig; the action reads the builds of Go and Rust$/)
 })
 
 test('the templates of the five keys: a refused construct names the key, the template and the construct', async () => {

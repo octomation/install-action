@@ -4,7 +4,7 @@
 // metadata.json GoReleaser writes to a local dist directory are the witness
 // render --dist and check compare it with (publish reads no dist: it holds
 // the model against the assets and the checksums of the published
-// release). Both go through choose. See docs/content/model.md for the
+// release). Both go through choose. See docs/content/docs/model.md for the
 // contract.
 
 import { createHash } from 'node:crypto'
@@ -81,7 +81,8 @@ function readJSON(file) {
 
 // readDist reads what GoReleaser wrote to its dist directory: metadata.json
 // and artifacts.json, the witness of the release, and config.yaml, the
-// configuration it ran with, every default applied (null when missing).
+// configuration it ran with, every default applied (null when missing),
+// marked resolved: it holds the values GoReleaser fills in, such as main.
 export function readDist(dir) {
   for (const f of ['metadata.json', 'artifacts.json']) {
     if (!existsSync(join(dir, f))) throw new UsageError(`${join(dir, f)}: not found; is ${dir} the dist directory of a GoReleaser run?`)
@@ -90,7 +91,7 @@ export function readDist(dir) {
   return {
     metadata: readJSON(join(dir, 'metadata.json')),
     artifacts: readJSON(join(dir, 'artifacts.json')),
-    config: existsSync(file) ? { text: readFileSync(file, 'utf8'), file } : null,
+    config: existsSync(file) ? { text: readFileSync(file, 'utf8'), file, resolved: true } : null,
   }
 }
 

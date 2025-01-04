@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
 import { readArtifacts } from '../scripts/artifacts.mjs'
@@ -217,6 +218,38 @@ describe('the installer', { skip }, () => {
     assert.equal(r.status, 0, r.stderr)
     assert.match(r.stderr, /checking GitHub for the latest release/)
   })
+
+  // a Rust release: the model of the real GoReleaser run of
+  // tests/fixtures/matrix/rust, whose two archives are crafted here
+  for (const shell of SHELLS) {
+    test(`${shell.join(' ')}: the installer of a Rust build installs both Macs and nothing else`, async () => {
+      const repo = 'acme/rusty'
+      const files = new Map()
+      const sums = []
+      for (const arch of ['amd64', 'arm64']) {
+        const name = `rusty_1.2.3_darwin-${arch}.tar.gz`
+        const bytes = gzipSync(ustar([{ name: 'rusty', data: `#!/bin/sh\necho rusty 1.2.3 darwin/${arch}\n` }]))
+        files.set(name, bytes)
+        sums.push(`${sha256(bytes)}  ${name}`)
+      }
+      files.set('checksums.txt', Buffer.from(`${sums.join('\n')}\n`))
+      gh.release(repo, 'v1.2.3', files)
+      const script = join(work, `install-rusty-${n++}.sh`)
+      writeFileSync(script, render(await fixtureModel([], fileURLToPath(new URL('./fixtures/matrix/rust/dist', import.meta.url))), { repository: repo, name: 'rusty' }))
+      for (const platform of ['darwin/arm64', 'darwin/amd64']) {
+        const r = await run({ script, shell, platform })
+        assert.equal(r.status, 0, r.stderr)
+        assert.match(r.stderr, new RegExp(`found v1\\.2\\.3 for ${platform}`))
+        assert.deepEqual(r.installed, ['rusty'])
+        // the archive of the machine, not the other one
+        assert.match(readFileSync(join(r.bin, 'rusty'), 'utf8'), new RegExp(`darwin/${platform.split('/')[1]}\\n$`))
+      }
+      const r = await run({ script, shell, platform: 'linux/amd64' })
+      assert.equal(r.status, 1)
+      assert.match(r.stderr, /linux\/amd64 is not supported by acme\/rusty v1\.2\.3; supported: darwin\/amd64 darwin\/arm64/)
+      assert.deepEqual(r.installed, [])
+    })
+  }
 
   // craft publishes octomation/tool v2.0.0 with one linux/amd64 file and
   // returns its installer, rendered from a model of that file

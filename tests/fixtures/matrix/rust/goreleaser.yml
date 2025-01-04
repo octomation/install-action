@@ -1,0 +1,19 @@
+# a Rust build as lifeosm/harness writes it: plain cargo for the two macOS
+# targets, no zig; archives named by os and arch, one checksums file
+version: 2
+project_name: rusty
+builds:
+  - id: rusty
+    builder: rust
+    binary: rusty
+    command: build
+    targets:
+      - aarch64-apple-darwin
+      - x86_64-apple-darwin
+archives:
+  - id: rusty
+    ids: [rusty]
+    formats: [tar.gz]
+    name_template: "{{.ProjectName}}_{{.Version}}_{{.Os}}-{{.Arch}}"
+checksum:
+  name_template: checksums.txt
