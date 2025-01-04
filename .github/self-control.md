@@ -10,7 +10,6 @@ is proven or moved into an issue.
 ### Dependabot updates of Hugs
 
 - [ ] **On the first reader-only Hugs PR** for [HUGS-99](https://github.com/octolab/hugs/issues/99), check that the proposed reader accepts both catalog entries. Expect an open PR with just the bot commit, with `main` unchanged. Investigate any ref write before accepting the PR.
-- [ ] **When adopting a Hugs release with the new wiring check** for [HUGS-99](https://github.com/octolab/hugs/issues/99), remove the disabled `advance` job and run `attach` through the released wrapper. Review the workflow, action pin, npm pin, lockfile and rebuilt distribution together. Run actionlint and the wiring test. If either fails, fix the paired migration before landing it.
 
 ### Dependencies of the site
 
