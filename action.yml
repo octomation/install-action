@@ -22,8 +22,10 @@ branding:
 inputs:
   command:
     description: >-
-      check (in CI and before the tag, on the working copy: what publish
-      would write, refusals and warnings, the axes read from the topics),
+      check (pure, zero-network, in CI and before the tag, on the working copy:
+      reads repository metadata from explicit event-file or repository-file,
+      parses .goreleaser.yml in pure JS without cue, prints what publish would
+      write, refusals and warnings, and the axes read from the topics),
       publish, link (the facts the other channels put into their records
       about this installer, one #InstallRef written to link-file and the
       output link; none for a private repository or a tag the catalog does
@@ -32,23 +34,34 @@ inputs:
       catalog checkout. publish of a tag
       older than the catalog's record writes the file of its version in the
       history only; of the record's tag again, the record and the file
-      anew. check reads PUB_INSTALL with token when token and
-      catalog-repository are given, else it leaves the admission to
-      publish; with catalog-repository it says where the name stands in the
-      catalog's ownership.yml: yours, free, or held by another repository,
-      a refusal.
+      anew. check makes zero network calls, ignores github-token, and rejects
+      catalog-repository, token and dist (PUB_INSTALL admission and
+      ownership.yml are enforced by publish and vet; run install-action
+      verify-dist locally on a snapshot dist to execute version-command).
     required: false
     default: publish
+  event-file:
+    description: >-
+      check only: path to a GitHub Actions event JSON payload containing
+      .repository (such as github.event_path). Mutually exclusive with
+      repository-file; one of the two is required on check, with no implicit
+      fallback to GITHUB_EVENT_PATH.
+    required: false
+  repository-file:
+    description: >-
+      check only: path to a local GitHub repository JSON object. Mutually
+      exclusive with event-file; one of the two is required on check.
+    required: false
   path:
     description: vet. Path to the showcase checkout, relative to the workspace or absolute.
     required: false
     default: .
   token:
     description: >-
-      publish. Token with contents write access to the catalog repository; it also reads PUB_INSTALL, the
-      organization variable that admits publishers to it by their repository
-      id (Variables: read). check uses it, when given, only to read
-      PUB_INSTALL and, when the public file is not readable, ownership.yml.
+      publish only. Token with contents write access to the catalog repository;
+      it also reads PUB_INSTALL, the organization variable that admits
+      publishers to it by their repository id (Variables: read). Rejected on
+      check.
     required: false
   name:
     description: >-
@@ -57,10 +70,10 @@ inputs:
     required: false
   dist:
     description: >-
-      check only: a dist directory of goreleaser release --snapshot, whose
-      archive for the runner's platform runs version-command. publish
-      refuses it since v0.3.1: the model is the one of .goreleaser.yml at
-      the tag, checked against the published release.
+      render only: a dist directory of goreleaser release --snapshot. check
+      refuses dist (run install-action verify-dist locally on a snapshot dist
+      instead); publish refuses it since v0.3.1: the model is the one of
+      .goreleaser.yml at the tag, checked against the published release.
     required: false
   config:
     description: >-
@@ -85,11 +98,11 @@ inputs:
   version-command:
     description: >-
       The command that prints the installed version, one of the binaries and
-      plain arguments, such as "maintainer version". check refuses a command
-      whose output lacks the version, when dist holds an archive for the
-      runner's platform, and warns without one. publish runs no binary of
-      the release: it checks the form and writes the command as given.
-      Empty: no command in the record.
+      plain arguments, such as "maintainer version". check validates the
+      command form against the binaries of .goreleaser.yml without executing
+      any binary; run install-action verify-dist locally on a snapshot dist
+      to execute it. publish runs no binary of the release: it checks the
+      form and writes the command as given. Empty: no command in the record.
     required: false
   notice:
     description: >-
@@ -128,12 +141,13 @@ inputs:
       names it as the showcase of its ref, publish reads its hugs.json and
       refuses a catalog that is not a showcase of the type install of
       contract 1 or later, and claims the installer name in its
-      ownership.yml on the first publication. check: where the name stands
-      in that ownership.yml, and with token, the admission. The action
+      ownership.yml on the first publication. Rejected on check. The action
       names no address: the catalog decides where it serves what.
     required: false
   github-token:
-    description: Token that reads the release; the workflow's own token by default.
+    description: >-
+      Token that reads the release; the workflow's own token by default.
+      Ignored on check (check makes zero network calls).
     required: false
     default: ${{ github.token }}
   dry-run:

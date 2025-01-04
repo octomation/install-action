@@ -13,8 +13,6 @@ on:
         description: The ref to check, e.g. refs/tags/v0.1.0.
         type: string
         required: true
-  schedule:
-    - cron: 0 7 1 * * # at 07:00 on day-of-month 1, UTC
   workflow_dispatch:
     inputs:
       reason:

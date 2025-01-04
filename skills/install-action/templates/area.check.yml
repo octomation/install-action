@@ -4,6 +4,6 @@
         uses: __PIN__
         with:
           command: check
-          catalog-repository: __CATALOG__
+          event-file: ${{ github.event_path }}
 __INPUTS_CHECK__
       # /hub:check:__CHANNEL__

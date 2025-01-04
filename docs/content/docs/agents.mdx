@@ -21,7 +21,7 @@ The bundled skill wires `.github/workflows/cd.hub.yml`, the `hub-check` job in C
 <Pinned>
 
 ```sh
-npx --yes github:octomation/install-action#vX.Y.Z preview --path .
+gh api repos/<owner>/<repo> | npx --yes github:octomation/install-action#vX.Y.Z preview --path . --repository-file -
 ```
 
 </Pinned>

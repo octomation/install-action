@@ -600,68 +600,29 @@ test('a broken PUB_INSTALL, or one of the old form, refuses with a fixed message
   assert.equal(gh.commits.length, 1)
 })
 
-test('the check of a publisher with the catalog token asks what publish would: the gate by the id, the holder of the name by ownership.yml', async () => {
+test('preview is pure zero-network and rejects catalog, token and dist; publish enforces PUB_INSTALL and ownership.yml', async () => {
   const { preview } = await import('../scripts/preview.mjs')
   const wc = scratch('wc-')
   writeFileSync(join(wc, 'README.md'), README)
   writeFileSync(join(wc, '.goreleaser.yml'), CONFIG)
-  // no public file: ownership.yml comes through the API
-  const offline = async () => ({ ok: false, status: 404 })
-  const said = []
-  // the catalog itself answers the early check, which tells a missing file
-  // from one it cannot read (publish never reads it: the fake refuses it)
-  const clients = gh.clients()
-  const catalogClient = { ...clients.catalogClient, rest: async (m, p) => (p === `/repos/${CATALOG}` ? { full_name: CATALOG } : clients.catalogClient.rest(m, p)) }
-  const warned = []
-  const check = (o = {}, d = {}) => preview({ path: wc, repository: SOURCE, ids: ['hello'], catalog: CATALOG, token: 'catalog-token', ...o }, { ...clients, catalogClient, fetch: offline, cue: realCue, log: (m) => said.push(m), warn: (m, opt) => opt?.title === 'ownership.yml' && warned.push([m, opt.title]), ...d })
-  assert.deepEqual((await check()).problems, [])
-  gh.variables = [gateVariable({ [SOURCE_ID]: 'octolab/old-name' })]
-  let r = await check()
-  assert.deepEqual(r.problems, [])
-  assert.ok(r.warnings.some((w) => w.startsWith(`PUB_INSTALL admits repository ${SOURCE_ID} under another owner/repo than octomation/hello`)))
-  gh.variables = [gateVariable({ 5: 'octolab/other' })]
-  r = await check()
-  assert.equal(r.problems.length, 1)
-  assert.match(r.problems[0], new RegExp(`^example/install does not admit octomation/hello \\(repository ${SOURCE_ID}\\)`))
-  gh.variables = [gateVariable()]
-  // free: the first publication claims it
-  said.length = 0
-  assert.deepEqual((await check()).problems, [])
-  assert.ok(said.includes('ownership.yml: hello: free, claimed by the first publication; a maintainer can reserve it now'), said.join('\n'))
-  // yours
-  gh.push({ 'ownership.yml': `hello: {"${SOURCE_ID}": "octolab/old-name"}\n` }, 'a maintainer reserves hello')
-  said.length = 0
-  assert.deepEqual((await check()).problems, [])
-  assert.ok(said.includes('ownership.yml: hello: yours'))
-  // held by another repository: refused, whatever the records say
-  gh.push({ 'ownership.yml': 'hello: {"5": "octolab/other"}\n' }, 'another repository holds hello')
-  r = await check()
-  assert.deepEqual(r.problems, ['hello: held by octolab/other (repository 5)'])
-  // the public file is read first, without a token
-  const asked = []
-  const pub = async (url) => (asked.push(url), { ok: true, status: 200, text: async () => `hello: {"${SOURCE_ID}": "${SOURCE}"}\n` })
-  said.length = 0
-  assert.deepEqual((await check({}, { fetch: pub })).problems, [])
-  assert.deepEqual(asked, [`https://raw.githubusercontent.com/${CATALOG}/HEAD/ownership.yml`])
-  assert.ok(said.includes('ownership.yml: hello: yours'))
-  // a file that does not parse refuses; one that cannot be read is said
-  gh.push({ 'ownership.yml': 'hello: 5\n' }, 'a broken line')
-  assert.deepEqual((await check()).problems, ['ownership.yml:1: expected <name>: {"<repository id>": "owner/repo"}'])
-  // no file in a readable catalog: missing; a catalog it cannot read:
-  // unreadable; each a warning titled ownership.yml, never a silent pass
-  gh.push({ 'ownership.yml': null }, 'no file')
-  warned.length = 0
-  r = await check()
-  assert.deepEqual(r.problems, [])
-  assert.deepEqual(warned, [[`${CATALOG}: ownership.yml is missing; every showcase holds its names in it`, 'ownership.yml']])
-  assert.ok(r.warnings.includes(`${CATALOG}: ownership.yml is missing; every showcase holds its names in it`))
-  warned.length = 0
-  assert.deepEqual((await check({}, { catalogClient: clients.catalogClient })).problems, [])
-  assert.deepEqual(warned, [[`not checked: ownership.yml of ${CATALOG} is not readable`, 'ownership.yml']])
-  gh.violations.length = 0
-  // without the catalog token the early check still runs, with the github-token
-  gh.push({ 'ownership.yml': 'hello: {"5": "octolab/other"}\n' }, 'held again')
-  assert.deepEqual((await check({ token: undefined })).problems, ['hello: held by octolab/other (repository 5)'])
+  const repo = gh.repos.get(SOURCE.toLowerCase())
+  const base = { path: wc, repo, ids: ['hello'] }
+  assert.deepEqual((await preview(base, { log: () => {}, warn: () => {} })).problems, [])
+  await assert.rejects(preview({ ...base, catalog: CATALOG }), (err) => err instanceof UsageError && /catalog-repository is not taken by check/.test(err.message))
+  await assert.rejects(preview({ ...base, token: 'catalog-token' }), (err) => err instanceof UsageError && /token is not taken by check/.test(err.message))
+  await assert.rejects(preview({ ...base, dist: DIST }), (err) => err instanceof UsageError && /verify-dist/.test(err.message))
+
+  // Empty PUB_INSTALL fails closed naming destination, variable, caller ID, and exact owner command
+  gh.variables = [gateVariable({})]
+  await assert.rejects(
+    run(),
+    (err) =>
+      err instanceof RefusedError &&
+      new RegExp(
+        `^example/install does not admit octomation/hello \\(repository ${SOURCE_ID}\\)\\. The owner of example admits it: .*gh api -X PATCH orgs/example/actions/variables/PUB_INSTALL .*Then run the job again\\.$`,
+      ).test(err.message),
+  )
+  assert.equal(gh.commits.length, 1)
 })
 
 test('the gate reads the pages of the variables with the catalog token until it finds PUB_INSTALL', async () => {
@@ -1032,16 +993,39 @@ test('the line of this repository: an unreadable record is replaced, and a label
   assert.ok(!logs.some((l) => l.includes('ownership.yml')))
 })
 
-test('a label written again alone is a commit with the history of the tag', async () => {
+test('a label written again alone is a commit on same-tag replay and on history replay; unchanged replay writes no commit', async () => {
   await run()
-  gh.push({ 'ownership.yml': `hello: {"${SOURCE_ID}": "octolab/old-name"}\n` }, 'an old label')
-  // an older tag: the record stays, its history file and the line are written
+  // same-tag replay with stale ownership.yml label alone (record, script, history unchanged)
+  gh.push({ 'ownership.yml': `hello: {"${SOURCE_ID}": "octolab/old-name"}\n` }, 'an old label before same-tag replay')
+  const beforeSame = gh.commits.length
+  logs.length = 0
+  const replayed = await run()
+  assert.equal(replayed.decision, 'publish')
+  assert.equal(replayed.changed, true)
+  assert.equal(gh.commits.length, beforeSame + 1)
+  assert.equal(gh.file('ownership.yml'), `hello: {"${SOURCE_ID}": "${SOURCE}"}\n`)
+  assert.ok(logs.some((l) => l.startsWith('notice: ownership.yml: the line of hello names octolab/old-name')))
+  // subsequent unchanged same-tag replay writes no commit
+  const unchanged = await run()
+  assert.equal(unchanged.decision, 'unchanged')
+  assert.equal(unchanged.changed, false)
+  assert.equal(gh.commits.length, beforeSame + 1)
+
+  // older-tag history replay with stale ownership.yml label
+  gh.push({ 'ownership.yml': `hello: {"${SOURCE_ID}": "octolab/old-name"}\n` }, 'an old label before history replay')
   gh.release(SOURCE, 'v1.0.0', retagged('v1.0.0'))
   logs.length = 0
   const out = await run({ tag: 'v1.0.0' })
   assert.equal(out.decision, 'history')
+  assert.equal(out.changed, true)
   assert.equal(gh.file('ownership.yml'), `hello: {"${SOURCE_ID}": "${SOURCE}"}\n`)
   assert.ok(logs.some((l) => l.startsWith('notice: ownership.yml: the line of hello names octolab/old-name')))
+  // subsequent unchanged older-tag history replay writes no commit
+  const commitsAfterHistory = gh.commits.length
+  const historyAgain = await run({ tag: 'v1.0.0' })
+  assert.equal(historyAgain.decision, 'history')
+  assert.equal(historyAgain.changed, false)
+  assert.equal(gh.commits.length, commitsAfterHistory)
 })
 
 test('ownership.yml is read again on every attempt: a claim meanwhile refuses', async () => {

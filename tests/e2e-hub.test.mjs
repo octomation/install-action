@@ -211,14 +211,18 @@ function workingCopy() {
   cpSync(join(WITNESSES, 'maintainer', 'config.yaml'), join(d, '.goreleaser.yml'))
   return d
 }
-function offlineFile(overlay) {
-  const d = scratch('offline-')
-  const file = join(d, 'offline.json')
-  writeFileSync(file, JSON.stringify({ snapshots: SNAPSHOTS, witnesses: WITNESSES, overlay, catalog: CATALOG, out: join(d, 'out'), gate: GATE }))
+// repoFile writes a local repository JSON file from the maintainer snapshot,
+// optionally applying a topic overlay.
+function repoFile(overlay) {
+  const base = json(join(SNAPSHOTS, 'octomation__maintainer', 'repo.json'))
+  const add = overlay?.projects?.['octomation/maintainer']?.add_topics || []
+  const repo = { ...base, topics: [...new Set([...(base.topics || []), ...add])] }
+  const file = join(scratch('repo-'), 'repo.json')
+  writeFileSync(file, JSON.stringify(repo))
   return file
 }
 const previewOf = (args, overlay) =>
-  spawnSync(process.execPath, [BIN, 'preview', '--repository', 'octomation/maintainer', ...args], { env: { PATH: process.env.PATH, INSTALL_ACTION_OFFLINE: offlineFile(overlay) }, encoding: 'utf8' })
+  spawnSync(process.execPath, [BIN, 'preview', '--repository-file', repoFile(overlay), ...args], { env: { PATH: process.env.PATH }, encoding: 'utf8' })
 
 test('check of the working copy of maintainer prints the preview and the warnings', () => {
   const wc = workingCopy()
@@ -238,7 +242,6 @@ test('check of the working copy of maintainer prints the preview and the warning
     'axis theme: —',
     'axis family: —',
     'axis status: active',
-    'ownership.yml is not checked: no catalog-repository',
   ])
   // the target topics: the preview is the example's, but the release
   r = previewOf(['--path', wc], OVERLAY)
@@ -250,51 +253,48 @@ test('check of the working copy of maintainer prints the preview and the warning
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stderr, /^axis theme: dev-tools\nnote: theme dev-tools is not one of the values in use/m)
   assert.doesNotMatch(r.stderr, /warning: project\.theme/)
-  // a version-command with no dist is not checked: a warning
+  // a valid version-command validates syntax without executing a binary
   r = previewOf(['--path', wc, '--version-command', 'maintainer version'], OVERLAY)
   assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stderr, /version-command "maintainer version" is not checked: no dist/)
+  assert.match(r.stderr, /note: version-command "maintainer version" matches the binaries; run install-action verify-dist locally on a snapshot dist to execute it/)
+  assert.doesNotMatch(r.stderr, /warning: version-command/)
   assert.equal(JSON.parse(r.stdout).version_command, 'maintainer version')
 })
 
-test('preview --catalog-repository says where the name stands in ownership.yml, and never passes a file it cannot read', () => {
+test('preview rejects --catalog-repository and --dist as usage errors', () => {
   const wc = workingCopy()
-  // without the catalog: said, never silent
-  let r = previewOf(['--path', wc], null)
-  assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stderr, /^ownership\.yml is not checked: no catalog-repository$/m)
-  // offline, the catalog is not reachable: said, not a refusal
-  r = previewOf(['--path', wc, '--catalog-repository', CATALOG], null)
-  assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stderr, new RegExp(`^warning: not checked: ownership\\.yml of ${CATALOG} is not readable$`, 'm'))
-  assert.doesNotMatch(r.stderr, /no catalog-repository/)
-  r = previewOf(['--path', wc, '--catalog-repository', 'octolab'], null)
+  let r = previewOf(['--path', wc, '--catalog-repository', CATALOG], null)
   assert.equal(r.status, 2)
-  assert.match(r.stderr, /^--catalog-repository octolab is not owner\/name$/m)
+  assert.match(r.stderr, /--catalog-repository is not taken by preview/)
+  r = previewOf(['--path', wc, '--dist', join(WITNESSES, 'maintainer')], null)
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /--dist is gone from preview; use install-action verify-dist instead/)
 })
 
-test('check with dist: the model of the working copy, dist for version-command only, a stale dist warned', () => {
+test('verify-dist checks a local snapshot dist against the working copy and runs version-command; preview validates kind and since without dist', () => {
   const dist = join(WITNESSES, 'maintainer')
   const wc = workingCopy()
   // dist of the same configuration: no warning about it; no archive in it
-  let r = previewOf(['--path', wc, '--dist', dist, '--version-command', 'maintainer version'], OVERLAY)
+  let r = spawnSync(process.execPath, [BIN, 'verify-dist', '--path', wc, '--dist', dist, '--version-command', 'maintainer version'], { env: { PATH: process.env.PATH }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.doesNotMatch(r.stderr, /is stale/)
   assert.match(r.stderr, /version-command "maintainer version" is not checked: .* has no archive for the platform of the runner/)
-  // the working copy changed after the dist: the preview is of the working copy
+  // the working copy changed after the dist: stale warning
   const config = join(wc, '.goreleaser.yml')
   writeFileSync(config, readFileSync(config, 'utf8').replace('algorithm: sha256', 'algorithm: sha512'))
-  r = previewOf(['--path', wc, '--dist', dist], OVERLAY)
+  r = spawnSync(process.execPath, [BIN, 'verify-dist', '--path', wc, '--dist', dist], { env: { PATH: process.env.PATH }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stderr, /is stale: what GoReleaser built there is not what .*\.goreleaser\.yml makes; run goreleaser release --snapshot --clean again/)
+  // preview reads the working copy directly
+  r = previewOf(['--path', wc], OVERLAY)
+  assert.equal(r.status, 0, r.stderr)
   assert.equal(JSON.parse(r.stdout).checksum, 'sha512')
-  // the fact of the channel is the working copy's too: its service block
-  // gone, kind--service is refused though the old dist has one
+  // the fact of the channel is the working copy's: service block gone -> kind--service refused
   const wc2 = workingCopy()
   const c2 = join(wc2, '.goreleaser.yml')
   writeFileSync(c2, readFileSync(c2, 'utf8').replace(/^ {4}service: \|\n(?: {6}.*\n)+/m, ''))
   assert.doesNotMatch(readFileSync(c2, 'utf8'), /^ {4}service:/m)
-  r = previewOf(['--path', wc2, '--dist', dist], OVERLAY)
+  r = previewOf(['--path', wc2], OVERLAY)
   assert.equal(r.status, 1)
   assert.match(r.stderr, /^refused: the repository declares kind--service, but the GoReleaser configuration has no service block in brews$/m)
   // since must be a release tag
@@ -392,34 +392,29 @@ test('the action without the network: publish, link, check and link --hub from i
   assert.equal(hub.status, 0, hub.stderr)
   assert.deepStrictEqual(JSON.parse(hub.stdout), { 325270885: { ...link, since: 'v0.6.2' } })
   assert.equal(spawnSync(process.execPath, [BIN, 'link', '--hub', out], { env: { PATH: process.env.PATH }, encoding: 'utf8' }).status, 2)
-  // check on the working copy: no address to name
+  // check on the working copy: pure zero-network from event-file, no address to name
+  const eventFile = join(d, 'event.json')
+  writeFileSync(eventFile, JSON.stringify({ repository: json(repoFile(OVERLAY)) }))
   const checkOutputs = join(d, 'check-outputs')
-  r = run({ command: 'check' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: checkOutputs })
+  r = run({ command: 'check', 'event-file': eventFile }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: checkOutputs })
   assert.equal(r.status, 0, r.stdout)
   assert.match(readFileSync(checkOutputs, 'utf8'), /^decision=pass\nchanged=false\n/)
   assert.match(r.stdout, /^preview of maintainer, as the catalog would get it without the release:\n\{/m)
   assert.doesNotMatch(r.stdout, /"link"|curl -sSf/)
-  // with the catalog: where the name stands in its ownership.yml
-  r = run({ command: 'check', token: 't', 'catalog-repository': CATALOG }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
-  assert.equal(r.status, 0, r.stdout)
-  assert.match(r.stdout, /^ownership\.yml: maintainer: yours$/m)
-  // no file in the catalog: a warning titled ownership.yml, in Needs attention
-  const owned = readFileSync(join(out, 'ownership.yml'))
-  rmSync(join(out, 'ownership.yml'))
-  const summary = join(d, 'check-summary')
-  r = run({ command: 'check', token: 't', 'catalog-repository': CATALOG }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_STEP_SUMMARY: summary })
-  assert.equal(r.status, 0, r.stdout)
-  assert.match(r.stdout, /^::warning title=ownership\.yml::octolab\/install: ownership\.yml is missing; every showcase holds its names in it$/m)
-  assert.match(readFileSync(summary, 'utf8'), /Needs attention[\s\S]*ownership\.yml is missing/)
-  writeFileSync(join(out, 'ownership.yml'), owned)
+  // foreign inputs on check exit 2
+  r = run({ command: 'check', 'event-file': eventFile, token: 't', 'catalog-repository': CATALOG }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
+  assert.equal(r.status, 2, r.stdout)
+  assert.match(r.stdout, /check does not take the input\(s\): catalog-repository, token/)
   // a refusal fails the step and says refuse
   const refused = join(d, 'refused-outputs')
-  r = run({ command: 'check', 'version-command': 'sh -c id' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: refused })
+  r = run({ command: 'check', 'event-file': eventFile, 'version-command': 'sh -c id' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_OUTPUT: refused })
   assert.equal(r.status, 1, r.stdout)
   assert.match(readFileSync(refused, 'utf8'), /^decision=refuse\nchanged=false\n/)
-  // check is of the repository the workflow runs in: its id, as publish checks it;
-  // the input repository is render's
-  r = run({ command: 'check', repository: 'octopot/indexit' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '42' })
+  // check cross-checks GITHUB_REPOSITORY_ID against the event payload; input repository is foreign on check
+  r = run({ command: 'check', 'event-file': eventFile }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '42' })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /::error::octomation\/maintainer has id 325270885, but the workflow runs in repository 42/)
+  assert.match(r.stdout, /octomation\/maintainer has id 325270885, but the workflow runs in repository 42/)
+  r = run({ command: 'check', 'event-file': eventFile, repository: 'octopot/indexit' }, { GITHUB_WORKSPACE: workingCopy(), GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885' })
+  assert.equal(r.status, 2)
+  assert.match(r.stdout, /check does not take the input\(s\): repository/)
 })

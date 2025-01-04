@@ -169,33 +169,49 @@ and no organization variable, and names no address. [The check](/reference/#the-
 
 ```bash
 GITHUB_TOKEN="$(gh auth token)" \
-  npx --yes github:octomation/install-action#v0.5.1 check --root .
+  npx --yes github:octomation/install-action#v0.6.0 check --root .
 ```
 
 ## Preview a project
 
 ```text
-install-action preview [--path DIR] [--repository OWNER/NAME] [--name NAME]
-                       [--config PATH] [--dist DIR] [--ids ID,...] [--since TAG]
+install-action preview (--event-file FILE|- | --repository-file FILE|-)
+                       [--path DIR] [--repository OWNER/NAME] [--name NAME]
+                       [--config PATH] [--ids ID,...] [--since TAG]
                        [--version-command CMD] [--notice TEXT]
 ```
 
-is the action’s `command: check` on a working copy, before the tag: it
-reads `README.md`, `docs/public/icon.svg` and the GoReleaser configuration
-at `DIR` (`.` by default) and what GitHub says about the repository, and
-prints the record the catalog would get without the fields of the release,
-a line per axis, `axis <axis>: <value>` (`—` when there is none, and a
-note for a value no project uses yet), and its warnings.
+is the action’s pure, zero-network `command: check` on a working copy,
+before the tag: it reads repository metadata from `--event-file` (a GitHub
+Actions event payload with `.repository`) or `--repository-file` (a bare
+GitHub repository JSON object; pass `-` for stdin), reads `README.md`,
+`docs/public/icon.svg`, `.github/hugs.json` and the GoReleaser
+configuration at `DIR` (`.` by default) in pure JS without `cue` or network
+calls, and prints the record the catalog would get without the fields of
+the release, a line per axis, `axis <axis>: <value>` (`—` when there is
+none, and a note for a value no project uses yet), and its warnings.
 [The hubs](/hubs/#three-commands) has what it refuses.
 
 ```bash
-npx -y github:octomation/install-action#v0.5.1 preview --path .
+gh api repos/<owner>/<repo> | npx -y github:octomation/install-action#v0.6.0 preview --path . --repository-file -
 ```
 
-With `--version-command`, add `--dist dist` after
-`goreleaser release --snapshot --clean`: the command runs on the
-snapshot’s archive for this machine. It is the only place it runs before a
-release.
+## Verify a local snapshot dist
+
+```text
+install-action verify-dist --dist DIR [--path DIR] [--config PATH]
+                           [--ids ID,...] [--version-command CMD]
+```
+
+checks a local GoReleaser snapshot `dist` directory after
+`goreleaser release --snapshot --clean` against the working copy’s
+GoReleaser configuration and, when `--version-command` is given, unpacks
+the archive for this machine and verifies that the command prints the
+snapshot’s version.
+
+```bash
+npx -y github:octomation/install-action#v0.6.0 verify-dist --dist dist --path . --version-command "<binary> version"
+```
 
 ## Links for the other hubs
 
@@ -222,7 +238,7 @@ tag), and a line `notice: …` names the others.
 [The link](/reference/#the-link) has the fields.
 
 ```bash
-npx -y github:octomation/install-action#v0.5.1 link --hub . --catalog-repository example/install
+npx -y github:octomation/install-action#v0.6.0 link --hub . --catalog-repository example/install
 ```
 
 ## Exit codes

@@ -6,7 +6,7 @@ description: Every input and output of the action, the commands check, link, pub
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/install-action@v0.5.1
+- uses: octomation/install-action@v0.6.0
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: example/install
@@ -16,7 +16,7 @@ description: Every input and output of the action, the commands check, link, pub
 
 | `command` | What it does |
 |:--|:--|
-| `check` | before the tag, on the working copy: prints the record the catalog would get, without the release fields, the axes and its warnings; with `catalog-repository`, says where the name stands in the catalog's `ownership.yml`; refuses what would be wrong at the release |
+| `check` | pure, zero-network, before the tag, on the working copy: reads repository metadata from `event-file` or `repository-file`, parses `.goreleaser.yml` in pure JS without `cue`, prints the record the catalog would get without the release fields, the axes and its warnings; refuses what would be wrong at the release |
 | `vet` | validates the records under `path` without publishing |
 | `publish`, the default | publishes the installer of the release of the tag, its record, the project's icon and the file of the version to the catalog; an older tag only lists its version in the history |
 | `link` | prints the link the other hubs put into their records about this installer, one `#InstallRef`, and writes it to `link-file`; no link for a private repository or a tag the catalog does not install |
@@ -62,21 +62,23 @@ has an example.
 | Input | Default | |
 |:------|:--------|:--|
 | `command` | `publish` | `check`, `publish`, `link`, or `render` to write the installer to a file on the runner. Use `vet` to check a showcase checkout |
+| `event-file` | | `check` only: path to a GitHub Actions event JSON payload containing `.repository` (such as `${{ github.event_path }}`); mutually exclusive with `repository-file`, one required on `check`, no implicit fallback to `GITHUB_EVENT_PATH` |
+| `repository-file` | | `check` only: path to a local GitHub repository JSON object; mutually exclusive with `event-file`, one required on `check` |
 | `path` | `.` | `vet` only. The root of the showcase to check. The check reads local records and writes nothing |
-| `token` | | publish: a token with contents write access to the catalog; it also reads `PUB_INSTALL`, the variable that admits publishers to it by their repository id (Variables: read). check: when given with `catalog-repository`, only to read `PUB_INSTALL`, and `ownership.yml` when the public file is not readable |
+| `token` | | publish only: a token with contents write access to the catalog; it also reads `PUB_INSTALL`, the variable that admits publishers to it by their repository id (Variables: read). Rejected on `check` |
 | `name` | repository name | the installer’s name, its directory `catalog/<name>/`: kebab-case, at most 64 characters |
 | `config` | | the path of the GoReleaser configuration in the repository, when it is not `.goreleaser.yml`, `.goreleaser.yaml`, `goreleaser.yml` or `goreleaser.yaml` |
 | `ids` | | comma-separated archive ids, when the release has two archives for one platform |
 | `since` | | the oldest release the installer installs, `vX.Y.Z`: the project’s word that every release from it to the tag has the layout of the tag; empty: see [since](/publish/#since-how-far-back-an-installer-goes); `link` gives no `since` without it |
-| `version-command` | | the command that prints the installed version: one of the binaries and plain arguments, `maintainer version`; check runs it on a snapshot build in `dist`; publish checks its form only and writes it as given |
+| `version-command` | | the command that prints the installed version: one of the binaries and plain arguments, `maintainer version`; `check` validates its syntax against the binaries of `.goreleaser.yml` without executing any binary (use `install-action verify-dist` locally on a snapshot `dist`); `publish` checks its form only and writes it as given |
 | `notice` | | one line the catalog shows by the install command, at most 200 characters |
 | `tag` | | publish, link and render: the released tag, `vX.Y.Z`, of a published release; empty: the latest stable release of the repository (published, neither a draft nor a prerelease), read through the API |
 | `links` | | publish: the links of the link steps of the release, a JSON array of `#Neighbor`, the output `links` of the job `links` of `cd.hub.yml` (`jq -s '.' .hub-links/*.json`); the record keeps them as `neighbors` by the rule of [the hubs](/hubs/#links-and-neighbors); empty: `neighbors: []` |
 | `link-file` | | link: the file the link is written to, `.hub-links/<channel>.json`, such as `.hub-links/install.json`; no link, no file |
-| `dist` | | check only: the dist directory of `goreleaser release --snapshot`, whose archive for the runner runs `version-command`; render: a dist directory to render from. publish refuses it |
-| `repository` | `github.repository` | render: the repository of the release |
-| `catalog-repository` | | publish and link: the catalog, `owner/name`; required. link names it as the `showcase` of its ref; publish reads its `hugs.json` first and claims the name in its `ownership.yml`. check: the catalog whose `ownership.yml` it reads, and with `token`, whose admission |
-| `github-token` | `github.token` | a token that reads the release, the configuration and the repository |
+| `dist` | | render only: a dist directory to render from. `check` refuses it (use `install-action verify-dist` locally on a snapshot `dist`); `publish` refuses it since v0.3.1 |
+| `repository` | `github.repository` | render: the repository of the release. Rejected on `check` |
+| `catalog-repository` | | publish and link: the catalog, `owner/name`; required. link names it as the `showcase` of its ref; publish reads its `hugs.json` first and claims the name in its `ownership.yml`. Rejected on `check` |
+| `github-token` | `github.token` | a token that reads the release, the configuration and the repository; ignored on `check` |
 | `dry-run` | `false` | publish: decide and log the installer, write nothing |
 
 ## Outputs
@@ -114,7 +116,7 @@ Use the outputs in a later step:
 ```yaml
 - name: Publish the installer
   id: install
-  uses: octomation/install-action@v0.5.1
+  uses: octomation/install-action@v0.6.0
   with:
     token: ${{ steps.catalog.outputs.token }}
     catalog-repository: example/install

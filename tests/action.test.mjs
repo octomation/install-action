@@ -201,8 +201,28 @@ test('a notice that only informs stays out of the summary block', async () => {
 })
 
 test('a command with no table of its own writes the block of its warnings alone', async () => {
-  // check: the version command is not run without a dist
-  const r = await action({ command: 'check', ids: 'hello', 'version-command': 'hello --version' })
+  const dir = scratch('check-warn-')
+  const repoFile = join(dir, 'repo.json')
+  writeFileSync(
+    repoFile,
+    JSON.stringify({
+      id: SOURCE_ID,
+      full_name: SOURCE,
+      description: '👋 Says hello from the command line',
+      homepage: 'https://hello.octolab.org/',
+      topics: ['cli', 'kind--cli', 'theme--dev-workflow'],
+      license: { spdx_id: 'MIT' },
+      is_template: false,
+      archived: false,
+      fork: false,
+    }),
+  )
+  // PROJECT has .goreleaser.yml and README.md but no docs/public/icon.svg -> card warning
+  const r = await action(
+    { command: 'check', 'repository-file': repoFile, ids: 'hello', tag: '', 'catalog-repository': '' },
+    { GITHUB_WORKSPACE: PROJECT },
+  )
+  assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.match(r.stdout, /^::warning title=install-action::/m, r.stdout)
   assert.match(r.summary, /^### Needs attention\n\n- \*\*install-action\*\*: /)
 })

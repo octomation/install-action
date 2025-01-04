@@ -17,6 +17,7 @@ import { RefusedError, UsageError } from './artifacts.mjs'
 import { collector, TITLE } from './attention.mjs'
 import { checkCatalog } from './check.mjs'
 import { renderCommand, splitIds } from './cli.mjs'
+import { EventInputError } from './event.mjs'
 import { client } from './github.mjs'
 import { REPOSITORY } from './installer.mjs'
 import { link } from './link.mjs'
@@ -75,6 +76,16 @@ const boolean = (name, env) => {
 // the latest stable release of the repository, read through the API.
 const tagOf = (env) => input('tag', env)
 
+// Inputs a command does not take: given, they are a usage error (exit 2).
+// github-token is omitted from check because action.yml defaults it to
+// github.token; check ignores it and makes zero network calls.
+const FOREIGN = {
+  check: ['catalog-repository', 'token', 'tag', 'dry-run', 'links', 'link-file', 'repository', 'dist'],
+  publish: ['event-file', 'repository-file'],
+  link: ['event-file', 'repository-file'],
+  render: ['event-file', 'repository-file'],
+}
+
 export async function main(env = process.env, deps = {}) {
   const command = input('command', env) || 'publish'
   const workspace = env.GITHUB_WORKSPACE || process.cwd()
@@ -92,11 +103,20 @@ export async function main(env = process.env, deps = {}) {
       writeAttention(env, notes)
       return 0
     }
-    const offline = fromEnv(env)
-    if (offline) {
-      // no network: the public ownership.yml is not fetched, the catalog client answers it
-      deps = { sourceClient: offline.sourceClient, catalogClient: offline.catalogClient, fetch: async () => ({ ok: false, status: 503 }), ...deps }
-      console.log(`offline: the API from ${offline.config.snapshots}, the catalog written to ${offline.config.out}`)
+    if (FOREIGN[command]) {
+      const foreign = FOREIGN[command].filter((n) => input(n, env) && !(n === 'dry-run' && input(n, env) === 'false'))
+      if (foreign.length) {
+        const hint = command === 'check' && foreign.includes('dist') ? '; run install-action verify-dist locally on a snapshot dist instead' : ''
+        throw new UsageError(`${command} does not take the input(s): ${foreign.join(', ')}${hint}`)
+      }
+    }
+    if (command !== 'check') {
+      const offline = fromEnv(env)
+      if (offline) {
+        // no network: the public ownership.yml is not fetched, the catalog client answers it
+        deps = { sourceClient: offline.sourceClient, catalogClient: offline.catalogClient, fetch: async () => ({ ok: false, status: 503 }), ...deps }
+        console.log(`offline: the API from ${offline.config.snapshots}, the catalog written to ${offline.config.out}`)
+      }
     }
     switch (command) {
       case 'publish': {
@@ -164,20 +184,17 @@ export async function main(env = process.env, deps = {}) {
         const r = await preview(
           {
             path: workspace,
-            // the repository the workflow runs in, its id checked as publish
-            // checks it; the input repository is render's only
-            repository: env.GITHUB_REPOSITORY,
-            repositoryId: env.GITHUB_REPOSITORY_ID,
+            eventFile: input('event-file', env),
+            repositoryFile: input('repository-file', env),
+            // identity cross-checks against the workflow environment
+            repository: env.GITHUB_REPOSITORY || undefined,
+            repositoryId: env.GITHUB_REPOSITORY_ID || undefined,
             name: input('name', env),
             config: input('config', env),
-            dist: at(input('dist', env)),
             ids: splitIds(input('ids', env)),
             since: input('since', env),
             versionCommand: input('version-command', env),
             notice: input('notice', env),
-            catalog: input('catalog-repository', env),
-            token: input('token', env),
-            githubToken: input('github-token', env),
           },
           deps,
         )
@@ -237,7 +254,7 @@ export async function main(env = process.env, deps = {}) {
     if (command === 'vet') writeOutputs({ decision: 'refuse', changed: false }, env)
     console.log(`::error::${escape(err.message)}`)
     writeAttention(env, notes)
-    return err instanceof UsageError ? 2 : 1
+    return err instanceof UsageError || err instanceof EventInputError ? 2 : 1
   }
 }
 

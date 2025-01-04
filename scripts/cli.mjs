@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs'
 
 import { readDist, RefusedError, UsageError } from './artifacts.mjs'
 import { checkCatalog } from './check.mjs'
+import { EventInputError } from './event.mjs'
 import { fromEnv } from './offline.mjs'
 import { preview } from './preview.mjs'
 import { GORELEASER, makeModel } from './config.mjs'
@@ -21,15 +22,18 @@ import { checkShowcase, hubLinks, link } from './link.mjs'
 import { sourceConfig, sourceRelease } from './publish.mjs'
 import { verifyPublished } from './published.mjs'
 import { compareVersions, parseVersion } from './record.mjs'
+import { verifyDist } from './version.mjs'
 
 export const USAGE = `usage: install-action render [--dist DIR | --release TAG [--config PATH] | --config FILE --tag TAG]
                              [--repository OWNER/NAME] [--name NAME] [--ids ID,...]
                              [--since TAG] [--output FILE]
        install-action check [--root DIR]
-       install-action preview [--path DIR] [--repository OWNER/NAME] [--name NAME]
-                              [--config PATH] [--dist DIR] [--ids ID,...] [--since TAG]
+       install-action preview (--event-file FILE|- | --repository-file FILE|-)
+                              [--path DIR] [--repository OWNER/NAME] [--name NAME]
+                              [--config PATH] [--ids ID,...] [--since TAG]
                               [--version-command CMD] [--notice TEXT]
-                              [--catalog-repository OWNER/NAME]
+       install-action verify-dist --dist DIR [--path DIR] [--config PATH]
+                                  [--ids ID,...] [--version-command CMD]
        install-action link --catalog-repository OWNER/NAME [--tag TAG] [--repository OWNER/NAME]
                            [--name NAME] [--since TAG] [--config PATH] [--ids ID,...]
                            [--output FILE]
@@ -70,18 +74,24 @@ only publish reads it, and the gate never reads ownership.yml. Each problem is
 one line on stderr, each warning a line "warning: ..."; exit 1 when there
 is a problem.
 
-preview is the check of a publisher before its tag, the action's command:
-check: it reads README.md, docs/public/icon.svg and the GoReleaser
-configuration of the working copy at DIR (default .) and what GitHub says
-about the repository (GITHUB_TOKEN, if set), prints the record the catalog
-would get without the fields of the release, and the warnings; exit 1 on a
-form error of the card, a kind against the service block of brews, a
-configuration the model does not read, or a version-command that prints no
-version of the dist's archive for this machine, or a --since that is no
-release tag. With --catalog-repository it says where the installer name
-stands in the catalog's ownership.yml, read without a token when public,
-else with GITHUB_TOKEN: yours, free (the first publication claims it) or,
-exit 1, held by another repository; a file it cannot read is said.
+preview is the pure, zero-network check of a publisher before its tag, the
+action's command: check: it reads repository metadata from an explicit local
+JSON input (--event-file for a GitHub Actions event payload with .repository,
+or --repository-file for a bare GitHub repository object; pass - for stdin),
+reads README.md, docs/public/icon.svg, .github/hugs.json and the GoReleaser
+configuration of the working copy at DIR (default .) in pure JS without cue
+or network calls, and prints the record the catalog would get without the
+fields of the release, and the warnings; exit 1 on a form error of the card,
+a repository identity mismatch against --repository / GITHUB_REPOSITORY or
+GITHUB_REPOSITORY_ID, a kind against the service block of brews, a
+configuration the model does not read, a version-command that does not match
+the binaries, or a --since that is no release tag.
+
+verify-dist checks a local GoReleaser snapshot dist directory (--dist DIR,
+after goreleaser release --snapshot --clean) against the working copy's
+GoReleaser configuration and, when --version-command is given, unpacks the
+archive for this machine and verifies that the command prints the snapshot
+version. Exit 0 on pass, 1 on refusal, 2 on usage.
 
 link prints the link the other channels of the release put into their
 records about this installer, #InstallRef of the contract, one JSON
@@ -177,7 +187,8 @@ export async function cli(argv, io = {}) {
   }
   if (command === 'check') return checkCommand(rest, { out, err, env: io.env, cue: io.cue })
   if (command === 'link') return linkCommand(rest, { out, err, env: io.env || process.env, deps: io.deps })
-  if (command === 'preview') return previewCommand(rest, { out, err, env: io.env || process.env, deps: io.deps })
+  if (command === 'preview') return previewCommand(rest, { out, err, env: io.env || process.env, deps: io.deps, stdin: io.stdin })
+  if (command === 'verify-dist') return verifyDistCommand(rest, { out, err, env: io.env || process.env, deps: io.deps })
   if (command !== 'render') {
     err.write(`unknown command ${command}\n${USAGE}\n`)
     return 2
@@ -261,15 +272,17 @@ async function checkCommand(args, { out, err, env = process.env, cue }) {
   }
 }
 
-// previewCommand runs install-action preview: exit 0 when the check passes,
-// 1 with a problem, 2 for usage.
-async function previewCommand(args, { out, err, env, deps = {} }) {
+// previewCommand runs install-action preview: pure zero-network check.
+// exit 0 when the check passes, 1 with a problem, 2 for usage.
+async function previewCommand(args, { out, err, env, deps = {}, stdin }) {
   let values
   try {
     ;({ values } = parseArgs({
       args,
       options: {
         path: { type: 'string' },
+        'event-file': { type: 'string' },
+        'repository-file': { type: 'string' },
         repository: { type: 'string' },
         name: { type: 'string' },
         config: { type: 'string' },
@@ -291,33 +304,88 @@ async function previewCommand(args, { out, err, env, deps = {} }) {
     out.write(`${USAGE}\n`)
     return 0
   }
-  const catalog = values['catalog-repository']
-  if (catalog !== undefined && !REPOSITORY.test(catalog)) {
-    err.write(`--catalog-repository ${catalog} is not owner/name\n${USAGE}\n`)
+  if (values.dist !== undefined) {
+    err.write('--dist is gone from preview; use install-action verify-dist instead\n')
+    return 2
+  }
+  if (values['catalog-repository'] !== undefined) {
+    err.write('--catalog-repository is not taken by preview; preview makes zero network calls and reads no catalog\n')
     return 2
   }
   const path = values.path || '.'
   try {
-    const offline = fromEnv(env)
     const r = await preview(
       {
         path,
-        repository: values.repository || env.GITHUB_REPOSITORY || originRepository(path),
+        eventFile: values['event-file'],
+        repositoryFile: values['repository-file'],
+        allowStdin: true,
+        stdin,
+        repository: values.repository || env.GITHUB_REPOSITORY || undefined,
+        repositoryId: env.GITHUB_REPOSITORY_ID || undefined,
         name: values.name,
         config: values.config,
-        dist: values.dist,
         ids: splitIds(values.ids),
         since: values.since,
         versionCommand: values['version-command'],
         notice: values.notice,
-        catalog,
-        githubToken: env.GITHUB_TOKEN,
       },
-      { ...(offline && { sourceClient: offline.sourceClient, fetch: async () => ({ ok: false, status: 503 }) }), log: (m) => err.write(`${m}\n`), warn: (m) => err.write(`warning: ${m}\n`), ...deps },
+      { log: (m) => err.write(`${m}\n`), warn: (m) => err.write(`warning: ${m}\n`), ...deps },
     )
     out.write(`${JSON.stringify(r.preview, null, 2)}\n`)
     for (const p of r.problems) err.write(`refused: ${p}\n`)
     return r.problems.length ? 1 : 0
+  } catch (e) {
+    err.write(`${e.message}\n`)
+    return e instanceof UsageError || e instanceof EventInputError ? 2 : 1
+  }
+}
+
+// verifyDistCommand runs install-action verify-dist: verifies a local
+// GoReleaser snapshot dist directory and optionally executes version-command.
+// exit 0 on pass, 1 on refusal, 2 on usage.
+async function verifyDistCommand(args, { out, err, deps = {} }) {
+  let values
+  try {
+    ;({ values } = parseArgs({
+      args,
+      options: {
+        dist: { type: 'string' },
+        path: { type: 'string' },
+        config: { type: 'string' },
+        ids: { type: 'string' },
+        'version-command': { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
+      strict: true,
+    }))
+  } catch (e) {
+    err.write(`${e.message}\n${USAGE}\n`)
+    return 2
+  }
+  if (values.help) {
+    out.write(`${USAGE}\n`)
+    return 0
+  }
+  try {
+    const r = await verifyDist(
+      {
+        dist: values.dist,
+        path: values.path || '.',
+        config: values.config,
+        ids: splitIds(values.ids),
+        versionCommand: values['version-command'],
+      },
+      { log: (m) => err.write(`${m}\n`), warn: (m) => err.write(`warning: ${m}\n`), ...deps },
+    )
+    for (const p of r.problems) err.write(`refused: ${p}\n`)
+    if (r.problems.length) return 1
+    out.write(
+      `${r.built.project} ${r.built.version}: ${r.built.platforms.length} platform(s)` +
+        (r.versionResult?.status === 'ok' ? `, version-command ok (${r.versionResult.output})` : '') +
+        '\n',
+    )
+    return 0
   } catch (e) {
     err.write(`${e.message}\n`)
     return e instanceof UsageError ? 2 : 1

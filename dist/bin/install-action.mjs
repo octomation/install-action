@@ -3,7 +3,7 @@
 // scripts/cli.mjs
 import { execFileSync as execFileSync4 } from "node:child_process";
 import { parseArgs } from "node:util";
-import { readFileSync as readFileSync8 } from "node:fs";
+import { readFileSync as readFileSync10 } from "node:fs";
 
 // scripts/artifacts.mjs
 import { createHash } from "node:crypto";
@@ -959,7 +959,7 @@ var APIError = class extends Error {
   }
 };
 var TRANSIENT = /* @__PURE__ */ new Set([500, 502, 503, 504]);
-var sleep = (ms) => new Promise((resolve2) => setTimeout(resolve2, ms));
+var sleep = (ms) => new Promise((resolve3) => setTimeout(resolve3, ms));
 var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
 function client(token, { env = process.env, wait = sleep } = {}) {
   const api = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
@@ -1054,33 +1054,33 @@ var PLACEHOLDER = { Version: "${VERSION}", Tag: "${TAG}" };
 var SPACE2 = /[ \t\r\n]/;
 var Refusal = class extends RefusedError {
 };
-function lexAction(text, start, fail) {
+function lexAction(text, start, fail2) {
   const tokens = [];
   let p = start;
   for (; ; ) {
     while (p < text.length && SPACE2.test(text[p])) p++;
-    if (p >= text.length) fail("an action without its closing }}");
+    if (p >= text.length) fail2("an action without its closing }}");
     if (text.startsWith("-}}", p) && p > start && SPACE2.test(text[p - 1])) return { tokens, end: p + 3, trimRight: true };
     if (text.startsWith("}}", p)) return { tokens, end: p + 2, trimRight: false };
     const c = text[p];
     if (c === '"') {
       let q2 = p + 1;
       while (q2 < text.length && text[q2] !== '"') {
-        if (text[q2] === "\n") fail("a string across lines");
+        if (text[q2] === "\n") fail2("a string across lines");
         q2 += text[q2] === "\\" ? 2 : 1;
       }
-      if (q2 >= text.length) fail("a string without its closing quote");
+      if (q2 >= text.length) fail2("a string without its closing quote");
       let s;
       try {
         s = JSON.parse(text.slice(p, q2 + 1));
       } catch {
-        fail(`the string ${text.slice(p, q2 + 1)}, with an escape the action does not read`);
+        fail2(`the string ${text.slice(p, q2 + 1)}, with an escape the action does not read`);
       }
       tokens.push({ t: "string", v: s });
       p = q2 + 1;
     } else if (c === "`") {
       const q2 = text.indexOf("`", p + 1);
-      if (q2 < 0) fail("a raw string without its closing `");
+      if (q2 < 0) fail2("a raw string without its closing `");
       tokens.push({ t: "string", v: text.slice(p + 1, q2) });
       p = q2 + 1;
     } else if ("()|,".includes(c)) {
@@ -1098,20 +1098,20 @@ function lexAction(text, start, fail) {
       if (head.startsWith("$")) tokens.push({ t: "variable", v: word });
       else if (head === ".") tokens.push(chain ? { t: "field", v: chain, chain: chain.slice(1).split(".") } : { t: "dot" });
       else if (head.startsWith(".")) tokens.push({ t: "field", v: word, chain: word.slice(1).split(".") });
-      else if (chain) fail(`${word}, a call the action does not read`);
+      else if (chain) fail2(`${word}, a call the action does not read`);
       else tokens.push({ t: "word", v: word });
       p += word.length;
     } else if (/[0-9+-]/.test(c)) {
       const m = /^[+-]?[0-9][0-9A-Za-z_.+-]*/.exec(text.slice(p));
-      fail(`the number ${m ? m[0] : c}; compare with strings`);
+      fail2(`the number ${m ? m[0] : c}; compare with strings`);
     } else if (c === "'") {
-      fail("a character constant");
+      fail2("a character constant");
     } else {
-      fail(`the character ${JSON.stringify(c)}`);
+      fail2(`the character ${JSON.stringify(c)}`);
     }
   }
 }
-function parse2(text, fail) {
+function parse2(text, fail2) {
   const root = { body: [] };
   const stack = [{ node: root, into: root.body }];
   const top = () => stack.at(-1);
@@ -1134,19 +1134,19 @@ function parse2(text, fail) {
     if (chunk) top().into.push({ t: "text", v: chunk });
     if (text.startsWith("/*", j)) {
       const k = text.indexOf("*/", j + 2);
-      if (k < 0) fail("a comment without its closing */");
+      if (k < 0) fail2("a comment without its closing */");
       if (text.startsWith(" -}}", k + 2)) {
         pos = k + 6;
         trimNext = true;
       } else if (text.startsWith("}}", k + 2)) pos = k + 4;
-      else fail("a comment that does not close its action");
+      else fail2("a comment that does not close its action");
       continue;
     }
-    const { tokens, end, trimRight } = lexAction(text, j, fail);
+    const { tokens, end, trimRight } = lexAction(text, j, fail2);
     const source = text.slice(i, end);
     pos = end;
     trimNext = trimRight;
-    const failAt = (what) => fail(what, source);
+    const failAt = (what) => fail2(what, source);
     if (!tokens.length) failAt("an empty action");
     const [first, second] = tokens;
     const keyword = first.t === "word" ? first.v : null;
@@ -1175,20 +1175,20 @@ function parse2(text, fail) {
       top().into.push({ t: "action", pipe: pipeline(tokens, failAt), source });
     }
   }
-  if (stack.length > 1) fail(`an ${stack.at(-1).node.t} without its end`);
+  if (stack.length > 1) fail2(`an ${stack.at(-1).node.t} without its end`);
   return root.body;
 }
-function pipeline(tokens, fail) {
-  if (!tokens.length) fail("an empty pipeline");
+function pipeline(tokens, fail2) {
+  if (!tokens.length) fail2("an empty pipeline");
   const variable = tokens.find((t) => t.t === "variable");
-  if (variable) fail(`the variable ${variable.v}`);
-  if (tokens.some((t) => t.t === ":=" || t.t === "=")) fail("an assignment");
-  if (tokens.some((t) => t.t === ",")) fail("a range declaration");
+  if (variable) fail2(`the variable ${variable.v}`);
+  if (tokens.some((t) => t.t === ":=" || t.t === "=")) fail2("an assignment");
+  if (tokens.some((t) => t.t === ",")) fail2("a range declaration");
   const commands2 = [];
   let p = 0;
   const operand = () => {
     const t = tokens[p++];
-    if (!t) fail("a pipeline that ends early");
+    if (!t) fail2("a pipeline that ends early");
     if (t.t === "(") {
       let depth = 1;
       const start = p;
@@ -1197,13 +1197,13 @@ function pipeline(tokens, fail) {
         if (tokens[p].t === ")") depth--;
         p++;
       }
-      if (depth) fail("a ( without its )");
-      return { t: "paren", pipe: pipeline(tokens.slice(start, p - 1), fail) };
+      if (depth) fail2("a ( without its )");
+      return { t: "paren", pipe: pipeline(tokens.slice(start, p - 1), fail2) };
     }
-    if (t.t === ")" || t.t === "|") fail(`an unexpected ${t.t}`);
+    if (t.t === ")" || t.t === "|") fail2(`an unexpected ${t.t}`);
     if (t.t === "word") {
       if (t.v === "true" || t.v === "false") return { t: "bool", v: t.v === "true" };
-      if (t.v === "nil") fail("nil");
+      if (t.v === "nil") fail2("nil");
       return { t: "function", v: t.v };
     }
     return t;
@@ -1211,7 +1211,7 @@ function pipeline(tokens, fail) {
   let command = [];
   while (p < tokens.length) {
     if (tokens[p].t === "|") {
-      if (!command.length) fail("an empty command in a pipeline");
+      if (!command.length) fail2("an empty command in a pipeline");
       commands2.push(command);
       command = [];
       p++;
@@ -1219,7 +1219,7 @@ function pipeline(tokens, fail) {
     }
     command.push(operand());
   }
-  if (!command.length) fail("an empty command in a pipeline");
+  if (!command.length) fail2("an empty command in a pipeline");
   commands2.push(command);
   return commands2;
 }
@@ -1228,13 +1228,13 @@ var truth = (v) => "b" in v ? v.b : v.s !== "";
 var show = (v) => "b" in v ? String(v.b) : JSON.stringify(v.s);
 function evaluate(text, fields, where) {
   if (typeof text !== "string") throw new Refusal(`${where}: ${JSON.stringify(text)} is not a string`);
-  const fail = (what, source) => {
+  const fail2 = (what, source) => {
     throw new Refusal(`${where} ${JSON.stringify(text)}: ${source ? `${source}: ` : ""}${what}, which the action does not read: the templates of an installer use ${FIELDS.map((f) => `.${f}`).join(" ")} and ${FUNCTIONS.join(" ")}`);
   };
   const refuse6 = (source, what) => {
     throw new Refusal(`${where} ${JSON.stringify(text)}: ${source}: ${what}`);
   };
-  const tree = parse2(text, fail);
+  const tree = parse2(text, fail2);
   const out = [];
   const dep = /* @__PURE__ */ new Set();
   const write = (v, source) => {
@@ -1249,13 +1249,13 @@ function evaluate(text, fields, where) {
   };
   const field = (op, dot, source) => {
     const [name, ...rest] = op.chain;
-    if (rest.length) fail(`.${op.chain.join(".")}`, source);
-    if (!FIELDS.includes(name)) fail(RUST_FIELDS.includes(name) ? `.${name}, a field of the builds of Rust` : `.${name}`, source);
+    if (rest.length) fail2(`.${op.chain.join(".")}`, source);
+    if (!FIELDS.includes(name)) fail2(RUST_FIELDS.includes(name) ? `.${name}, a field of the builds of Rust` : `.${name}`, source);
     if (!(name in fields)) refuse6(source, `.${name} is not set in ${where.replace(/\[\d+\]/g, "[]")}`);
     return fields[name];
   };
   const call = (name, args, source) => {
-    if (!FUNCTIONS.includes(name)) fail(`the function ${name}`, source);
+    if (!FUNCTIONS.includes(name)) fail2(`the function ${name}`, source);
     for (const a of args) independent(a, source, `${name} takes`);
     const arity = { eq: [2, Infinity], ne: [2, 2], and: [1, Infinity], or: [1, Infinity], not: [1, 1], title: [1, 1], tolower: [1, 1], toupper: [1, 1], trim: [1, 1], replace: [3, 3], trimprefix: [2, 2], trimsuffix: [2, 2] }[name];
     if (args.length < arity[0] || args.length > arity[1]) refuse6(source, `${name} takes ${arity[0] === arity[1] ? arity[0] : `at least ${arity[0]}`} argument(s), not ${args.length}`);
@@ -1319,7 +1319,7 @@ function evaluate(text, fields, where) {
       case "function":
         return call(op.v, [], source);
       default:
-        fail(op.t, source);
+        fail2(op.t, source);
     }
   };
   const run2 = (commands2, dot, source) => {
@@ -1331,8 +1331,8 @@ function evaluate(text, fields, where) {
         if (piped) args.push(piped);
         piped = call(head.v, args, source);
       } else {
-        if (rest.length) fail(`${head.v ?? head.t} with arguments`, source);
-        if (piped) fail(`a value piped into ${head.v ?? head.t}`, source);
+        if (rest.length) fail2(`${head.v ?? head.t} with arguments`, source);
+        if (piped) fail2(`a value piped into ${head.v ?? head.t}`, source);
         piped = operand(head, dot, source);
       }
     }
@@ -1371,6 +1371,942 @@ var releaseFields = (project) => ({
   Version: str(PLACEHOLDER.Version, [".Version"]),
   Tag: str(PLACEHOLDER.Tag, [".Tag"])
 });
+
+// scripts/yaml.mjs
+var YamlError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "YamlError";
+  }
+};
+var isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var DEFAULT_MAX_DEPTH = 64;
+var DEFAULT_MAX_NODES = 1e4;
+function setOwn(obj, key, value) {
+  Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+}
+function fail(line, msg) {
+  throw new YamlError(`line ${line + 1}: ${msg}`);
+}
+function checkDepth(depth, budget, lineNum) {
+  if (depth > budget.maxDepth) {
+    const msg = `maximum nesting depth (${budget.maxDepth}) exceeded`;
+    if (lineNum !== void 0) fail(lineNum, msg);
+    throw new YamlError(msg);
+  }
+}
+function consumeNode(budget, lineNum) {
+  budget.nodes++;
+  if (budget.nodes > budget.maxNodes) {
+    const msg = `maximum YAML node limit (${budget.maxNodes}) exceeded`;
+    if (lineNum !== void 0) fail(lineNum, msg);
+    throw new YamlError(msg);
+  }
+}
+function deepClone(v, budget, depth, lineNum) {
+  checkDepth(depth, budget, lineNum);
+  consumeNode(budget, lineNum);
+  if (Array.isArray(v)) {
+    const out = [];
+    for (let i = 0; i < v.length; i++) {
+      out.push(deepClone(v[i], budget, depth + 1, lineNum));
+    }
+    return out;
+  }
+  if (isPlainObject(v)) {
+    const out = /* @__PURE__ */ Object.create(null);
+    for (const [k, val] of Object.entries(v)) {
+      setOwn(out, k, deepClone(val, budget, depth + 1, lineNum));
+    }
+    return out;
+  }
+  return v;
+}
+function stripComment(s) {
+  let quote = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (quote === '"') {
+      if (ch === "\\") i++;
+      else if (ch === '"') quote = null;
+    } else if (quote === "'") {
+      if (ch === "'" && s[i + 1] === "'") i++;
+      else if (ch === "'") quote = null;
+    } else {
+      if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === "#" && (i === 0 || s[i - 1] === " " || s[i - 1] === "	")) return s.slice(0, i);
+    }
+  }
+  return s;
+}
+function indentOf(line, lineNum) {
+  let i = 0;
+  while (i < line.length && line[i] === " ") i++;
+  if (line[i] === "	") {
+    const rest = line.slice(i).trim();
+    if (rest && !rest.startsWith("#")) fail(lineNum, "tabs are not allowed for indentation");
+  }
+  return i;
+}
+function isBlankOrComment(line) {
+  const t = line.trim();
+  return t === "" || t.startsWith("#");
+}
+function isDocStart(line) {
+  return line === "---" || /^---[ \t]+(?:#.*)?$/.test(line);
+}
+function isDocEnd(line) {
+  return line === "..." || /^\.\.\.[ \t]+(?:#.*)?$/.test(line);
+}
+function isSeqEntry(content) {
+  return content === "-" || content.startsWith("- ") || content.startsWith("-	");
+}
+function parsePlainScalar(raw) {
+  const s = raw.trim();
+  if (s === "" || s === "null" || s === "Null" || s === "NULL" || s === "~") return null;
+  if (s === "true" || s === "True" || s === "TRUE") return true;
+  if (s === "false" || s === "False" || s === "FALSE") return false;
+  if (/^[+-]?(?:0|[1-9](?:_?[0-9])*)$/.test(s)) {
+    const n = Number(s.replaceAll("_", ""));
+    if (Number.isSafeInteger(n)) return n;
+  }
+  let m;
+  if (m = /^([+-]?)0[xX]_?([0-9a-fA-F](?:_?[0-9a-fA-F])*)$/.exec(s)) {
+    const abs = parseInt(m[2].replaceAll("_", ""), 16);
+    const n = m[1] === "-" && abs !== 0 ? -abs : abs;
+    if (Number.isSafeInteger(n)) return n;
+  }
+  if (m = /^([+-]?)0o_?([0-7](?:_?[0-7])*)$/.exec(s)) {
+    const abs = parseInt(m[2].replaceAll("_", ""), 8);
+    const n = m[1] === "-" && abs !== 0 ? -abs : abs;
+    if (Number.isSafeInteger(n)) return n;
+  }
+  if (m = /^([+-]?)0b_?([01](?:_?[01])*)$/.exec(s)) {
+    const abs = parseInt(m[2].replaceAll("_", ""), 2);
+    const n = m[1] === "-" && abs !== 0 ? -abs : abs;
+    if (Number.isSafeInteger(n)) return n;
+  }
+  if (/^[+-]?0B_?[01](?:_?[01])*$/.test(s)) {
+    throw new YamlError(`cannot decode ${JSON.stringify(s)} as !!int: illegal number ${JSON.stringify(s)}`);
+  }
+  if (m = /^([+-]?)0_?([0-7](?:_?[0-7])*)$/.exec(s)) {
+    const abs = parseInt(m[2].replaceAll("_", ""), 8);
+    const n = m[1] === "-" && abs !== 0 ? -abs : abs;
+    if (Number.isSafeInteger(n)) return n;
+  }
+  if (/^[+-]?(?:[0-9](?:_?[0-9])*\.(?:[0-9](?:_?[0-9])*)?|\.[0-9](?:_?[0-9])*)(?:[eE][+-]?[0-9](?:_?[0-9])*)?$/.test(s) || /^[+-]?[0-9](?:_?[0-9])*[eE][+-]?[0-9](?:_?[0-9])*$/.test(s)) {
+    const n = Number(s.replaceAll("_", ""));
+    if (Number.isFinite(n)) return n;
+  }
+  return s;
+}
+function applyTag(tag, value, raw, lineNum) {
+  if (!tag) return value;
+  switch (tag) {
+    case "!!str":
+      return value === null ? "" : String(raw !== void 0 ? raw : value);
+    case "!!null":
+      return null;
+    case "!!bool":
+      if (typeof value === "boolean") return value;
+      if (String(value).toLowerCase() === "true") return true;
+      if (String(value).toLowerCase() === "false") return false;
+      fail(lineNum, `invalid !!bool value ${JSON.stringify(value)}`);
+    case "!!int": {
+      const n = Number(value);
+      if (!Number.isSafeInteger(n)) fail(lineNum, `invalid !!int value ${JSON.stringify(value)}`);
+      return n;
+    }
+    case "!!float": {
+      const n = Number(value);
+      if (Number.isNaN(n)) fail(lineNum, `invalid !!float value ${JSON.stringify(value)}`);
+      return n;
+    }
+    default:
+      return value;
+  }
+}
+function decodeDoubleQuoted(src, pos, lineNum) {
+  let out = "";
+  let i = pos + 1;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '"') return { value: out, end: i + 1 };
+    if (ch === "\\") {
+      i++;
+      if (i >= src.length) fail(lineNum, "unterminated escape in double-quoted string");
+      const esc = src[i];
+      switch (esc) {
+        case "0":
+          out += "\0";
+          i++;
+          break;
+        case "a":
+          out += "\x07";
+          i++;
+          break;
+        case "b":
+          out += "\b";
+          i++;
+          break;
+        case "t":
+        case "	":
+          out += "	";
+          i++;
+          break;
+        case "n":
+          out += "\n";
+          i++;
+          break;
+        case "v":
+          out += "\v";
+          i++;
+          break;
+        case "f":
+          out += "\f";
+          i++;
+          break;
+        case "r":
+          out += "\r";
+          i++;
+          break;
+        case "e":
+          out += "\x1B";
+          i++;
+          break;
+        case " ":
+          out += " ";
+          i++;
+          break;
+        case '"':
+          out += '"';
+          i++;
+          break;
+        case "/":
+          out += "/";
+          i++;
+          break;
+        case "\\":
+          out += "\\";
+          i++;
+          break;
+        case "N":
+          out += "\x85";
+          i++;
+          break;
+        case "_":
+          out += "\xA0";
+          i++;
+          break;
+        case "L":
+          out += "\u2028";
+          i++;
+          break;
+        case "P":
+          out += "\u2029";
+          i++;
+          break;
+        case "x": {
+          const hex = src.slice(i + 1, i + 3);
+          if (!/^[0-9a-fA-F]{2}$/.test(hex)) fail(lineNum, `invalid \\x escape`);
+          out += String.fromCharCode(parseInt(hex, 16));
+          i += 3;
+          break;
+        }
+        case "u": {
+          const hex = src.slice(i + 1, i + 5);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail(lineNum, `invalid \\u escape`);
+          out += String.fromCharCode(parseInt(hex, 16));
+          i += 5;
+          break;
+        }
+        case "U": {
+          const hex = src.slice(i + 1, i + 9);
+          if (!/^[0-9a-fA-F]{8}$/.test(hex)) fail(lineNum, `invalid \\U escape`);
+          out += String.fromCodePoint(parseInt(hex, 16));
+          i += 9;
+          break;
+        }
+        case "\n": {
+          i++;
+          while (i < src.length && (src[i] === " " || src[i] === "	")) i++;
+          break;
+        }
+        default:
+          fail(lineNum, `unknown escape \\${esc} in double-quoted string`);
+      }
+    } else if (ch === "\n") {
+      out = out.replace(/[ \t]+$/, "");
+      let blanks = 0;
+      while (i < src.length && src[i] === "\n") {
+        blanks++;
+        i++;
+        while (i < src.length && (src[i] === " " || src[i] === "	")) i++;
+      }
+      out += blanks === 1 ? " " : "\n".repeat(blanks - 1);
+    } else {
+      out += ch;
+      i++;
+    }
+  }
+  fail(lineNum, "unterminated double-quoted string");
+}
+function decodeSingleQuoted(src, pos, lineNum) {
+  let out = "";
+  let i = pos + 1;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === "'") {
+      if (src[i + 1] === "'") {
+        out += "'";
+        i += 2;
+      } else {
+        return { value: out, end: i + 1 };
+      }
+    } else if (ch === "\n") {
+      out = out.replace(/[ \t]+$/, "");
+      let blanks = 0;
+      while (i < src.length && src[i] === "\n") {
+        blanks++;
+        i++;
+        while (i < src.length && (src[i] === " " || src[i] === "	")) i++;
+      }
+      out += blanks === 1 ? " " : "\n".repeat(blanks - 1);
+    } else {
+      out += ch;
+      i++;
+    }
+  }
+  fail(lineNum, "unterminated single-quoted string");
+}
+function findMappingColon(content, lineNum) {
+  if (!content) return -1;
+  if (content[0] === '"') {
+    let q2;
+    try {
+      q2 = decodeDoubleQuoted(content, 0, lineNum);
+    } catch {
+      return -1;
+    }
+    let j = q2.end;
+    while (j < content.length && content[j] === " ") j++;
+    if (content[j] === ":" && (j + 1 === content.length || content[j + 1] === " " || content[j + 1] === "	")) {
+      return j;
+    }
+    return -1;
+  }
+  if (content[0] === "'") {
+    let q2;
+    try {
+      q2 = decodeSingleQuoted(content, 0, lineNum);
+    } catch {
+      return -1;
+    }
+    let j = q2.end;
+    while (j < content.length && content[j] === " ") j++;
+    if (content[j] === ":" && (j + 1 === content.length || content[j + 1] === " " || content[j + 1] === "	")) {
+      return j;
+    }
+    return -1;
+  }
+  if (content[0] === "[" || content[0] === "{" || content[0] === "*" || content[0] === "&") return -1;
+  let quote = null;
+  let depth = 0;
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
+    if (quote === '"') {
+      if (ch === "\\") i++;
+      else if (ch === '"') quote = null;
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'" && content[i + 1] === "'") i++;
+      else if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "[" || ch === "{") {
+      depth++;
+      continue;
+    }
+    if (ch === "]" || ch === "}") {
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    if (depth === 0) {
+      if (ch === "#" && (i === 0 || content[i - 1] === " " || content[i - 1] === "	")) return -1;
+      if (ch === ":" && (i + 1 === content.length || content[i + 1] === " " || content[i + 1] === "	")) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+function parseKey(raw, lineNum) {
+  const s = raw.trim();
+  if (s === "") return { key: "", quoted: false };
+  if (s[0] === '"') {
+    const q2 = decodeDoubleQuoted(s, 0, lineNum);
+    if (q2.end !== s.length) fail(lineNum, `unexpected text after double-quoted key`);
+    return { key: q2.value, quoted: true };
+  }
+  if (s[0] === "'") {
+    const q2 = decodeSingleQuoted(s, 0, lineNum);
+    if (q2.end !== s.length) fail(lineNum, `unexpected text after single-quoted key`);
+    return { key: q2.value, quoted: true };
+  }
+  return { key: s, quoted: false };
+}
+function parseNodeProps(s) {
+  let rest = s.trimStart();
+  let anchor = null;
+  let tag = null;
+  for (let pass = 0; pass < 2; pass++) {
+    if (rest.startsWith("&") && !anchor) {
+      const m = /^&([^\s,[\]{}]+)(?:[ \t]+(.*))?$/.exec(rest);
+      if (!m) break;
+      anchor = m[1];
+      rest = (m[2] || "").trimStart();
+    } else if (rest.startsWith("!") && !tag) {
+      const m = /^(!\S*)(?:[ \t]+(.*))?$/.exec(rest);
+      if (!m) break;
+      tag = m[1];
+      rest = (m[2] || "").trimStart();
+    }
+  }
+  return { anchor, tag, rest };
+}
+function parseBlockScalarHeader(s, lineNum) {
+  const clean2 = stripComment(s).trim();
+  const m = /^([|>])([+-]?[1-9]?|[1-9]?[+-]?)$/.exec(clean2);
+  if (!m) fail(lineNum, `invalid block scalar header ${JSON.stringify(s)}`);
+  const style = m[1];
+  const mods = m[2];
+  let chomp = "clip";
+  let explicitIndent = null;
+  for (const c of mods) {
+    if (c === "-") chomp = "strip";
+    else if (c === "+") chomp = "keep";
+    else explicitIndent = Number(c);
+  }
+  return { style, chomp, explicitIndent };
+}
+function applyMerge(target, explicitKeys, merged, budget, depth, lineNum) {
+  const sources = Array.isArray(merged) ? merged : [merged];
+  for (const src of sources) {
+    if (!isPlainObject(src)) fail(lineNum, "merge key << expects a mapping or sequence of mappings");
+    for (const [k, v] of Object.entries(src)) {
+      if (!explicitKeys.has(k) && !Object.hasOwn(target, k)) {
+        setOwn(target, k, deepClone(v, budget, depth + 1, lineNum));
+      }
+    }
+  }
+}
+function parseYaml(text, { maxDepth = DEFAULT_MAX_DEPTH, maxNodes = DEFAULT_MAX_NODES } = {}) {
+  if (typeof text !== "string") throw new YamlError("input must be a string");
+  if (!Number.isInteger(maxDepth) || maxDepth < 1) throw new YamlError("maxDepth must be a positive integer");
+  if (!Number.isInteger(maxNodes) || maxNodes < 1) throw new YamlError("maxNodes must be a positive integer");
+  const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  const budget = { maxDepth, maxNodes, nodes: 0 };
+  const state = { lines, idx: 0, anchors: /* @__PURE__ */ new Map() };
+  function skipIgnorable() {
+    while (state.idx < state.lines.length && isBlankOrComment(state.lines[state.idx])) {
+      state.idx++;
+    }
+  }
+  function peekNextContentLine() {
+    let i = state.idx;
+    while (i < state.lines.length && isBlankOrComment(state.lines[i])) i++;
+    if (i >= state.lines.length || isDocEnd(state.lines[i]) || isDocStart(state.lines[i])) return null;
+    return { idx: i, indent: indentOf(state.lines[i], i), content: state.lines[i].slice(indentOf(state.lines[i], i)) };
+  }
+  function parseBlockScalar(headerText, parentIndent, headerLine) {
+    const { style, chomp, explicitIndent } = parseBlockScalarHeader(headerText, headerLine);
+    const rawLines = [];
+    let baseIndent = explicitIndent !== null ? parentIndent + explicitIndent : null;
+    while (state.idx < state.lines.length) {
+      const line = state.lines[state.idx];
+      if (isDocEnd(line) || isDocStart(line)) break;
+      if (line.trim() === "") {
+        rawLines.push(line);
+        state.idx++;
+        continue;
+      }
+      let spaces = 0;
+      while (spaces < line.length && line[spaces] === " ") spaces++;
+      if (baseIndent === null) {
+        if (spaces <= parentIndent) break;
+        baseIndent = spaces;
+      }
+      if (spaces < baseIndent) break;
+      rawLines.push(line);
+      state.idx++;
+    }
+    if (baseIndent === null) baseIndent = parentIndent + 1;
+    const contentLines = rawLines.map((l) => {
+      if (l.trim() === "" && l.length <= baseIndent) return "";
+      return l.slice(baseIndent);
+    });
+    let trailingEmpty = 0;
+    while (contentLines.length > 0 && contentLines[contentLines.length - 1] === "") {
+      contentLines.pop();
+      trailingEmpty++;
+    }
+    let body = "";
+    if (contentLines.length > 0) {
+      if (style === "|") {
+        body = contentLines.join("\n");
+      } else {
+        const isMoreIndented = (l) => l.length > 0 && (l[0] === " " || l[0] === "	");
+        let res = contentLines[0];
+        let prevMore = isMoreIndented(contentLines[0]);
+        let emptyCount = 0;
+        for (let i = 1; i < contentLines.length; i++) {
+          const cur = contentLines[i];
+          if (cur === "") {
+            emptyCount++;
+            continue;
+          }
+          const curMore = isMoreIndented(cur);
+          if (emptyCount > 0) {
+            res += "\n".repeat(prevMore || curMore ? emptyCount + 1 : emptyCount);
+            emptyCount = 0;
+          } else if (prevMore || curMore) {
+            res += "\n";
+          } else {
+            res += " ";
+          }
+          res += cur;
+          prevMore = curMore;
+        }
+        body = res;
+      }
+    }
+    if (chomp === "strip") return body;
+    if (chomp === "keep") {
+      if (contentLines.length === 0) return "\n".repeat(trailingEmpty);
+      return body + "\n" + "\n".repeat(trailingEmpty);
+    }
+    return contentLines.length === 0 ? "" : body + "\n";
+  }
+  function parseFlowFrom(firstLineText, startLineNum, startDepth) {
+    const cursor = {
+      lineIdx: startLineNum,
+      text: firstLineText,
+      pos: 0
+    };
+    function advanceLine() {
+      state.idx++;
+      if (state.idx >= state.lines.length) return false;
+      cursor.lineIdx = state.idx;
+      cursor.text = state.lines[state.idx];
+      cursor.pos = 0;
+      return true;
+    }
+    function skipWS() {
+      while (true) {
+        while (cursor.pos < cursor.text.length && (cursor.text[cursor.pos] === " " || cursor.text[cursor.pos] === "	")) {
+          cursor.pos++;
+        }
+        if (cursor.pos < cursor.text.length && cursor.text[cursor.pos] === "#") {
+          cursor.pos = cursor.text.length;
+        }
+        if (cursor.pos < cursor.text.length) return true;
+        if (!advanceLine()) return false;
+      }
+    }
+    function readQuotedFlow(quoteChar) {
+      let buf = cursor.text.slice(cursor.pos);
+      const qStartLine = cursor.lineIdx;
+      while (true) {
+        try {
+          const decoded = quoteChar === '"' ? decodeDoubleQuoted(buf, 0, qStartLine) : decodeSingleQuoted(buf, 0, qStartLine);
+          const consumedOnLastLine = decoded.end - (buf.length - cursor.text.length + (cursor.lineIdx === qStartLine ? cursor.pos : 0));
+          cursor.pos = cursor.lineIdx === qStartLine ? cursor.pos + decoded.end : consumedOnLastLine;
+          return decoded.value;
+        } catch (err) {
+          if (!/unterminated/.test(err.message)) throw err;
+          if (!advanceLine()) throw err;
+          buf += "\n" + cursor.text;
+        }
+      }
+    }
+    function parseFlowValue(inMappingKey = false, depth = startDepth) {
+      if (!skipWS()) fail(cursor.lineIdx, "unexpected end of input in flow collection");
+      checkDepth(depth, budget, cursor.lineIdx);
+      let anchor = null;
+      let tag = null;
+      for (let pass = 0; pass < 2; pass++) {
+        if (cursor.text[cursor.pos] === "&" && !anchor) {
+          const m = /^&([^\s,[\]{}]+)/.exec(cursor.text.slice(cursor.pos));
+          if (!m) fail(cursor.lineIdx, "invalid anchor in flow collection");
+          anchor = m[1];
+          cursor.pos += m[0].length;
+          if (!skipWS()) fail(cursor.lineIdx, "unexpected end of input after anchor");
+        } else if (cursor.text[cursor.pos] === "!" && !tag) {
+          const m = /^(!\S*)/.exec(cursor.text.slice(cursor.pos));
+          if (!m) break;
+          tag = m[1];
+          cursor.pos += m[0].length;
+          if (!skipWS()) fail(cursor.lineIdx, "unexpected end of input after tag");
+        }
+      }
+      const ch = cursor.text[cursor.pos];
+      let val;
+      let rawStr;
+      if (ch === "[") {
+        val = parseFlowSeq(depth);
+      } else if (ch === "{") {
+        val = parseFlowMap(depth);
+      } else if (ch === '"' || ch === "'") {
+        if (!inMappingKey) consumeNode(budget, cursor.lineIdx);
+        val = readQuotedFlow(ch);
+        rawStr = val;
+      } else if (ch === "*") {
+        const m = /^\*([^\s,[\]{}]+)/.exec(cursor.text.slice(cursor.pos));
+        if (!m) fail(cursor.lineIdx, "invalid alias in flow collection");
+        cursor.pos += m[0].length;
+        if (!state.anchors.has(m[1])) fail(cursor.lineIdx, `unknown alias *${m[1]}`);
+        val = deepClone(state.anchors.get(m[1]), budget, depth, cursor.lineIdx);
+      } else {
+        if (!inMappingKey) consumeNode(budget, cursor.lineIdx);
+        const start = cursor.pos;
+        while (cursor.pos < cursor.text.length) {
+          const c = cursor.text[cursor.pos];
+          if (c === "," || c === "]" || c === "}") break;
+          if (c === "#" && cursor.pos > start && (cursor.text[cursor.pos - 1] === " " || cursor.text[cursor.pos - 1] === "	")) break;
+          if (inMappingKey && c === ":") {
+            const next = cursor.text[cursor.pos + 1];
+            if (next === void 0 || next === " " || next === "	" || next === "," || next === "}" || next === "]") break;
+          }
+          cursor.pos++;
+        }
+        rawStr = cursor.text.slice(start, cursor.pos).trim();
+        val = inMappingKey ? rawStr : parsePlainScalar(rawStr);
+      }
+      val = applyTag(tag, val, rawStr, cursor.lineIdx);
+      if (anchor) state.anchors.set(anchor, val);
+      return val;
+    }
+    function parseFlowSeq(depth) {
+      const openLine = cursor.lineIdx;
+      checkDepth(depth, budget, openLine);
+      consumeNode(budget, openLine);
+      cursor.pos++;
+      const arr = [];
+      while (true) {
+        if (!skipWS()) fail(openLine, "unterminated flow sequence [");
+        if (cursor.text[cursor.pos] === "]") {
+          cursor.pos++;
+          return arr;
+        }
+        arr.push(parseFlowValue(false, depth + 1));
+        if (!skipWS()) fail(openLine, "unterminated flow sequence [");
+        if (cursor.text[cursor.pos] === ",") {
+          cursor.pos++;
+          continue;
+        }
+        if (cursor.text[cursor.pos] === "]") {
+          cursor.pos++;
+          return arr;
+        }
+        fail(cursor.lineIdx, `expected ',' or ']' in flow sequence, got ${JSON.stringify(cursor.text[cursor.pos])}`);
+      }
+    }
+    function parseFlowMap(depth) {
+      const openLine = cursor.lineIdx;
+      checkDepth(depth, budget, openLine);
+      consumeNode(budget, openLine);
+      cursor.pos++;
+      const obj = /* @__PURE__ */ Object.create(null);
+      const explicitKeys = /* @__PURE__ */ new Set();
+      while (true) {
+        if (!skipWS()) fail(openLine, "unterminated flow mapping {");
+        if (cursor.text[cursor.pos] === "}") {
+          cursor.pos++;
+          return obj;
+        }
+        const keyLine = cursor.lineIdx;
+        const keyQuoted = cursor.text[cursor.pos] === '"' || cursor.text[cursor.pos] === "'";
+        const key = String(parseFlowValue(true, depth + 1));
+        if ((keyQuoted || key !== "<<") && explicitKeys.has(key)) {
+          fail(keyLine, `duplicate key ${JSON.stringify(key)}`);
+        }
+        if (!skipWS()) fail(openLine, "unterminated flow mapping {");
+        if (cursor.text[cursor.pos] !== ":") {
+          fail(cursor.lineIdx, `expected ':' after key ${JSON.stringify(key)} in flow mapping`);
+        }
+        cursor.pos++;
+        if (!skipWS()) fail(openLine, "unterminated flow mapping {");
+        let val;
+        if (cursor.text[cursor.pos] === "," || cursor.text[cursor.pos] === "}") {
+          checkDepth(depth + 1, budget, cursor.lineIdx);
+          consumeNode(budget, cursor.lineIdx);
+          val = null;
+        } else {
+          val = parseFlowValue(false, depth + 1);
+        }
+        if (!keyQuoted && key === "<<") {
+          applyMerge(obj, explicitKeys, val, budget, depth, cursor.lineIdx);
+        } else {
+          setOwn(obj, key, val);
+          explicitKeys.add(key);
+        }
+        if (!skipWS()) fail(openLine, "unterminated flow mapping {");
+        if (cursor.text[cursor.pos] === ",") {
+          cursor.pos++;
+          continue;
+        }
+        if (cursor.text[cursor.pos] === "}") {
+          cursor.pos++;
+          return obj;
+        }
+        fail(cursor.lineIdx, `expected ',' or '}' in flow mapping, got ${JSON.stringify(cursor.text[cursor.pos])}`);
+      }
+    }
+    const result = parseFlowValue(false, startDepth);
+    const tail = stripComment(cursor.text.slice(cursor.pos)).trim();
+    if (tail) fail(cursor.lineIdx, `unexpected trailing content after flow collection: ${JSON.stringify(tail)}`);
+    state.idx++;
+    return result;
+  }
+  function parseQuotedBlock(inlineText, startLineNum) {
+    const quoteChar = inlineText[0];
+    let buf = inlineText;
+    while (true) {
+      try {
+        const decoded = quoteChar === '"' ? decodeDoubleQuoted(buf, 0, startLineNum) : decodeSingleQuoted(buf, 0, startLineNum);
+        const tail = stripComment(buf.slice(decoded.end)).trim();
+        if (tail) fail(state.idx, `unexpected trailing content after quoted string: ${JSON.stringify(tail)}`);
+        state.idx++;
+        return decoded.value;
+      } catch (err) {
+        if (!/unterminated/.test(err.message)) throw err;
+        state.idx++;
+        if (state.idx >= state.lines.length) throw err;
+        buf += "\n" + state.lines[state.idx];
+      }
+    }
+  }
+  function parseInlineValue(rawValue, parentIndent, lineNum, { allowSameIndentSeq = false, depth = 0 } = {}) {
+    checkDepth(depth, budget, lineNum);
+    const { anchor, tag, rest } = parseNodeProps(rawValue);
+    const stripped = stripComment(rest).trim();
+    let val;
+    let rawForTag;
+    if (stripped === "") {
+      state.idx++;
+      const next = peekNextContentLine();
+      if (next && (next.indent > parentIndent || allowSameIndentSeq && next.indent === parentIndent && isSeqEntry(next.content))) {
+        val = parseBlock(next.indent, depth);
+      } else {
+        consumeNode(budget, lineNum);
+        val = null;
+      }
+    } else if (rest[0] === "|" || rest[0] === ">") {
+      consumeNode(budget, lineNum);
+      state.idx++;
+      val = parseBlockScalar(rest, parentIndent, lineNum);
+      rawForTag = val;
+    } else if (rest[0] === "[" || rest[0] === "{") {
+      val = parseFlowFrom(rest, lineNum, depth);
+    } else if (rest[0] === '"' || rest[0] === "'") {
+      consumeNode(budget, lineNum);
+      val = parseQuotedBlock(rest, lineNum);
+      rawForTag = val;
+    } else if (stripped.startsWith("*")) {
+      const m = /^\*([^\s,[\]{}]+)$/.exec(stripped);
+      if (!m) fail(lineNum, `invalid alias ${JSON.stringify(stripped)}`);
+      if (!state.anchors.has(m[1])) fail(lineNum, `unknown alias *${m[1]}`);
+      state.idx++;
+      val = deepClone(state.anchors.get(m[1]), budget, depth, lineNum);
+    } else {
+      consumeNode(budget, lineNum);
+      let parts = [stripped];
+      state.idx++;
+      let blankRun = 0;
+      while (state.idx < state.lines.length) {
+        const line = state.lines[state.idx];
+        if (isDocEnd(line) || isDocStart(line)) break;
+        if (line.trim() === "") {
+          blankRun++;
+          state.idx++;
+          continue;
+        }
+        if (line.trimStart().startsWith("#")) {
+          state.idx++;
+          continue;
+        }
+        const ind = indentOf(line, state.idx);
+        if (ind <= parentIndent) {
+          break;
+        }
+        const cont = stripComment(line.slice(ind)).trim();
+        if (blankRun > 0) {
+          parts.push("\n".repeat(blankRun) + cont);
+          blankRun = 0;
+        } else {
+          parts.push(" " + cont);
+        }
+        state.idx++;
+      }
+      rawForTag = parts.join("");
+      val = parsePlainScalar(rawForTag);
+    }
+    val = applyTag(tag, val, rawForTag, lineNum);
+    if (anchor) state.anchors.set(anchor, val);
+    return val;
+  }
+  function parseBlockSequence(seqIndent, depth = 0) {
+    checkDepth(depth, budget, state.idx);
+    consumeNode(budget, state.idx);
+    const arr = [];
+    while (state.idx < state.lines.length) {
+      skipIgnorable();
+      if (state.idx >= state.lines.length) break;
+      const line = state.lines[state.idx];
+      if (isDocEnd(line) || isDocStart(line)) break;
+      const ind = indentOf(line, state.idx);
+      if (ind < seqIndent) break;
+      if (ind > seqIndent) fail(state.idx, `unexpected indentation in sequence`);
+      const content = line.slice(ind);
+      if (!isSeqEntry(content)) break;
+      const lineNum = state.idx;
+      const afterDash = content.slice(1);
+      let pad = 0;
+      while (pad < afterDash.length && afterDash[pad] === " ") pad++;
+      const itemText = afterDash.slice(pad);
+      const itemCol = ind + 1 + pad;
+      if (stripComment(itemText).trim() === "") {
+        state.idx++;
+        const next = peekNextContentLine();
+        if (next && next.indent > seqIndent) {
+          arr.push(parseBlock(next.indent, depth + 1));
+        } else {
+          checkDepth(depth + 1, budget, lineNum);
+          consumeNode(budget, lineNum);
+          arr.push(null);
+        }
+        continue;
+      }
+      const props = parseNodeProps(itemText);
+      if ((props.anchor || props.tag) && stripComment(props.rest).trim() === "") {
+        state.idx++;
+        const next = peekNextContentLine();
+        let v = null;
+        if (next && next.indent > seqIndent) {
+          v = parseBlock(next.indent, depth + 1);
+        } else {
+          checkDepth(depth + 1, budget, lineNum);
+          consumeNode(budget, lineNum);
+        }
+        v = applyTag(props.tag, v, void 0, lineNum);
+        if (props.anchor) state.anchors.set(props.anchor, v);
+        arr.push(v);
+        continue;
+      }
+      if (isSeqEntry(itemText)) {
+        arr.push(parseCompactSequence(itemText, itemCol, lineNum, depth + 1));
+        continue;
+      }
+      const colonIdx = findMappingColon(itemText, lineNum);
+      if (colonIdx !== -1) {
+        arr.push(parseBlockMapping(itemCol, { firstLineContent: itemText, firstLineNum: lineNum }, depth + 1));
+        continue;
+      }
+      arr.push(parseInlineValue(itemText, seqIndent, lineNum, { depth: depth + 1 }));
+    }
+    return arr;
+  }
+  function parseCompactSequence(firstItemText, col, lineNum, depth) {
+    const saved = state.lines[lineNum];
+    state.lines[lineNum] = " ".repeat(col) + firstItemText;
+    try {
+      return parseBlockSequence(col, depth);
+    } finally {
+      state.lines[lineNum] = saved;
+    }
+  }
+  function parseBlockMapping(mapIndent, firstOverride = null, depth = 0) {
+    const startLine = firstOverride ? firstOverride.firstLineNum : state.idx;
+    checkDepth(depth, budget, startLine);
+    consumeNode(budget, startLine);
+    const obj = /* @__PURE__ */ Object.create(null);
+    const explicitKeys = /* @__PURE__ */ new Set();
+    let pendingFirst = firstOverride;
+    while (state.idx < state.lines.length) {
+      let lineNum;
+      let content;
+      if (pendingFirst) {
+        lineNum = pendingFirst.firstLineNum;
+        content = pendingFirst.firstLineContent;
+        pendingFirst = null;
+      } else {
+        skipIgnorable();
+        if (state.idx >= state.lines.length) break;
+        const line = state.lines[state.idx];
+        if (isDocEnd(line) || isDocStart(line)) break;
+        const ind = indentOf(line, state.idx);
+        if (ind < mapIndent) break;
+        if (ind > mapIndent) fail(state.idx, `unexpected indentation in mapping`);
+        content = line.slice(ind);
+        if (isSeqEntry(content)) break;
+        lineNum = state.idx;
+      }
+      const colonIdx = findMappingColon(content, lineNum);
+      if (colonIdx === -1) fail(lineNum, `expected mapping key: value`);
+      const { key, quoted: quoted2 } = parseKey(content.slice(0, colonIdx), lineNum);
+      if ((quoted2 || key !== "<<") && explicitKeys.has(key)) {
+        fail(lineNum, `duplicate key ${JSON.stringify(key)}`);
+      }
+      const valText = content.slice(colonIdx + 1);
+      const val = parseInlineValue(valText, mapIndent, lineNum, { allowSameIndentSeq: true, depth: depth + 1 });
+      if (!quoted2 && key === "<<") {
+        applyMerge(obj, explicitKeys, val, budget, depth, lineNum);
+      } else {
+        setOwn(obj, key, val);
+        explicitKeys.add(key);
+      }
+    }
+    return obj;
+  }
+  function parseBlock(minIndent, depth = 0) {
+    skipIgnorable();
+    if (state.idx >= state.lines.length) return null;
+    const line = state.lines[state.idx];
+    if (isDocEnd(line) || isDocStart(line)) return null;
+    const ind = indentOf(line, state.idx);
+    if (ind < minIndent) return null;
+    checkDepth(depth, budget, state.idx);
+    const content = line.slice(ind);
+    if (isSeqEntry(content)) return parseBlockSequence(ind, depth);
+    if (findMappingColon(content, state.idx) !== -1) return parseBlockMapping(ind, null, depth);
+    return parseInlineValue(content, ind, state.idx, { depth });
+  }
+  skipIgnorable();
+  if (state.idx < state.lines.length && isDocStart(state.lines[state.idx])) {
+    state.idx++;
+    skipIgnorable();
+  }
+  if (state.idx >= state.lines.length || isDocEnd(state.lines[state.idx])) {
+    return null;
+  }
+  const root = parseBlock(0, 0);
+  skipIgnorable();
+  if (state.idx < state.lines.length && isDocEnd(state.lines[state.idx])) {
+    state.idx++;
+    skipIgnorable();
+  }
+  if (state.idx < state.lines.length) {
+    fail(state.idx, `unexpected content: ${JSON.stringify(state.lines[state.idx].trim())}`);
+  }
+  return root;
+}
 
 // scripts/config.mjs
 var GORELEASER = "v2.20.3";
@@ -1439,6 +2375,17 @@ var RUST_REFUSED = ["ldflags", "goos", "goarch", "goamd64", "go386", "goarm", "g
 var refuse2 = (message) => {
   throw new RefusedError(message);
 };
+function parseConfigYaml(text, file2, opts) {
+  let cfg;
+  try {
+    cfg = parseYaml(text, opts);
+  } catch (err) {
+    if (err instanceof YamlError) refuse2(`${file2}: not valid YAML: ${err.message}`);
+    throw err;
+  }
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) refuse2(`${file2}: not a mapping`);
+  return cfg;
+}
 function parseConfig(cue, text, file2) {
   const dir = mkdtempSync3(join4(tmpdir3(), "install-config-"));
   try {
@@ -1917,9 +2864,9 @@ function witness(model, artifacts, { ids, tag, version, where }) {
     differ("", `the checksums file ${x(model.checksum)}`, built.checksums.length ? built.checksums.join(", ") : "none");
   }
 }
-async function makeModel({ config, metadata, artifacts, tag: previewTag }, opts) {
+async function makeModel({ config, metadata, artifacts, tag: previewTag }, opts = {}) {
   const where = config.file;
-  const cfg = config.data || parseConfig(await opts.cue(), config.text, where);
+  const cfg = config.data || (opts.cue ? parseConfig(await opts.cue(), config.text, where) : parseConfigYaml(config.text, where));
   if (!metadata) {
     if (!previewTag) throw new Error("makeModel: a tag or the witness");
     const version = previewTag.replace(/^v/, "");
@@ -2647,36 +3594,6 @@ function recordProblem(names2, name, id) {
   if (owner.id !== id) return `repository ${id} does not hold ${name}; ${FILE} gives it to ${owner.label} (${owner.id})`;
   return null;
 }
-function standing(names2, { name, id }) {
-  const owner = names2.get(name);
-  if (!owner) return { status: "free", message: `${name}: free, claimed by the first publication; a maintainer can reserve it now` };
-  if (owner.id === id) return { status: "yours", message: `${name}: yours` };
-  return { status: "held", message: `${name}: held by ${owner.label} (repository ${owner.id})` };
-}
-async function readShowcaseFile(showcase, { fetch: fetch2 = globalThis.fetch, rest } = {}) {
-  try {
-    const res = await fetch2(`https://raw.githubusercontent.com/${showcase}/HEAD/${FILE}`, { signal: AbortSignal.timeout(3e4) });
-    if (res.ok) return { text: await res.text() };
-  } catch {
-  }
-  if (rest) {
-    try {
-      const res = await rest("GET", `/repos/${showcase}/contents/${FILE}`);
-      if (res && res.type === "file" && typeof res.content === "string") return { text: Buffer.from(res.content, "base64").toString("utf8") };
-      if (res === null && await rest("GET", `/repos/${showcase}`)) return { missing: `${showcase}: ${MISSING}` };
-    } catch {
-    }
-  }
-  return { unreadable: `not checked: ${FILE} of ${showcase} is not readable` };
-}
-function earlyCheck(read2, name, id) {
-  if (read2.missing) return { warning: read2.missing };
-  if (read2.unreadable) return { warning: read2.unreadable };
-  const { names: names2, error } = parse3(read2.text);
-  if (error) return { refusal: error };
-  const s = standing(names2, { name, id: Number(id) });
-  return s.status === "held" ? { refusal: s.message } : { note: s.message };
-}
 
 // scripts/check.mjs
 async function inspectDirectory({ name, files, vet: vet2, resolveId = null, history = null, vetVersion = null }) {
@@ -2791,12 +3708,138 @@ async function checkCatalog({ root = ".", env = process.env, cue = () => ensureC
   return { records, problems, warnings };
 }
 
+// scripts/event.mjs
+import { readFileSync as readFileSync6, statSync as statSync3 } from "node:fs";
+import { resolve as resolve2 } from "node:path";
+var REPOSITORY2 = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+var VISIBILITIES = ["public", "private", "internal"];
+var EventInputError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "EventInputError";
+  }
+};
+var isPlainObject2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function validateRepository(repo, label = "repository", { requireVisibility = false } = {}) {
+  if (!isPlainObject2(repo)) throw new EventInputError(`${label}: expected a JSON object`);
+  if (typeof repo.id !== "number" || !Number.isSafeInteger(repo.id) || repo.id <= 0) {
+    throw new EventInputError(`${label}: id must be a positive safe integer`);
+  }
+  if (typeof repo.full_name !== "string" || !REPOSITORY2.test(repo.full_name)) {
+    throw new EventInputError(`${label}: full_name must be owner/name`);
+  }
+  if (repo.topics === void 0) {
+    throw new EventInputError(`${label}: topics is required and must be an array of strings`);
+  }
+  if (!Array.isArray(repo.topics) || !repo.topics.every((t) => typeof t === "string")) {
+    throw new EventInputError(`${label}: topics must be an array of strings`);
+  }
+  for (const flag2 of ["is_template", "archived", "fork"]) {
+    if (typeof repo[flag2] !== "boolean") {
+      throw new EventInputError(`${label}: ${flag2} must be a boolean`);
+    }
+  }
+  for (const field of ["description", "homepage", "default_branch"]) {
+    if (repo[field] !== void 0 && repo[field] !== null && typeof repo[field] !== "string") {
+      throw new EventInputError(`${label}: ${field} must be a string or null`);
+    }
+  }
+  if (repo.private !== void 0 && typeof repo.private !== "boolean") {
+    throw new EventInputError(`${label}: private must be a boolean`);
+  }
+  if (repo.visibility === void 0) {
+    if (requireVisibility) {
+      throw new EventInputError(`${label}: visibility is required and must be one of ${VISIBILITIES.join(", ")}`);
+    }
+  } else if (typeof repo.visibility !== "string" || !VISIBILITIES.includes(repo.visibility)) {
+    throw new EventInputError(`${label}: visibility must be one of ${VISIBILITIES.join(", ")}`);
+  }
+  if (repo.license !== void 0 && repo.license !== null) {
+    if (!isPlainObject2(repo.license)) throw new EventInputError(`${label}: license must be an object or null`);
+    if (repo.license.spdx_id !== void 0 && repo.license.spdx_id !== null && typeof repo.license.spdx_id !== "string") {
+      throw new EventInputError(`${label}: license.spdx_id must be a string or null`);
+    }
+  }
+  if (repo.parent !== void 0 && repo.parent !== null) {
+    if (!isPlainObject2(repo.parent)) throw new EventInputError(`${label}: parent must be an object or null`);
+    if (repo.parent.full_name !== void 0 && repo.parent.full_name !== null && typeof repo.parent.full_name !== "string") {
+      throw new EventInputError(`${label}: parent.full_name must be a string or null`);
+    }
+  }
+  return repo;
+}
+function repositoryFromEvent(payload, label = "event-file", opts = {}) {
+  if (!isPlainObject2(payload)) throw new EventInputError(`${label}: expected a JSON object`);
+  if (!isPlainObject2(payload.repository)) {
+    throw new EventInputError(`${label}: event payload has no repository object (events such as schedule omit .repository; pass repository-file instead)`);
+  }
+  return validateRepository(payload.repository, `${label} (.repository)`, opts);
+}
+function checkRepositoryIdentity(repo, { repository, repositoryId } = {}) {
+  const refusals = [];
+  if (repository !== void 0 && repository !== null && repository !== "") {
+    if (String(repository).toLowerCase() !== repo.full_name.toLowerCase()) {
+      refusals.push(`${repo.full_name} does not match repository ${repository}`);
+    }
+  }
+  if (repositoryId !== void 0 && repositoryId !== null && repositoryId !== "") {
+    const wantId = Number(repositoryId);
+    if (!Number.isSafeInteger(wantId) || wantId <= 0 || wantId !== repo.id) {
+      refusals.push(`${repo.full_name} has id ${repo.id}, but the workflow runs in repository ${repositoryId}`);
+    }
+  }
+  return refusals;
+}
+function readJsonInput(path2, label, { cwd, allowStdin = false, stdin }) {
+  let raw;
+  if (allowStdin && path2 === "-") {
+    try {
+      raw = stdin !== void 0 ? String(stdin) : readFileSync6(0, "utf8");
+    } catch (err) {
+      throw new EventInputError(`${label} -: ${err.message}`);
+    }
+  } else {
+    const resolved = resolve2(cwd, path2);
+    try {
+      if (!statSync3(resolved).isFile()) throw new EventInputError(`${label} ${path2}: not a file`);
+      raw = readFileSync6(resolved, "utf8");
+    } catch (err) {
+      if (err instanceof EventInputError) throw err;
+      throw new EventInputError(`${label} ${path2}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+    }
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new EventInputError(`${label} ${path2}: not valid JSON`);
+  }
+  if (!isPlainObject2(parsed)) throw new EventInputError(`${label} ${path2}: expected a JSON object`);
+  return parsed;
+}
+function loadRepository({
+  eventFile = "",
+  repositoryFile = "",
+  cwd = process.cwd(),
+  allowStdin = false,
+  stdin,
+  requireVisibility = false
+} = {}) {
+  const hasEvent = Boolean(eventFile);
+  const hasRepo = Boolean(repositoryFile);
+  if (hasEvent && hasRepo) throw new EventInputError("event-file and repository-file exclude each other");
+  if (!hasEvent && !hasRepo) throw new EventInputError("one of event-file or repository-file is required");
+  if (hasEvent) {
+    const payload2 = readJsonInput(eventFile, "event-file", { cwd, allowStdin, stdin });
+    return repositoryFromEvent(payload2, `event-file ${eventFile}`, { requireVisibility });
+  }
+  const payload = readJsonInput(repositoryFile, "repository-file", { cwd, allowStdin, stdin });
+  return validateRepository(payload, `repository-file ${repositoryFile}`, { requireVisibility });
+}
+
 // scripts/preview.mjs
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { chmodSync, existsSync as existsSync5, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync5, readdirSync as readdirSync5, readFileSync as readFileSync6, rmSync as rmSync6, statSync as statSync3, writeFileSync as writeFileSync6 } from "node:fs";
-import { tmpdir as tmpdir4 } from "node:os";
+import { existsSync as existsSync6, readFileSync as readFileSync8, statSync as statSync5 } from "node:fs";
 import { join as join10 } from "node:path";
-import { gunzipSync } from "node:zlib";
 
 // node_modules/@octolab/hugs/record-core/index.mjs
 function projectCard(repo, { readme: input, guideFile, previewGuide } = {}) {
@@ -3020,98 +4063,12 @@ function say(d) {
 }
 var isTopicsError = (d) => d.class === "form-error" && ["project.kind", "project.theme", "project.family", "project.series", "project.status"].includes(d.field);
 
-// scripts/gate.mjs
-var VARIABLE = "PUB_INSTALL";
-var FORM = '{"<repository id>": "owner/repo"}';
-var ID2 = /^[1-9][0-9]*$/;
-var guarded = (filter) => `if type=="object" and all(keys[]; test("^[1-9][0-9]*$")) and all(.[]; type=="string") then ${filter} else error("${VARIABLE} is not in the form {\\"<repository id>\\": \\"owner/repo\\"}") end`;
-var ADD = guarded(". + {($id): $r}");
-var DEL = guarded("del(.[$id])");
-var OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-function gateOf(value) {
-  let gate;
-  try {
-    gate = JSON.parse(value);
-  } catch {
-    return { error: `${VARIABLE} is not valid JSON; the gate is ${FORM}` };
-  }
-  if (!gate || typeof gate !== "object" || Array.isArray(gate)) return { error: `${VARIABLE} is not a JSON object; the gate is ${FORM}` };
-  if (Object.keys(gate).some((k) => !ID2.test(k) || !Number.isSafeInteger(Number(k)))) return { error: `${VARIABLE}: a key is not a repository id; the gate is ${FORM}` };
-  if (Object.values(gate).some((v) => typeof v !== "string" || !OWNER_REPO.test(v))) return { error: `${VARIABLE}: a value is not an owner/repo string; the gate is ${FORM}` };
-  return { gate };
-}
-function decide(gate, { repositoryId, repository }) {
-  const key = String(repositoryId);
-  if (!Object.hasOwn(gate, key)) return { admitted: false, renamed: false };
-  return { admitted: true, renamed: String(gate[key]).toLowerCase() !== String(repository).toLowerCase() };
-}
-var orgOf = (catalog) => catalog.split("/")[0];
-function registration({ catalog, repository, first = false }) {
-  const org = orgOf(catalog);
-  const id = `id="$(gh api repos/${repository} -q .id)"`;
-  const check = `gh variable get ${VARIABLE} --org ${org} | jq -e --arg id "$id" '.[$id] != null'`;
-  if (first) {
-    return `${id} && cid="$(gh api repos/${catalog} -q .id)" && v="$(jq -cn --arg id "$id" --arg r ${repository} '{($id): $r}')" && gh api -X POST orgs/${org}/actions/variables -f name=${VARIABLE} -f value="$v" -f visibility=selected -F "selected_repository_ids[]=$cid" && ${check}`;
-  }
-  return `${id} && v="$(gh variable get ${VARIABLE} --org ${org})" && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r ${repository} '${ADD}')" && gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" && ${check}`;
-}
-var sharing = (catalog) => `gh api -X PUT orgs/${orgOf(catalog)}/actions/variables/${VARIABLE}/repositories/$(gh api repos/${catalog} -q .id)`;
-async function admitted({ rest, catalog, repository, repositoryId }) {
-  let found = null;
-  try {
-    for (let page = 1; page <= 50 && found === null; page++) {
-      const res = await rest("GET", `/repos/${catalog}/actions/organization-variables?per_page=30&page=${page}`);
-      if (!res) {
-        return {
-          status: "refused",
-          reason: `${catalog}: the organization variables are not readable (404); the catalog must belong to an organization, with the App installed on it; then run the job again`
-        };
-      }
-      const vars = res.variables ?? [];
-      found = vars.find((v) => v.name === VARIABLE) ?? null;
-      if (!vars.length || page * 30 >= (res.total_count ?? 0)) break;
-    }
-  } catch (err) {
-    const status = Number(err?.status ?? 0);
-    if (status === 401 || status === 403) {
-      return {
-        status: "refused",
-        reason: `${catalog}: the token cannot read the organization variables shared with it (${status}); grant the App the repository permission Variables: read and mint the token without permission-* inputs, or wait out a rate limit, then run the job again`
-      };
-    }
-    return { status: "refused", reason: `${catalog}: the organization variables could not be read (${status || "no response"}); run the job again` };
-  }
-  const org = orgOf(catalog);
-  if (!found) {
-    return {
-      status: "refused",
-      reason: `${catalog} has no ${VARIABLE} shared with it, so it admits no publisher. If ${org} has ${VARIABLE}, its owner shares it with the catalog: ${sharing(catalog)}. If it has none, the owner creates it with the first publisher: ${registration({ catalog, repository, first: true })}. Then run the job again.`
-    };
-  }
-  const parsed = gateOf(found.value);
-  if (parsed.error) return { status: "refused", reason: `${catalog}: ${parsed.error}; the owner of ${org} fixes the variable` };
-  const d = decide(parsed.gate, { repositoryId, repository });
-  if (!d.admitted) {
-    return {
-      status: "refused",
-      reason: `${catalog} does not admit ${repository} (repository ${repositoryId}). The owner of ${org} admits it: ${registration({ catalog, repository })}. Then run the job again.`
-    };
-  }
-  if (d.renamed) {
-    const command = registration({ catalog, repository });
-    return {
-      status: "admitted",
-      notice: `${VARIABLE} admits repository ${repositoryId} under another owner/repo than ${repository}; the value only names the repository for the reader, the owner of ${org} may update it: ${command}`,
-      command
-    };
-  }
-  return { status: "admitted" };
-}
-
 // scripts/version.mjs
-import { spawn } from "node:child_process";
-import { mkdirSync as mkdirSync3, mkdtempSync as mkdtempSync4, rmSync as rmSync5, writeFileSync as writeFileSync5 } from "node:fs";
+import { execFileSync as execFileSync3, spawn } from "node:child_process";
+import { chmodSync, existsSync as existsSync5, mkdirSync as mkdirSync3, mkdtempSync as mkdtempSync4, readdirSync as readdirSync5, readFileSync as readFileSync7, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { tmpdir as tmpdir4 } from "node:os";
 import { join as join9 } from "node:path";
+import { gunzipSync } from "node:zlib";
 var TIMEOUT = 3e4;
 var ARCH = { x64: "amd64", arm64: "arm64", ia32: "386", arm: "armv7", loong64: "loong64" };
 var LIMIT = 1024 * 1024;
@@ -3126,7 +4083,7 @@ function platformFor(model, platform = runnerPlatform()) {
 }
 var GRACE = 500;
 function run(file2, args, { cwd, env, timeout = TIMEOUT }) {
-  return new Promise((resolve2) => {
+  return new Promise((resolve3) => {
     let out = "";
     let timedOut = false;
     let done = false;
@@ -3134,7 +4091,7 @@ function run(file2, args, { cwd, env, timeout = TIMEOUT }) {
     try {
       child = spawn(file2, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     } catch (err) {
-      resolve2({ code: -1, timedOut: false, stdout: "", stderr: err.message });
+      resolve3({ code: -1, timedOut: false, stdout: "", stderr: err.message });
       return;
     }
     const take = (d) => {
@@ -3155,7 +4112,7 @@ function run(file2, args, { cwd, env, timeout = TIMEOUT }) {
       killGroup();
       child.stdout.destroy();
       child.stderr.destroy();
-      resolve2({ code, timedOut, stdout: out, stderr });
+      resolve3({ code, timedOut, stdout: out, stderr });
     };
     const timer = setTimeout(() => {
       timedOut = true;
@@ -3181,10 +4138,96 @@ async function runCommand(dir, bin, command, opts = {}) {
   const r = await run(join9(bin, name), args, { cwd: dir, env, ...opts });
   return { code: r.code, timedOut: r.timedOut, output: `${r.stdout}${r.stderr}` };
 }
+function findFile(dir, base2, depth = 0) {
+  for (const e of readdirSync5(dir, { withFileTypes: true })) {
+    const p = join9(dir, e.name);
+    if (e.isFile() && e.name === base2) return p;
+    if (e.isDirectory() && depth < 4) {
+      const found = findFile(p, base2, depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+function unpack(file2, format, into, binary) {
+  if (format === "zip") execFileSync3("unzip", ["-q", file2, "-d", into]);
+  else if (format === "binary") writeFileSync5(join9(into, binary), readFileSync7(file2));
+  else if (format === "gz") writeFileSync5(join9(into, binary), gunzipSync(readFileSync7(file2)));
+  else if (format === "tar.zst" || format === "tzst") {
+    execFileSync3("zstd", ["-dq", "-o", join9(into, "..", "archive.tar"), file2]);
+    execFileSync3("tar", ["-xf", join9(into, "..", "archive.tar"), "-C", into]);
+  } else execFileSync3("tar", ["-xf", file2, "-C", into]);
+}
+async function runDistVersion({ model, dist, command, version, platform = runnerPlatform(), timeout }) {
+  const picked = platformFor(model, platform);
+  const p = picked && model.platforms.find((x) => x.platform === picked);
+  const file2 = p && join9(dist, expand(p.file, model.tag, model.version));
+  if (!p || !existsSync5(file2)) return { status: "no-archive", output: "" };
+  const dir = mkdtempSync4(join9(tmpdir4(), "install-preview-"));
+  const name = command.split(" ")[0];
+  try {
+    const x = join9(dir, "x");
+    mkdirSync3(x);
+    unpack(file2, p.format, x, p.format === "gz" || p.format === "binary" ? p.binaries[0].split("/").pop() : name);
+    const bin = findFile(x, name);
+    if (!bin) return { status: "no-version", output: `no ${name} in ${file2}` };
+    chmodSync(bin, 493);
+    const r = await runCommand(dir, join9(bin, ".."), command, timeout ? { timeout } : {});
+    if (r.code !== 0) return { status: "no-version", output: r.timedOut ? "timed out" : `exit ${r.code}: ${r.output.trim().slice(0, 300)}` };
+    return { status: versionIn(r.output, version) ? "ok" : "no-version", output: r.output.trim().slice(0, 300) };
+  } finally {
+    rmSync5(dir, { recursive: true, force: true });
+  }
+}
+async function verifyDist(opts = {}, deps = {}) {
+  const log = deps.log || console.log;
+  const warn = deps.warn || ((m) => log(`warning: ${m}`));
+  const path2 = opts.path || ".";
+  if (!opts.dist) throw new UsageError("--dist DIR is required: a dist directory of goreleaser release --snapshot --clean");
+  const configPath = opts.config ? join9(path2, opts.config) : CONFIG_NAMES.map((n) => join9(path2, n)).find((p) => existsSync5(p));
+  if (!configPath || !existsSync5(configPath) || !statSync4(configPath).isFile()) {
+    throw new RefusedError(
+      opts.config ? `${join9(path2, opts.config)}: not found` : `${path2}: no GoReleaser configuration (${CONFIG_NAMES.join(", ")}); set --config to its path`
+    );
+  }
+  const cfg = parseConfigYaml(readFileSync7(configPath, "utf8"), configPath);
+  const model = await makeModel({ config: { data: cfg, file: configPath }, tag: "v0.0.0" }, { ids: opts.ids || [], allowSnapshot: true });
+  const source = readDist(opts.dist);
+  if (!source.config) throw new RefusedError(`${opts.dist}/config.yaml: not found; GoReleaser v2 writes it beside metadata.json`);
+  const distCfg = parseConfigYaml(source.config.text, source.config.file);
+  const built = await makeModel({ ...source, config: { data: distCfg, file: source.config.file, resolved: true } }, { ids: opts.ids || [], allowSnapshot: true });
+  const warnings = [];
+  const problems = [];
+  const warning2 = (m) => {
+    warnings.push(m);
+    warn(m);
+  };
+  const same2 = (m) => JSON.stringify([layoutOf(m), commands(m)]);
+  const stale = same2(built) !== same2(model);
+  if (stale) {
+    warning2(`${opts.dist} is stale: what GoReleaser built there is not what ${configPath} makes; run goreleaser release --snapshot --clean again`);
+  }
+  const versionCommand = opts.versionCommand || null;
+  let versionResult = null;
+  if (versionCommand) {
+    const why = versionCommandProblem(versionCommand, commands(model));
+    if (why) {
+      problems.push(why);
+    } else {
+      versionResult = await (deps.runDistVersion || runDistVersion)({ model: built, dist: opts.dist, command: versionCommand, version: built.version });
+      if (versionResult.status === "no-archive") {
+        warning2(`version-command ${JSON.stringify(versionCommand)} is not checked: ${opts.dist} has no archive for the platform of the runner`);
+      } else if (versionResult.status !== "ok") {
+        problems.push(`version-command ${JSON.stringify(versionCommand)} printed no version ${built.version}${versionResult.output ? ` (${versionResult.output.split("\n")[0]})` : ""}`);
+      }
+    }
+  }
+  return { model, built, stale, versionResult, warnings, problems };
+}
 
 // scripts/preview.mjs
 var PREVIEW_TAG = "v0.0.0";
-var read = (path2) => existsSync5(path2) && statSync3(path2).isFile() ? readFileSync6(path2) : null;
+var read = (path2) => existsSync6(path2) && statSync5(path2).isFile() ? readFileSync8(path2) : null;
 function checkPreview(snapshot, name) {
   const { root, guideFile, ...files } = snapshot;
   const previewGuide = () => root ? workingGuide(root) : guideFile;
@@ -3198,101 +4241,83 @@ function checkPreview(snapshot, name) {
   const fields = /* @__PURE__ */ new Set(["tag", "sha", "published_at", "slogan", "links.release"]);
   return { preview: preview2, diagnostics: diagnostics.filter((d) => !fields.has(d.field)) };
 }
-function findFile(dir, base2, depth = 0) {
-  for (const e of readdirSync5(dir, { withFileTypes: true })) {
-    const p = join10(dir, e.name);
-    if (e.isFile() && e.name === base2) return p;
-    if (e.isDirectory() && depth < 4) {
-      const found = findFile(p, base2, depth + 1);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-function unpack(file2, format, into, binary) {
-  if (format === "zip") execFileSync3("unzip", ["-q", file2, "-d", into]);
-  else if (format === "binary") writeFileSync6(join10(into, binary), readFileSync6(file2));
-  else if (format === "gz") writeFileSync6(join10(into, binary), gunzipSync(readFileSync6(file2)));
-  else if (format === "tar.zst" || format === "tzst") {
-    execFileSync3("zstd", ["-dq", "-o", join10(into, "..", "archive.tar"), file2]);
-    execFileSync3("tar", ["-xf", join10(into, "..", "archive.tar"), "-C", into]);
-  } else execFileSync3("tar", ["-xf", file2, "-C", into]);
-}
-async function runDistVersion({ model, dist, command, version, platform = runnerPlatform(), timeout }) {
-  const picked = platformFor(model, platform);
-  const p = picked && model.platforms.find((x) => x.platform === picked);
-  const file2 = p && join10(dist, expand(p.file, model.tag, model.version));
-  if (!p || !existsSync5(file2)) return { status: "no-archive", output: "" };
-  const dir = mkdtempSync5(join10(tmpdir4(), "install-preview-"));
-  const name = command.split(" ")[0];
-  try {
-    const x = join10(dir, "x");
-    mkdirSync4(x);
-    unpack(file2, p.format, x, p.format === "gz" || p.format === "binary" ? p.binaries[0].split("/").pop() : name);
-    const bin = findFile(x, name);
-    if (!bin) return { status: "no-version", output: `no ${name} in ${file2}` };
-    chmodSync(bin, 493);
-    const r = await runCommand(dir, join10(bin, ".."), command, timeout ? { timeout } : {});
-    if (r.code !== 0) return { status: "no-version", output: r.timedOut ? "timed out" : `exit ${r.code}: ${r.output.trim().slice(0, 300)}` };
-    return { status: versionIn(r.output, version) ? "ok" : "no-version", output: r.output.trim().slice(0, 300) };
-  } finally {
-    rmSync6(dir, { recursive: true, force: true });
-  }
-}
-async function preview(opts, deps = {}) {
+async function preview(opts = {}, deps = {}) {
   const log = deps.log || console.log;
   const warn = deps.warn || ((m) => log(`warning: ${m}`));
-  const cue = deps.cue || (() => ensureCue());
   const path2 = opts.path || ".";
-  const repository = opts.repository;
-  if (!REPOSITORY.test(repository || "")) throw new UsageError(`the repository ${repository || "unknown"} is not owner/name`);
-  const name = checkName(opts.name || defaultName(repository.split("/")[1]));
-  const src = deps.sourceClient || client(opts.githubToken);
-  const repo = await src.rest("GET", `/repos/${encodePath(repository)}`);
-  if (!repo) throw new RefusedError(`${repository}: the repository is not readable`);
-  if (opts.repositoryId && Number(opts.repositoryId) !== repo.id) throw new RefusedError(`${repository} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`);
+  if (opts.dist) {
+    throw new UsageError("dist is gone from check; run install-action verify-dist locally on a snapshot dist instead");
+  }
+  if (opts.catalog) {
+    throw new UsageError("catalog-repository is not taken by check; check makes zero network calls and reads no catalog");
+  }
+  if (opts.token) {
+    throw new UsageError("token is not taken by check; check makes zero network calls");
+  }
+  if (opts.repository && !REPOSITORY.test(opts.repository)) {
+    throw new UsageError(`the repository ${opts.repository} is not owner/name`);
+  }
+  let repo;
+  try {
+    if (opts.repo !== void 0) {
+      if (opts.eventFile || opts.repositoryFile) {
+        throw new UsageError("repo cannot be combined with event-file or repository-file");
+      }
+      repo = validateRepository(opts.repo, "repository");
+    } else {
+      repo = loadRepository({
+        eventFile: opts.eventFile,
+        repositoryFile: opts.repositoryFile,
+        cwd: path2,
+        allowStdin: opts.allowStdin === true,
+        stdin: opts.stdin
+      });
+    }
+  } catch (err) {
+    if (err instanceof EventInputError) throw new UsageError(err.message);
+    throw err;
+  }
+  const name = checkName(opts.name || defaultName(repo.full_name.split("/")[1]));
   const problems = [];
   const warnings = [];
   const warning2 = (m, o) => {
     warnings.push(m);
     warn(m, o);
   };
-  const { preview: view, diagnostics } = checkPreview({ repo, root: path2, readme: read(join10(path2, "README.md")), icon: read(join10(path2, "docs/public/icon.svg")) }, name);
+  problems.push(
+    ...checkRepositoryIdentity(repo, {
+      repository: opts.repository,
+      repositoryId: opts.repositoryId
+    })
+  );
+  const { preview: view, diagnostics } = checkPreview(
+    { repo, root: path2, readme: read(join10(path2, "README.md")), icon: read(join10(path2, "docs/public/icon.svg")) },
+    name
+  );
   for (const d of diagnostics) (d.class === "form-error" ? problems : warnings).push(say(d));
   for (const d of diagnostics) if (d.class !== "form-error") warn(say(d));
   for (const line of axisLines(view.project)) log(line);
   if (diagnostics.some(isTopicsError)) {
     log(occupancy(repo.topics, diagnostics.filter((d) => d.code === "no-declaration").length));
   }
+  if (repo.fork && !view.project.upstream) {
+    log("note: project.upstream is null: repository is a fork, but parent.full_name is not in the input; publish reads it from the GitHub API");
+  }
   let model = null;
   let cfg = null;
-  const configPath = opts.config ? join10(path2, opts.config) : CONFIG_NAMES.map((n) => join10(path2, n)).find((p) => existsSync5(p));
+  const configPath = opts.config ? join10(path2, opts.config) : CONFIG_NAMES.map((n) => join10(path2, n)).find((p) => existsSync6(p));
   try {
     if (!configPath) throw new RefusedError(`${path2}: no GoReleaser configuration (${CONFIG_NAMES.join(", ")}); set the input config to its path`);
-    cfg = parseConfig(await cue(), readFileSync6(configPath, "utf8"), configPath);
-    model = await makeModel({ config: { data: cfg, file: configPath }, tag: PREVIEW_TAG }, { ids: opts.ids || [], allowSnapshot: true, cue });
+    if (!existsSync6(configPath) || !statSync5(configPath).isFile()) throw new RefusedError(`${configPath}: not found`);
+    cfg = parseConfigYaml(readFileSync8(configPath, "utf8"), configPath);
+    model = await makeModel({ config: { data: cfg, file: configPath }, tag: PREVIEW_TAG }, { ids: opts.ids || [], allowSnapshot: true });
   } catch (err) {
-    if (!(err instanceof RefusedError || err instanceof CueError)) throw err;
+    if (!(err instanceof RefusedError)) throw err;
     problems.push(`the GoReleaser configuration: ${err.message}`);
   }
   if (cfg) {
     const against = kindAgainstFact(view.project.kind, serviceOf(cfg));
     if (against) problems.push(against);
-  }
-  let built = null;
-  const hasDist = opts.dist && existsSync5(join10(opts.dist, "metadata.json"));
-  if (hasDist && model) {
-    try {
-      const source = readDist(opts.dist);
-      if (!source.config) throw new RefusedError(`${opts.dist}/config.yaml: not found; GoReleaser v2 writes it beside metadata.json`);
-      built = await makeModel(source, { ids: opts.ids || [], allowSnapshot: true, cue });
-      const same2 = (m) => JSON.stringify([layoutOf(m), commands(m)]);
-      if (same2(built) !== same2(model)) warning2(`${opts.dist} is stale: what GoReleaser built there is not what ${configPath} makes; run goreleaser release --snapshot --clean again`);
-    } catch (err) {
-      if (!(err instanceof RefusedError || err instanceof CueError)) throw err;
-      warning2(`${opts.dist}: ${err.message}`);
-      built = null;
-    }
   }
   if (opts.since && !parseVersion(opts.since)) problems.push(`since ${opts.since}: release tags look like vX.Y.Z`);
   const versionCommand = opts.versionCommand || null;
@@ -3301,27 +4326,8 @@ async function preview(opts, deps = {}) {
   if (versionCommand && model) {
     const why = versionCommandProblem(versionCommand, commands(model));
     if (why) problems.push(why);
-    else if (built) {
-      const r = await (deps.runDistVersion || runDistVersion)({ model: built, dist: opts.dist, command: versionCommand, version: built.version });
-      if (r.status === "no-archive") warning2(`version-command ${JSON.stringify(versionCommand)} is not checked: ${opts.dist} has no archive for the platform of the runner`);
-      else if (r.status !== "ok") problems.push(`version-command ${JSON.stringify(versionCommand)} printed no version ${built.version}${r.output ? ` (${r.output.split("\n")[0]})` : ""}`);
-    } else {
-      warning2(`version-command ${JSON.stringify(versionCommand)} is not checked: no dist with an archive for the platform of the runner (goreleaser release --snapshot --clean writes one)`);
-    }
+    else log(`note: version-command ${JSON.stringify(versionCommand)} matches the binaries; run install-action verify-dist locally on a snapshot dist to execute it`);
   }
-  const cat = opts.token && opts.catalog ? deps.catalogClient || client(opts.token) : null;
-  if (cat) {
-    const gate = await admitted({ rest: cat.rest, catalog: opts.catalog, repository, repositoryId: repo.id });
-    if (gate.status !== "admitted") problems.push(gate.reason);
-    else if (gate.notice) warning2(gate.notice, { title: VARIABLE, command: gate.command });
-  }
-  if (opts.catalog) {
-    const read2 = await readShowcaseFile(opts.catalog, { fetch: deps.fetch, rest: (cat || src).rest });
-    const early = earlyCheck(read2, name, repo.id);
-    if (early.refusal) problems.push(early.refusal);
-    else if (early.warning) warning2(early.warning, { title: FILE });
-    else log(`${FILE}: ${early.note}`);
-  } else log(`${FILE} is not checked: no catalog-repository`);
   const out = { ...view };
   if (model) {
     Object.assign(out, {
@@ -3339,7 +4345,7 @@ async function preview(opts, deps = {}) {
 }
 
 // scripts/link.mjs
-import { readdirSync as readdirSync6, readFileSync as readFileSync7, statSync as statSync4 } from "node:fs";
+import { readdirSync as readdirSync6, readFileSync as readFileSync9, statSync as statSync6 } from "node:fs";
 import { join as join11 } from "node:path";
 
 // scripts/published.mjs
@@ -3382,6 +4388,12 @@ async function verifyPublished({ src, repository, release, model }) {
   }
   return [...archives, sumsName];
 }
+
+// scripts/gate.mjs
+var VARIABLE = "PUB_INSTALL";
+var guarded = (filter) => `if type=="object" and all(keys[]; test("^[1-9][0-9]*$")) and all(.[]; type=="string") then ${filter} else error("${VARIABLE} is not in the form {\\"<repository id>\\": \\"owner/repo\\"}") end`;
+var ADD = guarded(". + {($id): $r}");
+var DEL = guarded("del(.[$id])");
 
 // scripts/publish.mjs
 var refuse5 = (message) => {
@@ -3464,14 +4476,14 @@ function compare(a, b) {
 function hubLinks(root, showcase) {
   checkShowcase(showcase);
   const dir = join11(root, ROOT);
-  if (!statSync4(dir, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`${dir}: no directory catalog/; --hub takes the root of a working copy of the hub`);
+  if (!statSync6(dir, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`${dir}: no directory catalog/; --hub takes the root of a working copy of the hub`);
   const byId = /* @__PURE__ */ new Map();
   const skipped2 = [];
   for (const entry of readdirSync6(dir).sort()) {
     const file2 = join11(root, recordPath(entry));
     let record;
     try {
-      record = JSON.parse(readFileSync7(file2, "utf8"));
+      record = JSON.parse(readFileSync9(file2, "utf8"));
     } catch (err) {
       skipped2.push(`${file2}: ${err.code === "ENOENT" ? "no record" : err.message}`);
       continue;
@@ -3509,10 +4521,12 @@ var USAGE = `usage: install-action render [--dist DIR | --release TAG [--config 
                              [--repository OWNER/NAME] [--name NAME] [--ids ID,...]
                              [--since TAG] [--output FILE]
        install-action check [--root DIR]
-       install-action preview [--path DIR] [--repository OWNER/NAME] [--name NAME]
-                              [--config PATH] [--dist DIR] [--ids ID,...] [--since TAG]
+       install-action preview (--event-file FILE|- | --repository-file FILE|-)
+                              [--path DIR] [--repository OWNER/NAME] [--name NAME]
+                              [--config PATH] [--ids ID,...] [--since TAG]
                               [--version-command CMD] [--notice TEXT]
-                              [--catalog-repository OWNER/NAME]
+       install-action verify-dist --dist DIR [--path DIR] [--config PATH]
+                                  [--ids ID,...] [--version-command CMD]
        install-action link --catalog-repository OWNER/NAME [--tag TAG] [--repository OWNER/NAME]
                            [--name NAME] [--since TAG] [--config PATH] [--ids ID,...]
                            [--output FILE]
@@ -3553,18 +4567,24 @@ only publish reads it, and the gate never reads ownership.yml. Each problem is
 one line on stderr, each warning a line "warning: ..."; exit 1 when there
 is a problem.
 
-preview is the check of a publisher before its tag, the action's command:
-check: it reads README.md, docs/public/icon.svg and the GoReleaser
-configuration of the working copy at DIR (default .) and what GitHub says
-about the repository (GITHUB_TOKEN, if set), prints the record the catalog
-would get without the fields of the release, and the warnings; exit 1 on a
-form error of the card, a kind against the service block of brews, a
-configuration the model does not read, or a version-command that prints no
-version of the dist's archive for this machine, or a --since that is no
-release tag. With --catalog-repository it says where the installer name
-stands in the catalog's ownership.yml, read without a token when public,
-else with GITHUB_TOKEN: yours, free (the first publication claims it) or,
-exit 1, held by another repository; a file it cannot read is said.
+preview is the pure, zero-network check of a publisher before its tag, the
+action's command: check: it reads repository metadata from an explicit local
+JSON input (--event-file for a GitHub Actions event payload with .repository,
+or --repository-file for a bare GitHub repository object; pass - for stdin),
+reads README.md, docs/public/icon.svg, .github/hugs.json and the GoReleaser
+configuration of the working copy at DIR (default .) in pure JS without cue
+or network calls, and prints the record the catalog would get without the
+fields of the release, and the warnings; exit 1 on a form error of the card,
+a repository identity mismatch against --repository / GITHUB_REPOSITORY or
+GITHUB_REPOSITORY_ID, a kind against the service block of brews, a
+configuration the model does not read, a version-command that does not match
+the binaries, or a --since that is no release tag.
+
+verify-dist checks a local GoReleaser snapshot dist directory (--dist DIR,
+after goreleaser release --snapshot --clean) against the working copy's
+GoReleaser configuration and, when --version-command is given, unpacks the
+archive for this machine and verifies that the command prints the snapshot
+version. Exit 0 on pass, 1 on refusal, 2 on usage.
 
 link prints the link the other channels of the release put into their
 records about this installer, #InstallRef of the contract, one JSON
@@ -3605,7 +4625,7 @@ async function renderCommand(opts, deps = {}) {
   if (preview2) {
     let text;
     try {
-      text = readFileSync8(opts.config, "utf8");
+      text = readFileSync10(opts.config, "utf8");
     } catch (err) {
       throw new UsageError(`${opts.config}: ${err.code === "ENOENT" ? "not found" : err.message}`);
     }
@@ -3644,7 +4664,8 @@ async function cli(argv, io = {}) {
   }
   if (command === "check") return checkCommand(rest, { out, err, env: io.env, cue: io.cue });
   if (command === "link") return linkCommand(rest, { out, err, env: io.env || process.env, deps: io.deps });
-  if (command === "preview") return previewCommand(rest, { out, err, env: io.env || process.env, deps: io.deps });
+  if (command === "preview") return previewCommand(rest, { out, err, env: io.env || process.env, deps: io.deps, stdin: io.stdin });
+  if (command === "verify-dist") return verifyDistCommand(rest, { out, err, env: io.env || process.env, deps: io.deps });
   if (command !== "render") {
     err.write(`unknown command ${command}
 ${USAGE}
@@ -3690,8 +4711,8 @@ ${USAGE}
     if (model.snapshot) err.write(`note: ${model.version} is a snapshot of ${model.tag}; the installer names files by the version of the release it installs
 `);
     if (values.output) {
-      const { writeFileSync: writeFileSync7 } = await import("node:fs");
-      writeFileSync7(values.output, script, { mode: 493 });
+      const { writeFileSync: writeFileSync6 } = await import("node:fs");
+      writeFileSync6(values.output, script, { mode: 493 });
     } else {
       out.write(script);
     }
@@ -3741,7 +4762,7 @@ ${USAGE}
     return 1;
   }
 }
-async function previewCommand(args, { out, err, env, deps = {} }) {
+async function previewCommand(args, { out, err, env, deps = {}, stdin }) {
   let values;
   try {
     ;
@@ -3749,6 +4770,8 @@ async function previewCommand(args, { out, err, env, deps = {} }) {
       args,
       options: {
         path: { type: "string" },
+        "event-file": { type: "string" },
+        "repository-file": { type: "string" },
         repository: { type: "string" },
         name: { type: "string" },
         config: { type: "string" },
@@ -3773,31 +4796,33 @@ ${USAGE}
 `);
     return 0;
   }
-  const catalog = values["catalog-repository"];
-  if (catalog !== void 0 && !REPOSITORY.test(catalog)) {
-    err.write(`--catalog-repository ${catalog} is not owner/name
-${USAGE}
-`);
+  if (values.dist !== void 0) {
+    err.write("--dist is gone from preview; use install-action verify-dist instead\n");
+    return 2;
+  }
+  if (values["catalog-repository"] !== void 0) {
+    err.write("--catalog-repository is not taken by preview; preview makes zero network calls and reads no catalog\n");
     return 2;
   }
   const path2 = values.path || ".";
   try {
-    const offline = fromEnv(env);
     const r = await preview(
       {
         path: path2,
-        repository: values.repository || env.GITHUB_REPOSITORY || originRepository(path2),
+        eventFile: values["event-file"],
+        repositoryFile: values["repository-file"],
+        allowStdin: true,
+        stdin,
+        repository: values.repository || env.GITHUB_REPOSITORY || void 0,
+        repositoryId: env.GITHUB_REPOSITORY_ID || void 0,
         name: values.name,
         config: values.config,
-        dist: values.dist,
         ids: splitIds(values.ids),
         since: values.since,
         versionCommand: values["version-command"],
-        notice: values.notice,
-        catalog,
-        githubToken: env.GITHUB_TOKEN
+        notice: values.notice
       },
-      { ...offline && { sourceClient: offline.sourceClient, fetch: async () => ({ ok: false, status: 503 }) }, log: (m) => err.write(`${m}
+      { log: (m) => err.write(`${m}
 `), warn: (m) => err.write(`warning: ${m}
 `), ...deps }
     );
@@ -3806,6 +4831,59 @@ ${USAGE}
     for (const p of r.problems) err.write(`refused: ${p}
 `);
     return r.problems.length ? 1 : 0;
+  } catch (e) {
+    err.write(`${e.message}
+`);
+    return e instanceof UsageError || e instanceof EventInputError ? 2 : 1;
+  }
+}
+async function verifyDistCommand(args, { out, err, deps = {} }) {
+  let values;
+  try {
+    ;
+    ({ values } = parseArgs({
+      args,
+      options: {
+        dist: { type: "string" },
+        path: { type: "string" },
+        config: { type: "string" },
+        ids: { type: "string" },
+        "version-command": { type: "string" },
+        help: { type: "boolean", short: "h" }
+      },
+      strict: true
+    }));
+  } catch (e) {
+    err.write(`${e.message}
+${USAGE}
+`);
+    return 2;
+  }
+  if (values.help) {
+    out.write(`${USAGE}
+`);
+    return 0;
+  }
+  try {
+    const r = await verifyDist(
+      {
+        dist: values.dist,
+        path: values.path || ".",
+        config: values.config,
+        ids: splitIds(values.ids),
+        versionCommand: values["version-command"]
+      },
+      { log: (m) => err.write(`${m}
+`), warn: (m) => err.write(`warning: ${m}
+`), ...deps }
+    );
+    for (const p of r.problems) err.write(`refused: ${p}
+`);
+    if (r.problems.length) return 1;
+    out.write(
+      `${r.built.project} ${r.built.version}: ${r.built.platforms.length} platform(s)` + (r.versionResult?.status === "ok" ? `, version-command ok (${r.versionResult.output})` : "") + "\n"
+    );
+    return 0;
   } catch (e) {
     err.write(`${e.message}
 `);
@@ -3853,8 +4931,8 @@ ${USAGE}
     const text = `${JSON.stringify(value, null, 2)}
 `;
     if (values.output) {
-      const { writeFileSync: writeFileSync7 } = await import("node:fs");
-      writeFileSync7(values.output, text);
+      const { writeFileSync: writeFileSync6 } = await import("node:fs");
+      writeFileSync6(values.output, text);
     } else {
       out.write(text);
     }

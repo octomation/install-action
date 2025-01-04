@@ -26,7 +26,7 @@ doesn't, is under [Promises and trade-offs](#promises-and-trade-offs).
 | | `check` | `link` | `publish` |
 |:--|:--|:--|:--|
 | Where | CI of the publisher (`hub-check`), before the tag, on the working copy | `cd.hub.yml`, the step `Link install`, before every hub publishes | `cd.hub.yml`, the job `install` |
-| The catalog | with `catalog-repository`, its `ownership.yml`: the name yours, free or held; `token` reads the admission | `catalog-repository`, named in the ref | `catalog-repository`, its `hugs.json` read first, then `ownership.yml` |
+| The catalog | none (pure zero-network; `PUB_INSTALL` and `ownership.yml` stay enforced by `publish` and `vet`) | `catalog-repository`, named in the ref | `catalog-repository`, its `hugs.json` read first, then `ownership.yml` |
 | An invalid series or guide declaration | refused | — | refused |
 | Other invalid card values | refused | — | `null` and a warning |
 | A value missing or too long | a warning | — | a warning |
@@ -42,14 +42,18 @@ The fact of this channel is GoReleaser's `service` block under `brews`: a
 `kind--service` topic without one, or one with another kind, is a
 contradiction.
 
-**`check`** prints the record the catalog would get, less the five release
-fields (`tag`, `sha`, `published_at`, `slogan`, `links.release`) and less
-`schema`, `type`, `profile`, `written_by` and `neighbors`, one line per axis, `axis <axis>: <value>` (`—`
-when there is none), and its warnings. A form error of the topics also
-prints how many of the 20 topic slots are taken. With a snapshot build in
-`dist`, it runs `version-command` and refuses one that does not print the
-snapshot's version. Locally, the same function is
-`npx -y github:octomation/install-action#v0.5.1 preview --path .`.
+**`check`** makes zero network calls and does not invoke `cue`: it reads
+repository metadata from an explicit `event-file` (such as
+`${{ github.event_path }}`) or `repository-file`, parses `.goreleaser.yml`
+in pure JS, and prints the record the catalog would get, less the five
+release fields (`tag`, `sha`, `published_at`, `slogan`, `links.release`)
+and less `schema`, `type`, `profile`, `written_by` and `neighbors`, one
+line per axis, `axis <axis>: <value>` (`—` when there is none), and its
+warnings. A form error of the topics also prints how many of the 20 topic
+slots are taken. Locally, the same function is
+`gh api repos/<owner>/<repo> | npx -y github:octomation/install-action#v0.6.0 preview --path . --repository-file -`.
+To execute `version-command` locally on a snapshot build in `dist`, run
+`npx -y github:octomation/install-action#v0.6.0 verify-dist --dist dist --path . --version-command "<binary> version"`.
 
 **`link`** prints the link the other hubs put into their records about this
 installer, one `#InstallRef`, writes it to `link-file` and sets the output

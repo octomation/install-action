@@ -12,13 +12,13 @@ description: >-
   project out of the hub.
 license: MIT
 compatibility: >-
-  Requires Node.js 22 or later and, for the check, network access to the
-  GitHub API. The project releases with GoReleaser v2 on GitHub.
+  Requires Node.js 22 or later. The project releases with GoReleaser v2 on
+  GitHub.
 metadata:
   author: octomation
-  version: "0.5.1"
+  version: "0.6.0"
   tool: install-action
-  tool-version-range: ">=0.5.1 <0.6.0"
+  tool-version-range: ">=0.6.0 <0.7.0"
   summary: Connect a GoReleaser project to the install hub and keep its AGENTS.md blocks.
   platforms: macos linux
 ---
@@ -94,8 +94,9 @@ It prints each change and writes nothing when one file cannot take its part
   archives and checksums GoReleaser publishes, so the user adds a workflow
   with a GoReleaser job first, then runs connect again;
 - the CI (a workflow on `pull_request`): the job `hub-check` with the step
-  `Check install`, which names the hub (`catalog-repository`) to check the
-  installer name against its `ownership.yml`; no CI: `.github/workflows/ci.hub.yml`;
+  `Check install` (area `# hub:check:install v1`), running zero-network
+  `command: check` with `event-file: ${{ github.event_path }}` and no
+  `catalog-repository`; no CI: `.github/workflows/ci.hub.yml`;
 - `.goreleaser.yml`: `release.include_meta` and its comment go, shown as a
   diff: the action reads no metadata of the release;
 - names what is left: an old install-action step outside the areas (the
@@ -110,26 +111,30 @@ Show the user the diff of every file it changed.
 ## 2. Check the card
 
 ```sh
-npx -y github:octomation/install-action#v0.5.1 preview --path . --catalog-repository <hub>
+gh api repos/<owner>/<repo> | npx -y github:octomation/install-action#v0.6.0 preview --path . --repository-file -
 ```
 
-With the same inputs as the areas (`--version-command`, `--name`, `--since`,
-`--notice`); `--catalog-repository` says where the installer name stands
-in the hub's `ownership.yml`: `<name>: yours`, `<name>: free, claimed by the
-first publication; a maintainer can reserve it now`, or the refusal
-`<name>: held by <owner/repo> (repository <id>)`: choose another `--name`
-then, the input `name` of the areas. `<hub>: ownership.yml is missing; …`
-and `not checked: ownership.yml of <hub> is not readable` are warnings, no
-pass: say so to the user; `--dist dist` after `goreleaser release --snapshot --clean`
-checks `version-command` too, the only place it is run. Without the network
-say so to the user: `hub-check` runs the same on the first pull request.
+Pass `--repository-file FILE|-` (a bare GitHub repository JSON object, or `-`
+for stdin) or `--event-file FILE|-` (a GitHub Actions event JSON payload with
+`.repository`), with the same inputs as the areas (`--version-command`,
+`--name`, `--since`, `--notice`). `preview` makes zero network calls, parses
+`.goreleaser.yml` directly in pure JS without `cue`, and never reads the hub's
+`ownership.yml` or `PUB_INSTALL` (both stay enforced by `publish` and `vet`).
+To verify a local snapshot `dist` directory and execute `version-command`
+against the unpacked binary for this machine after
+`goreleaser release --snapshot --clean`, run:
+
+```sh
+npx -y github:octomation/install-action#v0.6.0 verify-dist --dist dist --path . --version-command "<binary> version"
+```
 
 `preview` prints the record the hub would get, without the release fields,
 the axes (`axis kind: …`, a note for a value no project uses yet) and the
 warnings. A refusal is something to fix before the tag: a form error of the
-topics, a `version-command` that does not print the version, a GoReleaser
-configuration the action does not read. Warnings are what the card lacks;
-go through them with the user:
+topics, a repository identity mismatch, a `version-command` that does not
+match the binaries of `.goreleaser.yml`, or a GoReleaser configuration the
+action does not read. Warnings are what the card lacks; go through them with
+the user:
 
 | Warning | What to do |
 | --- | --- |
@@ -254,5 +259,5 @@ release; until then, copied from the action's
 repository at a tag into the agent's skills directory:
 
 ```sh
-d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.5.1 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
+d="$(mktemp -d)" && gh api repos/octomation/install-action/tarball/v0.6.0 | tar -xz -C "$d" && cp -R "$d"/*/skills/install-action ~/.claude/skills/ && rm -rf "$d"
 ```

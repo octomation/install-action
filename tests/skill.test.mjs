@@ -205,7 +205,7 @@ test('connect: cd.hub.yml from the skeleton with the areas of install, the job h
     assert.ok(first.changed)
     // the npx command of the block hub:install is pinned like the areas
     const agents = readFileSync(join(dir, 'AGENTS.md'), 'utf8')
-    assert.ok(agents.includes(`\`npx -y github:octomation/install-action#${TAGS.commit} preview --path . --dist dist # v${version()}\` with the same inputs.`), agents)
+    assert.ok(agents.includes(`\`npx -y github:octomation/install-action#${TAGS.commit} verify-dist --dist dist --path . # v${version()}\` with the same inputs.`), agents)
     const hub = wf(dir, 'cd.hub.yml')
     // the skeleton, byte for byte, around the areas
     const areas = /^ *# hub:(link|publish):install v1\n[\s\S]*?^ *# \/hub:\1:install\n/gm
@@ -228,7 +228,7 @@ test('connect: cd.hub.yml from the skeleton with the areas of install, the job h
     assert.ok(cd.endsWith(`      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0\n\n${template('hub.job.yml').replaceAll('__JOB__', 'release')}`))
     assert.match(cd, /if: \$\{\{ !cancelled\(\) && needs\.release\.result == 'success' && startsWith\(github\.ref, 'refs\/tags\/'\) \}\}/)
     const ci = wf(dir, 'ci.yml')
-    assert.match(ci, /\n\n  hub-check:\n    name: Hubs\n[\s\S]*      # hub:check begin\n      # hub:check:install v1\n      - name: Check install\n        if: \$\{\{ !cancelled\(\) \}\}\n[\s\S]*          command: check\n          catalog-repository: example\/install\n          since: v0\.6\.2\n          version-command: tool version\n      # \/hub:check:install\n      # hub:check end\n$/)
+    assert.match(ci, /\n\n  hub-check:\n    name: Hubs\n[\s\S]*      # hub:check begin\n      # hub:check:install v1\n      - name: Check install\n        if: \$\{\{ !cancelled\(\) \}\}\n[\s\S]*          command: check\n          event-file: \$\{\{ github\.event_path \}\}\n          since: v0\.6\.2\n          version-command: tool version\n      # \/hub:check:install\n      # hub:check end\n$/)
     assert.ok(!/continue-on-error/.test(ci))
     const cfg = readFileSync(join(dir, '.goreleaser.yml'), 'utf8')
     assert.ok(!cfg.includes('include_meta') && !cfg.includes('renders the installer'))
@@ -313,7 +313,7 @@ test('connect without the network or the tag pins the tag and says so; a run tha
       try {
         const first = connect({ catalog: CATALOG, repo: dir, pinRemote: remote })
         const hub = wf(dir, 'cd.hub.yml')
-        assert.ok(readFileSync(join(dir, 'AGENTS.md'), 'utf8').includes(`\`npx -y github:octomation/install-action#${tag} preview --path . --dist dist\``))
+        assert.ok(readFileSync(join(dir, 'AGENTS.md'), 'utf8').includes(`\`npx -y github:octomation/install-action#${tag} verify-dist --dist dist --path .\``))
         assert.equal(hub.match(/^\s+uses: octomation\/install-action@\S+ # pin: sha after release$/gm).length, 2)
         assert.ok(hub.match(/^\s+uses: octomation\/install-action\S*.*$/gm).every((l) => l.trim() === `uses: octomation/install-action@${tag} # pin: sha after release`))
         const note = first.notes.find((n) => n.includes('not its commit'))

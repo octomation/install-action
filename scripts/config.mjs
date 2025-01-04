@@ -14,6 +14,7 @@ import { join, posix } from 'node:path'
 
 import { choose, expand, finish, platformKey, RefusedError, releaseOf, SAFE } from './artifacts.mjs'
 import { evaluate, releaseFields, value } from './template.mjs'
+import { parseYaml, YamlError } from './yaml.mjs'
 
 // GORELEASER is the version whose defaults DEFAULTS are: the one ci pins.
 export const GORELEASER = 'v2.20.3'
@@ -101,6 +102,20 @@ const RUST_REFUSED = ['ldflags', 'goos', 'goarch', 'goamd64', 'go386', 'goarm', 
 
 const refuse = (message) => {
   throw new RefusedError(message)
+}
+
+// parseConfigYaml reads a YAML configuration in pure JS without cue: zero
+// network calls and zero subprocesses. Used by check / preview and verify-dist.
+export function parseConfigYaml(text, file, opts) {
+  let cfg
+  try {
+    cfg = parseYaml(text, opts)
+  } catch (err) {
+    if (err instanceof YamlError) refuse(`${file}: not valid YAML: ${err.message}`)
+    throw err
+  }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) refuse(`${file}: not a mapping`)
+  return cfg
 }
 
 // parseConfig reads a YAML configuration with cue: the object it holds.
@@ -715,9 +730,9 @@ export function witness(model, artifacts, { ids, tag, version, where }) {
 // file } of the configuration, or { data, file } already read; metadata
 // and artifacts: the witness, both or neither (a preview, which takes the
 // tag). opts: ids, allowSnapshot, cue.
-export async function makeModel({ config, metadata, artifacts, tag: previewTag }, opts) {
+export async function makeModel({ config, metadata, artifacts, tag: previewTag }, opts = {}) {
   const where = config.file
-  const cfg = config.data || parseConfig(await opts.cue(), config.text, where)
+  const cfg = config.data || (opts.cue ? parseConfig(await opts.cue(), config.text, where) : parseConfigYaml(config.text, where))
   if (!metadata) {
     if (!previewTag) throw new Error('makeModel: a tag or the witness')
     const version = previewTag.replace(/^v/, '')

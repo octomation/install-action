@@ -8,13 +8,17 @@
 // the same user; the publisher mints that token for its own release, and the
 // binary is its own code.
 
-import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 
-import { versionIn } from './card.mjs'
+import { expand, layoutOf, readDist, RefusedError, UsageError } from './artifacts.mjs'
+import { versionCommandProblem, versionIn } from './card.mjs'
+import { CONFIG_NAMES, makeModel, parseConfigYaml } from './config.mjs'
 import { render } from './installer.mjs'
+import { commands } from './record.mjs'
 
 export const TIMEOUT = 30_000
 const ARCH = { x64: 'amd64', arm64: 'arm64', ia32: '386', arm: 'armv7', loong64: 'loong64' }
@@ -126,4 +130,112 @@ export async function runVersion({ model, repository, name, command, version, pl
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+// findFile finds a file by its base name under a directory.
+function findFile(dir, base, depth = 0) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name)
+    if (e.isFile() && e.name === base) return p
+    if (e.isDirectory() && depth < 4) {
+      const found = findFile(p, base, depth + 1)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+// unpack puts the files of an archive of the given format into a directory,
+// as the installer does: a gz file is the one binary, named after it.
+function unpack(file, format, into, binary) {
+  if (format === 'zip') execFileSync('unzip', ['-q', file, '-d', into])
+  else if (format === 'binary') writeFileSync(join(into, binary), readFileSync(file))
+  else if (format === 'gz') writeFileSync(join(into, binary), gunzipSync(readFileSync(file)))
+  else if (format === 'tar.zst' || format === 'tzst') {
+    execFileSync('zstd', ['-dq', '-o', join(into, '..', 'archive.tar'), file])
+    execFileSync('tar', ['-xf', join(into, '..', 'archive.tar'), '-C', into])
+  } else execFileSync('tar', ['-xf', file, '-C', into])
+}
+
+// runDistVersion unpacks the archive a dist directory holds for the runner,
+// the platform the installer would pick (the machine's own, then the older
+// arm, then the universal os/all), and runs the command with a clean
+// environment: { status: 'ok' | 'no-version' | 'no-archive', output }.
+export async function runDistVersion({ model, dist, command, version, platform = runnerPlatform(), timeout }) {
+  const picked = platformFor(model, platform)
+  const p = picked && model.platforms.find((x) => x.platform === picked)
+  const file = p && join(dist, expand(p.file, model.tag, model.version))
+  if (!p || !existsSync(file)) return { status: 'no-archive', output: '' }
+  const dir = mkdtempSync(join(tmpdir(), 'install-preview-'))
+  const name = command.split(' ')[0]
+  try {
+    const x = join(dir, 'x')
+    mkdirSync(x)
+    // a gz file or an uploaded binary is the one binary of its platform
+    unpack(file, p.format, x, p.format === 'gz' || p.format === 'binary' ? p.binaries[0].split('/').pop() : name)
+    const bin = findFile(x, name)
+    if (!bin) return { status: 'no-version', output: `no ${name} in ${file}` }
+    chmodSync(bin, 0o755)
+    const r = await runCommand(dir, join(bin, '..'), command, timeout ? { timeout } : {})
+    if (r.code !== 0) return { status: 'no-version', output: r.timedOut ? 'timed out' : `exit ${r.code}: ${r.output.trim().slice(0, 300)}` }
+    return { status: versionIn(r.output, version) ? 'ok' : 'no-version', output: r.output.trim().slice(0, 300) }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// verifyDist checks a local GoReleaser snapshot dist directory against the
+// working copy's GoReleaser configuration and optionally executes
+// version-command from the unpacked archive for this machine. Makes zero
+// network calls and does not invoke cue.
+export async function verifyDist(opts = {}, deps = {}) {
+  const log = deps.log || console.log
+  const warn = deps.warn || ((m) => log(`warning: ${m}`))
+  const path = opts.path || '.'
+  if (!opts.dist) throw new UsageError('--dist DIR is required: a dist directory of goreleaser release --snapshot --clean')
+  const configPath = opts.config ? join(path, opts.config) : CONFIG_NAMES.map((n) => join(path, n)).find((p) => existsSync(p))
+  if (!configPath || !existsSync(configPath) || !statSync(configPath).isFile()) {
+    throw new RefusedError(
+      opts.config
+        ? `${join(path, opts.config)}: not found`
+        : `${path}: no GoReleaser configuration (${CONFIG_NAMES.join(', ')}); set --config to its path`,
+    )
+  }
+  const cfg = parseConfigYaml(readFileSync(configPath, 'utf8'), configPath)
+  const model = await makeModel({ config: { data: cfg, file: configPath }, tag: 'v0.0.0' }, { ids: opts.ids || [], allowSnapshot: true })
+
+  const source = readDist(opts.dist)
+  if (!source.config) throw new RefusedError(`${opts.dist}/config.yaml: not found; GoReleaser v2 writes it beside metadata.json`)
+  const distCfg = parseConfigYaml(source.config.text, source.config.file)
+  const built = await makeModel({ ...source, config: { data: distCfg, file: source.config.file, resolved: true } }, { ids: opts.ids || [], allowSnapshot: true })
+
+  const warnings = []
+  const problems = []
+  const warning = (m) => {
+    warnings.push(m)
+    warn(m)
+  }
+
+  const same = (m) => JSON.stringify([layoutOf(m), commands(m)])
+  const stale = same(built) !== same(model)
+  if (stale) {
+    warning(`${opts.dist} is stale: what GoReleaser built there is not what ${configPath} makes; run goreleaser release --snapshot --clean again`)
+  }
+
+  const versionCommand = opts.versionCommand || null
+  let versionResult = null
+  if (versionCommand) {
+    const why = versionCommandProblem(versionCommand, commands(model))
+    if (why) {
+      problems.push(why)
+    } else {
+      versionResult = await (deps.runDistVersion || runDistVersion)({ model: built, dist: opts.dist, command: versionCommand, version: built.version })
+      if (versionResult.status === 'no-archive') {
+        warning(`version-command ${JSON.stringify(versionCommand)} is not checked: ${opts.dist} has no archive for the platform of the runner`)
+      } else if (versionResult.status !== 'ok') {
+        problems.push(`version-command ${JSON.stringify(versionCommand)} printed no version ${built.version}${versionResult.output ? ` (${versionResult.output.split('\n')[0]})` : ''}`)
+      }
+    }
+  }
+  return { model, built, stale, versionResult, warnings, problems }
 }
