@@ -1,7 +1,7 @@
 {
   "name": "octomation-install-action",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Publishes the curl installer of a release",
   "files": [
     "dist/",
