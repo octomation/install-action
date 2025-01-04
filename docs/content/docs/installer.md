@@ -132,6 +132,14 @@ instead of per-architecture builds. An amd64 machine always takes the most
 compatible build the release has, `v1` unless it built only higher levels;
 see [the release model](/model/#one-build-per-platform).
 
+The platform is the OS and the architecture, not the C library: the
+script installs what the release has for them. A Rust build for
+`*-linux-gnu` links glibc dynamically by default and does not run on
+Alpine or another system of musl; one for `*-linux-musl` is linked
+statically by default and runs on both, unless it needs other shared
+libraries. See
+[the builds of Rust](/docs/model/#the-builds-of-rust).
+
 ## Downloads
 
 The script uses curl when it is installed and wget otherwise. It asks

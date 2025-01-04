@@ -271,10 +271,125 @@ of letters and digits, or write the name as it should be.
 GoReleaser doesn’t set that field there, such as `.Os` in
 `checksum.name_template`, or `.Binary` in `builds[].binary`.
 
-**`<configuration>: builds[<i>].builder: <builder>; the action reads the builds of Go`**, **`<configuration>: builds[<i>].buildmode: <mode> builds a library, not a program an installer installs`**
+**`<configuration>: builds[<i>].builder: <builder>; the action reads the builds of Go and Rust`**
 
-Only Go builds of programs are installed. Leave the other builds out of the
-archives the installer takes, with `ids`.
+The action makes the model of the builds of Go and of Rust; a build of
+another builder (`zig`, `bun`, `deno`, `uv`, `poetry`) has no installer of
+the action. The refusal does not depend on `ids`: every build of the
+configuration is read.
+
+**`<configuration>: builds[<i>].buildmode: <mode> builds a library, not a program an installer installs`**
+
+Only builds of programs are installed. Build the library in another
+configuration.
+
+**`<configuration>: builds[<i>].targets[<j>]: <target> is not a Rust target GoReleaser v2.20.3 builds`**
+
+GoReleaser builds only the targets of its list; it refuses this one too.
+Use a target of [the list](/docs/model/#the-builds-of-rust).
+
+**`<configuration>: builds[<i>].<key>: GoReleaser refuses it for builder rust`**
+
+GoReleaser refuses the keys of the Go toolchain for a Rust build, and the
+action with it. Drop the key: list the targets in `targets` instead of
+`goos`, `goarch`, the other `go*` keys and `ignore`; drop `main`, since a
+Rust build reads `Cargo.toml` in `dir`; flags of cargo go into `flags`.
+
+**`<configuration>: archives[<k>] takes builds of Go and of Rust; the action models one builder per archive: give the builds of each their own archive (ids)`**
+
+Give the builds of each builder an archive of their own (`archives[].ids`),
+with distinct names, and name the one the installer takes with the `ids`
+input.
+
+**`<configuration>: archives[<k>]: the targets <a> and <b> both install as <binary>; the installer cannot tell them apart: build one of them`**
+
+A target twice in `targets`, or a `*-gnu` target with and without a glibc
+version: both make one file of the archive. Keep one of them.
+
+**`<configuration>: archives[<k>]: the builds <x> and <y> both install <binary> for <target>; the installer cannot tell them apart: give the builds different binary names`**
+
+Two Rust builds of one target in one archive whose binaries have one name,
+after `strip_binary_directory`. Name the binaries differently.
+
+**`<configuration>: archives[<k>]: the universal binaries of universal_binaries[<i>] and universal_binaries[<j>] both install as <binary>; the installer cannot tell them apart: give them different name_template`**
+
+Two universal binaries of one name in one archive, which takes Rust builds.
+Give each its own `name_template`, or drop one.
+
+**`<configuration>: builds[<i>].no_unique_dist_dir is a template the action does not read, and <a> of builds[<i>] and <b> of builds[<j>] would then share dist/<binary> with a Rust build: write it as true or false`**
+
+The action cannot tell whether that Go build writes its binary where a Rust
+build writes one. Write the value plainly.
+
+**`<configuration>: archives[<k>]: the universal binary of universal_binaries[<i>] takes two darwin/<arch> slices; the installer cannot tell them apart: build the target once`**
+
+A macOS target twice among the builds of the universal binary. Keep one.
+
+**`<configuration>: builds[<i>].no_unique_dist_dir: the action reads a Rust build in a directory per target, as GoReleaser writes it by default: drop no_unique_dist_dir`**
+
+With it GoReleaser writes the binary of every target of the build to one
+path, `dist/<binary>`, and the archives of every target hold the last one
+built. Drop it, a template of it too, which the action does not read here:
+GoReleaser writes each target to `dist/<id>_<target>/`.
+
+**`<configuration>: builds[<i>].binary: <binary> leaves the directory of its target in dist; the action reads a Rust binary inside it: name it without .. or a leading /`**
+
+The binary of a Rust build stays in `dist/<id>_<target>/`; a directory
+inside it is fine, such as `bin/tool`. Next to a Rust build, the binary of
+a Go build and the name of a universal binary are held to the same,
+`… leaves the directory of its target in dist, next to the builds of
+Rust` or `… leaves the directory of the universal binary in dist, …`, so
+that what lands where in dist is plain.
+
+**`<configuration>: builds[<i>].binary: <binary> ends with a directory; the action reads a Rust binary by its own name: name it without a trailing /`**
+
+Name the binary Cargo builds, such as `tool` or `bin/tool`. The same of `universal_binaries[<i>].name_template` of Rust slices.
+
+**`<configuration>: universal_binaries[<i>]: replaces the slices <targets> that universal_binaries[<j>] takes too, and GoReleaser makes both at once: which one gets them depends on the run; give each universal binary its own builds, or drop replace`**
+
+GoReleaser makes the universal binaries at the same time, and one with
+`replace: true` takes its slices away when it is done: another universal
+binary of the same slices may then hold some of them or all, from run to
+run. Give each its own builds in `ids`, or drop `replace`.
+
+**`<configuration>: builds[<i>].id: <id> makes a directory in dist, next to the builds of Rust: name it without / or \`**
+
+GoReleaser writes a target to `dist/<id>_<target>/`, and a universal binary
+to `dist/<id>_darwin_all/`: an id with a `/` makes more than one
+directory, and the paths of two outputs may meet. Next to a Rust build,
+the id of every build and universal binary is one name.
+
+**`<configuration>: builds[<i>]: GoReleaser writes <a> of builds[<i>] and <b> of builds[<j>] to one path, dist/<path>, and copies one over the other: give the binary of builds[<i>] another path`**
+
+A Go build with `no_unique_dist_dir` writes its binary to `dist/<binary>`,
+and here that is the path of a Rust binary, `<id>_<target>/<binary>`, or
+of a universal binary of Rust slices, `<id>_darwin_all/<name>`, or a Rust
+binary with a directory makes another's path. The
+path is compared as GoReleaser cleans it, `tool/` is `tool`. The archives of both
+would hold the last one built. The path is the one the release writes:
+`tool-{{ .Version }}` is `tool-1.2.3` at v1.2.3, so a release may be
+refused where an earlier one was not. Give the binary of the build named
+another path.
+
+**`<configuration>: archives[<k>]: the targets <a> and <b> both install on <os/arch>; the installer installs one: put each in a build and an archive of its own, with distinct names, and name the one it installs with the ids input`**
+
+Two targets of one platform, such as `*-linux-gnu` and `*-linux-musl`, or
+`*-windows-gnu` and `*-windows-msvc`: the installer knows the OS and the
+architecture, not the C library, and downloads one archive per platform.
+Build each in a build of its own with an archive of its own, and give the
+`ids` input the archive to install, `musl` for Linux as a rule: linked
+statically by default, it runs on glibc and on musl systems alike.
+
+**`<configuration>: archives[<k>]: the universal binary of universal_binaries[<i>] holds darwin/<arch> only, and the installer would install it on every Mac: build both aarch64-apple-darwin and x86_64-apple-darwin`**
+
+Add the other macOS target to the builds of the universal binary, or drop
+the universal binary and ship the target's own archive.
+
+**`<configuration>: <key> "<template>": <action>: .Vendor, a field of the builds of Rust, which the action does not read: …`**
+
+The same of `.Libc`, and of `.Target` and `.Abi`, fields of any build,
+without the words on Rust. Name the archives with `.Os`, `.Arch` and
+`.Arm`, which a Rust build sets as a Go build does.
 
 **`<configuration>: <key>: its platforms hold different numbers of binaries, which GoReleaser refuses without allow_different_binary_count`**
 

@@ -68,7 +68,7 @@ dependency is added.
 | Key | |
 |:--|:--|
 | `project_name` | the project’s name; required, since GoReleaser guesses it from files the action doesn’t read. With a `dist`, the `project_name` of `metadata.json` stands in when the configuration has none |
-| `builds[]` | `id`, `binary`, `builder` (only `go`), `buildmode` (not `c-shared` or `c-archive`), `skip`, `targets`, else `goos`, `goarch`, the variants `goamd64` `go386` `goarm` `goarm64` `gomips` `goppc64` `goriscv64`, and `ignore` |
+| `builds[]` | `id`, `binary`, `builder` (`go` or `rust`), `skip`; of a Go build `buildmode` (not `c-shared` or `c-archive`), `targets`, else `goos`, `goarch`, the variants `goamd64` `go386` `goarm` `goarm64` `gomips` `goppc64` `goriscv64`, and `ignore`; of a Rust build `targets`, and the keys GoReleaser refuses for it (see [The builds of Rust](#the-builds-of-rust)); `no_unique_dist_dir`, only when a Rust build is there (see dist in the same section) |
 | `universal_binaries[]` | `id`, `ids`, `name_template`, `replace` |
 | `archives[]` | `id`, `ids` (and the deprecated `builds`), `formats` (and `format`), `format_overrides`, `name_template`, `wrap_in_directory`, `strip_binary_directory`, `allow_different_binary_count`, `meta` |
 | `checksum` | `name_template`, `algorithm`, `ids`, `disable`, `split` |
@@ -88,6 +88,7 @@ sources:
 | `goos`, `goarch` | `linux darwin windows`, `amd64 arm64 386`, without the pairs Go doesn’t build |
 | the variants | `goamd64: v1`, `go386: sse2`, `goarm: 6`, `goarm64: v8.0`, `gomips: hardfloat`, `goppc64: power8`, `goriscv64: rva20u64` |
 | the binary of windows | with `.exe`; of `wasm`, with `.wasm` |
+| the targets of a Rust build | `x86_64-unknown-linux-gnu`, `x86_64-apple-darwin`, `x86_64-pc-windows-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin` |
 | `archives` | one archive, of id `default`, `formats: [ tar.gz ]`, every build |
 | `archives[].name_template` | `{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}{{ with .Mips }}_{{ . }}{{ end }}{{ if not (eq .Amd64 "v1") }}{{ .Amd64 }}{{ end }}`; with `binary` among the formats, `{{ .Binary }}_…` |
 | `universal_binaries[]` | id `project_name`, `ids` its id, `name_template: '{{ .ProjectName }}'` |
@@ -98,6 +99,93 @@ defaults are those of the GoReleaser that ran; on the path of a
 publication, a default that gives another name or format shows as an
 archive the release doesn’t have, and a refusal that names it. Nothing more
 is promised across GoReleaser v2.
+
+## The builds of Rust
+
+A build with `builder: rust` is read as GoReleaser v2.20.3 reads it, and
+publishes with the same checks as a build of Go: the model against the
+published release, the record, the check of the catalog.
+
+- **The targets.** `targets` lists Rust target triples, each one of the
+  29 GoReleaser builds: `aarch64-apple-darwin`,
+  `aarch64-pc-windows-gnullvm`, `aarch64-pc-windows-msvc`,
+  `aarch64-unknown-linux-gnu`, `aarch64-unknown-linux-musl`,
+  `arm-unknown-linux-gnueabi`, `arm-unknown-linux-gnueabihf`,
+  `arm-unknown-linux-musleabihf`, `armv7-unknown-linux-gnueabihf`,
+  `armv7-unknown-linux-musleabihf`, `i686-pc-windows-gnu`,
+  `i686-pc-windows-msvc`, `i686-unknown-linux-gnu`,
+  `loongarch64-unknown-linux-gnu`, `loongarch64-unknown-linux-musl`,
+  `powerpc-unknown-linux-gnu`, `powerpc64-unknown-linux-gnu`,
+  `powerpc64le-unknown-linux-gnu`, `riscv64gc-unknown-linux-gnu`,
+  `riscv64gc-unknown-linux-musl`, `s390x-unknown-linux-gnu`,
+  `x86_64-apple-darwin`, `x86_64-pc-windows-gnu`, `x86_64-pc-windows-msvc`,
+  `x86_64-unknown-freebsd`, `x86_64-unknown-illumos`,
+  `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`,
+  `x86_64-unknown-netbsd`. A `*-gnu` target may carry a glibc version,
+  `x86_64-unknown-linux-gnu.2.17`. Without `targets`, the five defaults
+  above.
+- **The platforms.** A triple `arch-vendor-os[-abi]` installs on the
+  platform of its OS and the GOARCH GoReleaser gives its architecture:
+  `aarch64` is `arm64`, `x86_64` `amd64`, `i686` `386`, `loongarch64`
+  `loong64`, `powerpc64le` `ppc64le`, `riscv64gc` `riscv64`; `arm` is
+  `armv6` and `armv7` `armv7`. So `aarch64-apple-darwin` installs on
+  `darwin/arm64`, as a Go build of `darwin`/`arm64` does, and the record
+  names its platforms alike. The binary of windows has `.exe`.
+- **The names.** `name_template` and `binary` take the fields of a Go
+  build: `.Os`, `.Arch` and `.Arm` are set, the other variants are empty.
+  The fields only a Rust build has, `.Vendor` and `.Libc`, are refused,
+  and so are `.Target` and `.Abi`, which Go builds have too: the installer
+  cannot reproduce them.
+- **What GoReleaser refuses.** For a Rust build GoReleaser refuses the
+  keys of the Go toolchain, and so does the action, with the same reason:
+  `goos`, `goarch` and the other `go*` keys, `ignore`, `ldflags`, `tags`,
+  `asmflags`, `buildmode`, `overrides` and `main`; a build with
+  `skip: true` too, as GoReleaser checks it before it skips it. GoReleaser
+  writes `main: .` into its `dist/config.yaml`; that file passes.
+- **dist.** GoReleaser writes each Rust binary to
+  `dist/<id>_<target>/<binary>`, and the action reads it there only:
+  `no_unique_dist_dir` on a Rust build, which writes every target to
+  `dist/<binary>`, is refused, and so is a `binary` that leaves the
+  directory with `..` or a leading `/`. A Go build with
+  `no_unique_dist_dir` whose binary lands on the path of a Rust binary or
+  of a universal binary of Rust slices is refused too, and next to a Rust
+  build no name of a binary or a universal binary may leave its directory
+  with `..` or a leading `/`, and no id of a build or a universal binary
+  may hold a `/` or `\`: GoReleaser copies one over the other, whichever
+  makes a file. The path is compared as the release names it, so
+  `tool-{{ .Version }}` is `tool-1.2.3` at v1.2.3.
+- **The archives.** GoReleaser groups the binaries of an archive by OS
+  and architecture, and by ABI and GOARM too when the archive holds more
+  than one of either: the action groups them alike. In an archive the
+  installer takes, and among the platforms it makes a file for (a
+  platform of `format_overrides` with the format `none` makes none), the
+  action refuses what the installer could not tell apart:
+  - the builds of Go and of Rust in one archive, a universal binary of
+    both included: give each its own archive, and the installer one with
+    `ids`;
+  - two targets that install as one file: a target twice, or with and
+    without its glibc version, or two builds of one binary name, after
+    `strip_binary_directory`;
+  - two targets of one platform, such as `x86_64-unknown-linux-gnu` and
+    `x86_64-unknown-linux-musl`, in one archive: put each in a build and an
+    archive of its own, with distinct names, and name the one the
+    installer takes with `ids`;
+  - a universal binary made of one darwin slice, or of one slice twice;
+  - two universal binaries of shared Rust slices when one of them has
+    `replace: true`: GoReleaser makes them at once, and which gets the
+    slices depends on the run. This one is refused whichever archive the
+    installer takes, as are the refusals of dist above: they are of the
+    builds, not of an archive.
+
+  GoReleaser builds most of these as asked, and refuses some itself, such
+  as one darwin slice twice; the action refuses them all before, as the
+  limits of the installer, which downloads one archive per platform.
+- **The C library.** The installer knows the OS and the architecture, not
+  the C library. A `*-linux-gnu` binary is linked to glibc dynamically, as
+  Rust links it unless told otherwise, and does not run on a system of
+  musl such as Alpine; a `*-linux-musl` one is linked statically by
+  default and runs on both, unless it needs other shared libraries. For
+  Linux, prefer the `musl` targets.
 
 ## Templates
 
@@ -129,7 +217,10 @@ for every release, but for the tag and the version:
 - **Every other key is plain.** A template in a key the model reads that is
   not a name, `skip: '{{ eq .Version "1.2.3" }}'` or
   `checksum.disable: '{{ … }}'`, is refused with the key named: a release
-  must decide nothing about what is built.
+  must decide nothing about what is built. One key is read only next to
+  a Rust build, `no_unique_dist_dir` of a Go build: a template there is
+  refused only when its value would decide whether a Rust binary is
+  overwritten.
 
 A literal version in a name, `tool_1.2.3_{{ .Version }}`, stays a literal.
 
@@ -348,7 +439,17 @@ has the fix of each.
 - `<configuration>: not YAML cue reads: <reason>`, `<configuration>: not a mapping`
 - `<configuration>: no project_name; … set project_name`
 - `<configuration>: project_name "<name>" is not a plain name`
-- `<configuration>: builds[<i>].builder: <builder>; the action reads the builds of Go`
+- `<configuration>: builds[<i>].builder: <builder>; the action reads the builds of Go and Rust`
+- `<configuration>: builds[<i>].targets[<j>]: <target> is not a Rust target GoReleaser v2.20.3 builds`
+- `<configuration>: builds[<i>].<key>: GoReleaser refuses it for builder rust`, and of the `go*` keys, `ignore` and `main` with what to do instead
+- `<configuration>: archives[<k>] takes builds of Go and of Rust; …`
+- `<configuration>: archives[<k>]: the targets <a> and <b> both install as <binary>; …`, `… the builds <x> and <y> both install <binary> for <target>; …`, `… both install on <os/arch>; …`
+- `<configuration>: archives[<k>]: the universal binary of universal_binaries[<i>] holds darwin/<arch> only, …`, `… takes two darwin/<arch> slices; …`
+- `<configuration>: builds[<i>].no_unique_dist_dir: the action reads a Rust build in a directory per target, …` and `<configuration>: builds[<i>].binary: <binary> leaves the directory of its target in dist; …`, with `…, next to the builds of Rust: …` of a Go build's `binary` and of `universal_binaries[<i>].name_template` beside a Rust build, and `<configuration>: builds[<i>].id: <id> makes a directory in dist, next to the builds of Rust: …`
+- `<configuration>: builds[<i>].binary: <binary> ends with a directory; …`
+- `<configuration>: universal_binaries[<i>]: replaces the slices <targets> that universal_binaries[<j>] takes too, …`
+- `<configuration>: builds[<i>]: GoReleaser writes <a> of builds[<i>] and <b> of builds[<j>] to one path, dist/<path>, …`, and `<configuration>: builds[<i>].no_unique_dist_dir is a template the action does not read, …` of a Go build that would share the path with a Rust one
+- `<configuration>: archives[<k>]: the universal binaries of universal_binaries[<i>] and universal_binaries[<j>] both install as <binary>; …`
 - `<configuration>: builds[<i>].buildmode: <mode> builds a library, not a program an installer installs`
 - `<configuration>: <key>: "<value>" is a template; the action reads a plain value here, so that a release decides nothing`
 - `<configuration>: <key> "<template>": <action>: <field or function>, which the action does not read: …`

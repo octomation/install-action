@@ -10,7 +10,7 @@ description: A design note, not implemented, and open again since v0.3.0 makes t
 > `metadata.json` and holds the model against the release's assets and
 > checksums file. Before that, since v0.3.0 the action
 > makes the installer from the project’s GoReleaser configuration of Go
-> builds and only checks it against `metadata.json` and `artifacts.json`
+> builds, and of Rust builds since v0.5.1, and only checks it against `metadata.json` and `artifacts.json`
 > (see [the release model](/model/)). A release without a GoReleaser
 > configuration has no model. The plan below was written when the action
 > read GoReleaser’s output; it needs a new first step before anything else.

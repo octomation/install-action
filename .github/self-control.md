@@ -39,6 +39,25 @@ Overrides in `docs/package.json`:
   rewrites it, and the workflow `Hubs` run by hand from `main` for the
   newest tag announces nothing new.
 
+### The builds of Rust
+
+- [ ] **After v0.5.1, on the first publication of lifeosm/harness**: its
+  installer from the catalog installs `harness` on darwin/arm64 and
+  darwin/amd64 and verifies the download. Proven when both installs pass;
+  then tick the first criterion of [#10](issues/INSA-4.md), whose part of
+  a Rust build v0.5.1 ships. If an install fails, keep the criterion open,
+  compare the installer's platforms and files with the release's assets
+  and `checksums.txt`, and open an issue with the output; the fix is a
+  patch release.
+- [ ] **Before the next minor**: decide whether the archives of Go builds
+  follow GroupByPlatform of GoReleaser exactly, as those of Rust builds do.
+  Today they are grouped by the full platform, which differs from it in
+  cases no project of the hub has: a build with and one without a variant
+  of one platform in one archive, a GOARM and a GOARM with its ABI. And
+  whether a universal binary of Go builds made of one darwin slice is
+  refused, as one of Rust builds is: the installer offers darwin/all to
+  every Mac. Both would refuse configurations that pass today.
+
 ## Checks by occasion
 
 Not open work: what to check each time the occasion comes.

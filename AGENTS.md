@@ -53,6 +53,8 @@ tests/                    unit tests, the installer end to end, the action on a 
 tests/fixtures/project/   a Go project whose .goreleaser.yml exercises every archive feature
 tests/fixtures/dist/      GoReleaser's config.yaml, metadata.json and artifacts.json of that project
 tests/fixtures/matrix/    real GoReleaser runs of the defaults, universal binaries and the formats
+tests/fixtures/matrix/rust/  a real run of a Rust build, with its Cargo project
+tests/fixtures/rust/      the targets GoReleaser builds for Rust, and what lifeosm/harness v0.2.3 published
 tests/fixtures/installers/  the installers of the fixtures, kept byte for byte
 tests/fixtures/maintainer/  the same of octomation/maintainer v0.6.1, for ci and the docs
 tests/fixtures/core/      the reference data of the core (rules, snapshots), see its REVISION
@@ -79,7 +81,11 @@ The model is made from the project's GoReleaser configuration, as
 godownloader did: `.goreleaser.yml` of the repository at the tag, read
 through the API with `cue export`, with GoReleaser's defaults where it says
 nothing (`DEFAULTS` of `scripts/config.mjs`, those of the GoReleaser
-version `ci` pins, named in `GORELEASER`). Every publication, and
+version `ci` pins, named in `GORELEASER`). A build is of Go or of Rust
+(`builder: rust`): the targets of a Rust build are triples, read as
+GoReleaser reads them, and their platforms are named as those of Go; what
+the installer could not tell apart in an archive of Rust builds is
+refused (docs/content/docs/model.md, "The builds of Rust"). Every publication, and
 `render --release`, checks the model against the published release
 (`verifyPublished()` of `scripts/published.mjs`): every archive of the
 model is an asset of the release, and its sum is the one of the release's
@@ -252,7 +258,11 @@ GoReleaser they skip. A fresh run is also compared with
 `tests/fixtures/dist` and `tests/fixtures/matrix`, and the model of each bare
 configuration with the one of GoReleaser's `config.yaml`: a GoReleaser
 release that changes its output or a default shows up there first; refresh
-the fixtures from that run and `DEFAULTS` with it. The records
+the fixtures from that run and `DEFAULTS` with it. The fresh run of the
+Rust case is opt-in, `INSTALL_ACTION_RUST=1` with `cargo` and `rustup` on
+`PATH`, since GoReleaser adds the targets to the toolchain: run it with a
+toolchain of its own (`RUSTUP_HOME`, `CARGO_HOME` in a temporary
+directory). The records
 of the tests go through the real `cue` against `dist/schema/hugs/`: the
 `cue` of `CUE_BIN`, else the one on `PATH` when it is the pinned version,
 else the pinned release, downloaded once and checked by its sha256: tests
